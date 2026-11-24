@@ -57,6 +57,7 @@ import { readSessionInputs } from '@/services/sessionService';
 import { minutesFromPreference } from '@/lib/sessionPicker';
 import { buildHomeCards } from '@/lib/homeRecommendations';
 import { getFullOrderedLayout, getWidgetDefinition } from '@/lib/homeWidgets';
+import { metricHref } from '@/lib/metricInfo';
 import StrengthScoreWidget from '@/components/StrengthScoreWidget';
 import FastingWidget from '@/components/FastingWidget';
 import MusicWidget from '@/components/MusicWidget';
@@ -442,12 +443,23 @@ export default function HQScreen() {
                     </Text>
                   </View>
                 )}
-                <TouchableOpacity
-                  style={styles.panelBtn}
-                  onPress={() => router.push('/rook-connect')}
-                >
-                  <Text style={styles.panelBtnText}>{rookRecovery ? 'Manage Devices' : 'Connect Device'}</Text>
-                </TouchableOpacity>
+                <View style={styles.panelBtnRow}>
+                  <TouchableOpacity
+                    testID="view-more-heart"
+                    accessibilityRole="button"
+                    accessibilityLabel="View more about your heart"
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push(metricHref('heart'))}
+                  >
+                    <Text style={styles.panelBtnText}>View more</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push('/rook-connect')}
+                  >
+                    <Text style={styles.panelBtnText}>{rookRecovery ? 'Manage Devices' : 'Connect Device'}</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )
           )
@@ -491,12 +503,23 @@ export default function HQScreen() {
                   </View>
                 )}
 
-                <TouchableOpacity
-                  style={styles.panelBtn}
-                  onPress={() => router.push('/health')}
-                >
-                  <Text style={styles.panelBtnText}>View Health</Text>
-                </TouchableOpacity>
+                <View style={styles.panelBtnRow}>
+                  <TouchableOpacity
+                    testID="view-more-sleep"
+                    accessibilityRole="button"
+                    accessibilityLabel="View more about your sleep"
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push(metricHref('sleep'))}
+                  >
+                    <Text style={styles.panelBtnText}>View more</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push('/health')}
+                  >
+                    <Text style={styles.panelBtnText}>View Health</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )
           )
@@ -617,12 +640,23 @@ export default function HQScreen() {
                   </View>
                 )}
 
-                <TouchableOpacity
-                  style={styles.panelBtn}
-                  onPress={() => router.push('/health')}
-                >
-                  <Text style={styles.panelBtnText}>View Health</Text>
-                </TouchableOpacity>
+                <View style={styles.panelBtnRow}>
+                  <TouchableOpacity
+                    testID="view-more-hrv"
+                    accessibilityRole="button"
+                    accessibilityLabel="View more about your resting HRV"
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push(metricHref('hrv'))}
+                  >
+                    <Text style={styles.panelBtnText}>View more</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push('/health')}
+                  >
+                    <Text style={styles.panelBtnText}>View Health</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )
           )
@@ -686,12 +720,23 @@ export default function HQScreen() {
                   </View>
                 </View>
 
-                <TouchableOpacity
-                  style={[styles.panelBtn, { marginTop: 14 }]}
-                  onPress={() => router.push('/nutrition')}
-                >
-                  <Text style={styles.panelBtnText}>View Nutrition</Text>
-                </TouchableOpacity>
+                <View style={[styles.panelBtnRow, { marginTop: 14 }]}>
+                  <TouchableOpacity
+                    testID="view-more-hydration"
+                    accessibilityRole="button"
+                    accessibilityLabel="View more about your hydration"
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push(metricHref('hydration'))}
+                  >
+                    <Text style={styles.panelBtnText}>View more</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.panelBtn, styles.panelBtnHalf]}
+                    onPress={() => router.push('/nutrition')}
+                  >
+                    <Text style={styles.panelBtnText}>View Nutrition</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )
           )
@@ -1072,6 +1117,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     alignItems: 'center',
     marginTop: 12,
+  },
+  // "View more" beside the tile's other button: two half-width buttons on one row.
+  panelBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  panelBtnHalf: {
+    flex: 1,
+    marginTop: 0,
   },
   panelBtnText: {
     color: '#FFFFFF',

@@ -267,6 +267,7 @@ function RootLayoutInner() {
         <Stack.Screen name="shop/cart" />
         <Stack.Screen name="shop/collection/[id]" />
         <Stack.Screen name="shop/category/[category]" />
+        <Stack.Screen name="health/[metric]" />
         <Stack.Screen name="profile/achievements" />
         <Stack.Screen name="achievement/[id]" />
         <Stack.Screen name="rewards" />

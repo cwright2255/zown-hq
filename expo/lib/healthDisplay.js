@@ -16,12 +16,12 @@ const positive = (v) => {
   return typeof v !== 'boolean' && Number.isFinite(n) && n > 0 ? n : null;
 };
 
-const sourceOf = (recovery) => (
+export const sourceOf = (recovery) => (
   typeof recovery?.source === 'string' && recovery.source.trim() ? recovery.source.trim() : 'a connected device'
 );
 
 /** SDNN for Apple Health, RMSSD for the wearables behind ROOK: they are different measures of HRV and cannot be compared. */
-const hrvKindOf = (recovery) => (/apple/i.test(sourceOf(recovery)) ? 'SDNN' : 'RMSSD');
+export const hrvKindOf = (recovery) => (/apple/i.test(sourceOf(recovery)) ? 'SDNN' : 'RMSSD');
 
 /** "HRV (SDNN)" or "HRV (RMSSD)" once the source is known, plain "HRV" before. */
 export function hrvTitle(recovery) {
