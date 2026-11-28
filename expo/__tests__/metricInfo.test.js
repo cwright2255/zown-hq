@@ -1,7 +1,7 @@
 // The reference facts on the detail pages (lib/metricInfo.js). They are written from the pages named in SOURCES, so the numbers are pinned
 // here: a number that changes has to change on purpose, with the page it came from.
 import {
-  ADULT_AGE, GLASS_ML, HEART_ADULT_RANGE, HEART_BY_AGE, HRV_BY_AGE, INFO, METRIC_KEYS, ML_PER_FL_OZ, NOT_MEDICAL_ADVICE,
+  ADULT_AGE, FACTS, GLASS_ML, HEART_ADULT_RANGE, HEART_BY_AGE, HRV_BY_AGE, INFO, METRIC_KEYS, ML_PER_FL_OZ, NOT_MEDICAL_ADVICE,
   SLEEP_ADULT_HOURS, SOURCES, US_ADULT_PLAIN_WATER_FL_OZ, WATER_GUIDELINE, WATER_GUIDELINE_AGE, isMetricKey, metricHref,
 } from '../lib/metricInfo';
 
@@ -34,7 +34,6 @@ describe('SOURCES', () => {
       sleepFoundation: 'https://www.sleepfoundation.org/how-sleep-works/sleep-facts-statistics',
       hydrate: 'https://www.hydrateai.app/hydration-calculator/',
       cdcWater: 'https://www.cdc.gov/nutrition/php/data-research/fast-facts-water-consumption.html',
-      clevelandClinic: 'https://my.clevelandclinic.org/health/diagnostics/22020-basic-metabolic-panel-bmp',
     });
   });
 
@@ -94,69 +93,72 @@ describe('the figures', () => {
   });
 });
 
+describe('FACTS', () => {
+  it('each name the page they came from, and say something', () => {
+    for (const [name, fact] of Object.entries(FACTS)) {
+      expect(SOURCES[fact.by]).toBeDefined();
+      expect(fact.text.length).toBeGreaterThan(20);
+      // Each is said after "<page>: " and so starts in lower case (or with "US") and ends with a full stop.
+      expect(fact.text).toMatch(/^([a-z0-9]|US )/);
+      expect(fact.text).toMatch(/\.$/);
+      expect(name).toMatch(/^[a-z][A-Za-z]+$/);
+    }
+  });
+
+  it('carry the figures the pages give', () => {
+    expect(FACTS.heartPoorSleep.text).toContain('3 to 8 beats per minute');
+    expect(FACTS.heartDehydration.text).toContain('1 to 2%');
+    expect(FACTS.heartDehydration.text).toContain('5 to 10 beats per minute');
+    expect(FACTS.heartWalks.text).toContain('20 to 30 minute brisk walks, 5 days a week');
+    expect(FACTS.heartWalks.text).toContain('8 weeks');
+    expect(FACTS.heartDoctor.text).toContain('above 80 beats per minute');
+    expect(FACTS.heartDoctor.text).toContain('8 to 12 weeks');
+    expect(FACTS.hrvSwing.text).toContain('10% to 20%');
+    expect(FACTS.hrvLowStreak.text).toContain('three or more low days in a row');
+    expect(FACTS.hrvSleep.text).toContain('7 to 9 hours');
+    expect(FACTS.sleepNeed.text).toContain('at least 7 hours');
+    expect(FACTS.sleepCommon.text).toContain('more than one-third of adults');
+    expect(FACTS.waterAverage.text).toContain('44 fl oz (1,301 ml)');
+  });
+
+  it('come from the page each is about', () => {
+    expect(['heartPoorSleep', 'heartDehydration', 'heartWalks', 'heartDoctor'].map((k) => FACTS[k].by)).toEqual(['cora', 'cora', 'cora', 'cora']);
+    expect(['hrvSwing', 'hrvLowStreak', 'hrvSleep', 'hrvTraining', 'hrvDehydration', 'hrvWomen'].map((k) => FACTS[k].by)).toEqual(Array(6).fill('myhrv'));
+    expect([FACTS.sleepNeed.by, FACTS.sleepCommon.by]).toEqual(['cdcSleep', 'sleepFoundation']);
+    expect([FACTS.waterGuideline.by, FACTS.waterWorkout.by, FACTS.waterAverage.by]).toEqual(['hydrate', 'hydrate', 'cdcWater']);
+  });
+
+  it('give the US average the same figure as the constant', () => {
+    expect(US_ADULT_PLAIN_WATER_FL_OZ).toBe(44);
+    expect(Math.round(US_ADULT_PLAIN_WATER_FL_OZ * ML_PER_FL_OZ)).toBe(1301);
+  });
+});
+
 describe('INFO', () => {
-  it('has a page for each name, each with a title and sections', () => {
+  it('has a page for each name, with a title', () => {
     expect(Object.keys(INFO).sort()).toEqual([...METRIC_KEYS].sort());
-    for (const key of METRIC_KEYS) {
-      expect(INFO[key].title).toBeTruthy();
-      expect(INFO[key].sections.length).toBeGreaterThan(0);
-    }
+    expect(METRIC_KEYS.map((key) => INFO[key].title)).toEqual(['Resting heart rate', 'Sleep', 'Resting HRV', 'Hydration']);
   });
 
-  it('gives every section on a page its own id, a title and a kind it can be drawn as', () => {
+  it('has a table only where the person\'s age gives a row to mark: Heart and Resting HRV', () => {
+    expect(METRIC_KEYS.map((key) => INFO[key].tables.map((t) => t.id))).toEqual([['by-age'], [], ['by-age'], []]);
+  });
+
+  it('gives each table a title, an introduction and the page it came from', () => {
     for (const key of METRIC_KEYS) {
-      const ids = INFO[key].sections.map((s) => s.id);
-      expect(new Set(ids).size).toBe(ids.length);
-      for (const s of INFO[key].sections) {
-        expect(s.title).toBeTruthy();
-        expect(['list', 'text', 'table']).toContain(s.kind);
-        if (s.kind === 'list') expect(s.items.length).toBeGreaterThan(0);
-        if (s.kind === 'text') expect(s.text).toBeTruthy();
+      for (const table of INFO[key].tables) {
+        expect(table.title).toBeTruthy();
+        expect(table.intro).toBeTruthy();
+        expect(table.by.length).toBeGreaterThan(0);
+        for (const source of table.by) expect(SOURCES[source]).toBeDefined();
       }
     }
+    expect(INFO.heart.tables[0].by).toEqual(['cora']);
+    expect(INFO.hrv.tables[0].by).toEqual(['myhrv']);
   });
 
-  it('has no two items alike in a list, since the page keys each by its words', () => {
-    for (const key of METRIC_KEYS) {
-      for (const s of INFO[key].sections.filter((section) => section.kind === 'list')) {
-        const texts = s.items.map((item) => item.text);
-        expect(new Set(texts).size).toBe(texts.length);
-      }
-    }
-  });
-
-  it('names the page each block came from, and lists that page under the sources of the page it is on', () => {
-    for (const key of METRIC_KEYS) {
-      const used = new Set();
-      for (const s of INFO[key].sections) {
-        const keys = [...(s.by || []), ...(s.items || []).map((i) => i.by).filter(Boolean)];
-        // A block names its page itself, or each of its items does.
-        expect(keys.length).toBeGreaterThan(0);
-        for (const k of keys) {
-          expect(SOURCES[k]).toBeDefined();
-          used.add(k);
-        }
-      }
-      for (const k of INFO[key].sources) expect(SOURCES[k]).toBeDefined();
-      expect([...used].sort()).toEqual([...INFO[key].sources].sort());
-    }
-  });
-
-  it('carries the figures the pages give for what moves a reading', () => {
-    const text = (key) => JSON.stringify(INFO[key].sections);
-    expect(text('heart')).toContain('3 to 8 beats per minute');
-    expect(text('heart')).toContain('5 to 10 beats per minute');
-    expect(text('heart')).toContain('8 to 12 beats per minute');
-    expect(text('heart')).toContain('above 80 beats per minute');
-    expect(text('sleep')).toContain('20% to 25%');
-    expect(text('sleep')).toContain('39%');
-    expect(text('hrv')).toContain('10% to 20%');
-    expect(text('hrv')).toContain('2 to 3 weeks');
-    expect(text('hydration')).toContain('1 to 2%');
-    expect(text('hydration')).toContain('136 to 144 mmol/L');
-  });
-
-  it('says it is not medical advice', () => {
+  it('says it is not medical advice, and that the page is the person\'s own readings', () => {
     expect(NOT_MEDICAL_ADVICE).toMatch(/not medical advice/i);
+    expect(NOT_MEDICAL_ADVICE).toMatch(/your own readings/);
   });
 });

@@ -1,7 +1,7 @@
 // The detail page behind "View more" in a Home tile: Heart, Sleep, Resting HRV and Hydration (/health/heart, /health/sleep, /health/hrv,
-// /health/hydration). It reads what the Home tile reads (healthStore.rookRecovery, readingsHistory and hydration, and the person's age and
-// gender), makes the page in lib/metricDetail.js and draws it with components/MetricDetail.jsx. A name that is not one of the four gets a
-// short "no such page" with a way back.
+// /health/hydration). It reads what the Home tile reads (healthStore.rookRecovery, readingsHistory and hydration, the workouts, runs and
+// hikes Home has loaded, and the person's age and gender), makes the page in lib/metricDetail.js and draws it with
+// components/MetricDetail.jsx. A name that is not one of the four gets a short "no such page" with a way back.
 import React, { useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,10 +9,14 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useHealthStore } from '@/store/healthStore';
 import { useUserStore } from '@/store/userStore';
+import { useWorkoutStore } from '@/store/workoutStore';
+import { useRunningStore } from '@/store/runningStore';
+import { useHikingStore } from '@/store/hikingStore';
 import MetricDetail from '@/components/MetricDetail';
 import { h } from '@/components/healthStyles';
 import { localDateKey } from '@/lib/localDate';
 import { metricPage } from '@/lib/metricDetail';
+import { aggregateDailyLoad } from '@/lib/trainingLoad';
 
 // The floating bottom navigation sits about 100 points above the bottom edge (28 up, 60 tall) and its Home button rises another 20, so the
 // last card needs that much room under it.
@@ -25,14 +29,17 @@ export default function MetricScreen() {
   const history = useHealthStore((s) => s.readingsHistory);
   const hydration = useHealthStore((s) => s.hydration);
   const user = useUserStore((s) => s.user);
+  const completedWorkouts = useWorkoutStore((s) => s.completedWorkouts);
+  const runs = useRunningStore((s) => s.runs);
+  const completedHikes = useHikingStore((s) => s.completedHikes);
   const today = localDateKey(new Date());
   const age = user?.age;
   const gender = user?.gender;
 
-  const page = useMemo(
-    () => metricPage(key, { recovery, history, hydration, age, gender, today }),
-    [key, recovery, history, hydration, age, gender, today],
-  );
+  const page = useMemo(() => {
+    const dailyLoad = aggregateDailyLoad({ completedWorkouts: completedWorkouts ?? [], runs: runs ?? [], completedHikes: completedHikes ?? [] });
+    return metricPage(key, { recovery, history, hydration, age, gender, today, dailyLoad });
+  }, [key, recovery, history, hydration, age, gender, today, completedWorkouts, runs, completedHikes]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

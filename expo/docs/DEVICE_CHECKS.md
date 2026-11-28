@@ -2425,21 +2425,33 @@ What changed:
 
 - **Home, four expanded tiles.** Heart, Sleep, Resting HRV and Hydration each have a **View more** button beside the one they already had (Manage Devices or Connect Device, View Health, View
   Health, View Nutrition). The two sit side by side, each half the row.
-- **The detail page** (`/health/heart`, `/health/sleep`, `/health/hrv`, `/health/hydration`) shows your latest reading and where it came from, how it compares with your own usual (the same
-  usual the Health tab uses, once there are 10 readings from the last 4 weeks), the last 7 or 28 days as a chart, and reference blocks: typical ranges, what raises or lowers the reading, and
-  when to see a doctor. Every block says which page it came from, and **Sources** at the foot opens each page in the browser.
-- **Your age and gender are used for the ranges.** Resting heart rate and HRV show the range for your age and the table row for it is highlighted; Hydration shows the guideline for your gender
-  (both when it is not set). Nothing is shown for an age with no range (under 18 for heart rate, under 20 for HRV, under 19 for water), and the 7 hour sleep figure is not held against under 18s.
+- **The detail page** (`/health/heart`, `/health/sleep`, `/health/hrv`, `/health/hydration`) is about your own numbers. It shows your latest reading and where it came from, how it compares with
+  your own usual (the same usual the Health tab uses, once there are 10 readings from the last 4 weeks), the last 7 or 28 days as a chart, and a **For you** card.
+- **For you** is worked out from your own readings, last night's sleep, today's water, your age and gender, and the workouts, runs and hikes you have logged. Examples: your lowest and highest
+  day of the last 4 weeks; your HRV or resting heart rate on the days you slept 7 hours or more against the days you slept less; HRV on the days after you trained against the days after you did
+  not; days in a row below your usual; last week's nights added up against 7 hours; your water goal against the guideline for your gender. A sentence only appears when there is enough to say it
+  (at least 3 days on each side of a comparison, a usual from 10 readings), and with too little the card says nothing yet instead of guessing. These are patterns in your readings, not causes.
+- **A sourced sentence sits under a finding only when your numbers point the way it says**: for example the sentence that short sleep raises resting heart rate appears only when your heart rate
+  was higher on your shorter nights. It names the page it came from, and **Sources** at the foot lists only the pages used on that page, each opening in the browser.
+- **Your age and gender are used.** Resting heart rate and HRV show the range for your age and the table row for it is highlighted (the table is not shown without your age); Hydration shows the
+  guideline for your gender (both when it is not set). Nothing is shown for an age with no range (under 18 for heart rate, under 20 for HRV, under 19 for water), and the 7 hour sleep figure is
+  not held against under 18s.
 - **Apple Health's HRV is SDNN, and the age ranges are RMSSD**, so with an Apple Health reading the page says so and does not compare the two.
 - **The bottom bar stays** on these pages, under the Health tab, with room under the last card.
 
 - [ ] Home: open Heart. **View more** sits beside Manage Devices (or Connect Device), both the same height. Tap **View more**: the Resting heart rate page opens. Tap the back arrow: Home, with the tile as it was.
 - [ ] Same for Sleep and Resting HRV (beside View Health) and Hydration (beside View Nutrition). The old button in each still goes where it did.
 - [ ] Resting heart rate page: the number matches the tile. The caption says where it came from and how old it is ("From Apple Health · today"). With 10 or more readings in the last 4 weeks, "Against your
-      usual" shows an arrow and your usual; green for a lower resting rate, orange for a higher one. Your age's row in the table is highlighted.
-- [ ] Sleep page: last night's hours, "Against 7 hours", and "Last 7 days" (nights at 7 h or more out of the nights with a reading).
+      usual" shows an arrow and your usual; green for a lower resting rate, orange for a higher one. Your age's row in the table is highlighted. With fewer readings, the usual says how many you have.
+- [ ] **For you** on Heart: your lowest and highest resting heart rate of the last 4 weeks, with the days. Check one against the 28-day chart. On a day your resting heart rate is above your usual, with
+      under 7 hours of sleep or water under your goal, it says so and names which.
+- [ ] Sleep page: last night's hours, "Against 7 hours", "Against your usual" (green for longer, orange for shorter), and "Last 7 days" (nights at 7 h or more out of the nights with a reading).
+      **For you** adds up how many hours the last week was short of 7 and names the shortest night. Check the total against the chart.
 - [ ] Resting HRV page with Apple Health: the title says SDNN, a note says the ranges are RMSSD, and no range is set against your reading. With a wearable (RMSSD) your age's range is shown.
-- [ ] Hydration page: matches the tile (glasses, and ml at 250 per glass). The guideline is the one for your gender. A note says there is no history chart.
+      **For you** says how far today's reading is from your usual in percent. After a few days of training logged, it sets your HRV on the days after training against the other days.
+- [ ] Hydration page: matches the tile (glasses, and ml at 250 per glass). The guideline is the one for your gender, and **For you** sets your goal in ml against it. Log a workout today and it says so.
+      A note says there is no history chart.
+- [ ] A page with little data (a new install, or a device just connected) says "Nothing to point out yet" instead of showing sentences, and **Sources** is not shown when nothing used one.
 - [ ] Charts: 7 days and 28 days switch, tapping the chart reads out a day, and days with no reading are gaps in the line.
 - [ ] Tap a source: the page opens in the browser.
 - [ ] Scroll to the bottom of each page: the last card and the "not medical advice" line are clear of the floating bar. Small phone (an SE) and large phone (a Max).
@@ -2447,7 +2459,7 @@ What changed:
 **Things this does not do**
 
 - **Hydration has no history chart.** The app keeps today's total only (it resets each day), so there is nothing to draw. Keeping a daily record of water would be a separate change.
-- **It does not give advice.** The reference blocks repeat what the pages they name say, with the page named beside each. health.com's HRV page and Hydrate's data page could not be opened when this was
-  written, so nothing is taken from them; Hydrate's calculator page is used for the water guideline.
+- **It does not give advice.** The sourced sentences repeat what the pages they name say, with the page named beside each. health.com's HRV page and Hydrate's data page could not be opened when this
+  was written, so nothing is taken from them; Hydrate's calculator page is used for the water guideline.
 - **Steps, Calories, Total Daily XP and Stories Climbed have no new page.** The first three already open their own detail inside the tile; Stories Climbed only has today's floors.
 - **Going back.** `git revert` the commit and `eas update` again. Nothing is saved in a new place, so there is nothing to undo in the database.

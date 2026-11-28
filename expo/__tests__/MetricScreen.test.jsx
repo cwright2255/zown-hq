@@ -1,8 +1,9 @@
-// The detail page behind "View more" (app/health/[metric].jsx): it reads the same stores the Home tile does, draws the page for the name in
-// the link, opens a source in the browser, goes back, and says so for a name that is not a page.
+// The detail page behind "View more" (app/health/[metric].jsx): it reads the same stores the Home tile does (the readings, the water, the
+// workouts, runs and hikes, and the person), draws the page for the name in the link, opens a source in the browser, goes back, and says
+// so for a name that is not a page.
 import React from 'react';
 import { Linking } from 'react-native';
-import { act, render, fireEvent } from '@testing-library/react-native';
+import { act, render, fireEvent, within } from '@testing-library/react-native';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }), { virtual: true });
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path' }), { virtual: true });
@@ -23,8 +24,14 @@ jest.mock('expo-router', () => ({
 
 let mockHealth;
 let mockUser;
+let mockWorkouts;
+let mockRuns;
+let mockHikes;
 jest.mock('@/store/healthStore', () => ({ useHealthStore: (select) => select(mockHealth) }));
 jest.mock('@/store/userStore', () => ({ useUserStore: (select) => select(mockUser) }));
+jest.mock('@/store/workoutStore', () => ({ useWorkoutStore: (select) => select(mockWorkouts) }));
+jest.mock('@/store/runningStore', () => ({ useRunningStore: (select) => select(mockRuns) }));
+jest.mock('@/store/hikingStore', () => ({ useHikingStore: (select) => select(mockHikes) }));
 
 import MetricScreen from '../app/health/[metric]';
 import { shiftDateKey } from '../lib/localDate';
@@ -47,6 +54,9 @@ beforeEach(() => {
     hydration: { glasses: 3, target: 8, date: TODAY },
   };
   mockUser = { user: { uid: 'u1', age: 30, gender: 'Male' } };
+  mockWorkouts = { completedWorkouts: [] };
+  mockRuns = { runs: [] };
+  mockHikes = { completedHikes: [] };
   mockOptions.length = 0;
   mockBack.mockClear();
   mockReplace.mockClear();
@@ -90,6 +100,41 @@ describe('the detail screen', () => {
     expect(woman.queryByTestId('metric-fact-guideline-male')).toBeNull();
     mockUser = { user: { uid: 'u1', age: 16, gender: 'Female' } };
     expect(render(<MetricScreen />).queryByTestId('metric-fact-guideline-female')).toBeNull(); // under 19: from the age
+  });
+
+  it('says a workout, a run or a hike logged today on the Hydration page, from the stores Home loads', () => {
+    mockParams = { metric: 'hydration' };
+    const workout = (day) => ({ date: `${day}T12:00:00`, caloriesBurned: 300 });
+    const run = (day) => ({ endTime: `${day}T08:00:00`, calories: 400 });
+    const hike = (day) => ({ completedAt: `${day}T09:00:00`, calories: 500 });
+    const says = () => render(<MetricScreen />).queryByTestId('metric-insight-workout') !== null;
+    expect(says()).toBe(false);
+    mockWorkouts = { completedWorkouts: [workout(TODAY)] };
+    expect(says()).toBe(true);
+    mockWorkouts = { completedWorkouts: [workout(shiftDateKey(TODAY, -1))] };
+    expect(says()).toBe(false); // yesterday's is not today's
+    mockRuns = { runs: [run(TODAY)] };
+    expect(says()).toBe(true);
+    mockRuns = { runs: [] };
+    mockHikes = { completedHikes: [hike(TODAY)] };
+    expect(says()).toBe(true);
+  });
+
+  it('says the sentences about the person\'s own readings, from the record in the store', () => {
+    mockHealth = { ...mockHealth, rookRecovery: { source: 'WHOOP', restingHeartRate: 68, sleepHours: 6.2 }, readingsHistory: steady('restingHeartRate', 62) };
+    const { getByTestId } = render(<MetricScreen />);
+    expect(getByTestId('metric-insight-above-usual').props.children).toBeTruthy();
+    expect(within(getByTestId('metric-insight-above-usual')).getByText('Your resting heart rate is above your usual. Last night you slept 6.2 hours, and you are at 3 of 8 glasses of water so far today.')).toBeTruthy();
+  });
+
+  it('draws when the training stores have nothing loaded yet', () => {
+    mockWorkouts = { completedWorkouts: undefined };
+    mockRuns = { runs: null };
+    mockHikes = { completedHikes: undefined };
+    for (const metric of ['heart', 'sleep', 'hrv', 'hydration']) {
+      mockParams = { metric };
+      expect(render(<MetricScreen />).getByTestId(`metric-detail-${metric}`)).toBeTruthy();
+    }
   });
 
   it('draws with no signed-in person and no readings', () => {

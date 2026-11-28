@@ -1,4 +1,5 @@
-// The body of a detail page (components/MetricDetail.jsx): it draws the page lib/metricDetail.js makes, and nothing else.
+// The body of a detail page (components/MetricDetail.jsx): it draws the page lib/metricDetail.js makes (the reading, the facts, the chart,
+// "For you", the age table and the sources), and nothing else.
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, fireEvent, within } from '@testing-library/react-native';
@@ -9,7 +10,7 @@ jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: '
 import MetricDetail from '../components/MetricDetail';
 import { metricPage } from '../lib/metricDetail';
 import { METRIC_KEYS } from '../lib/metricInfo';
-import { GOOD, WORSE } from '../components/healthStyles';
+import { GOOD, TRACK, WORSE } from '../components/healthStyles';
 import { shiftDateKey } from '../lib/localDate';
 
 const TODAY = '2026-11-24';
@@ -82,7 +83,8 @@ describe('the facts', () => {
   });
 
   it('are left out when there are none', () => {
-    expect(show('sleep', { recovery: null, history: {} }).queryByTestId('metric-facts')).toBeNull();
+    expect(show('hydration', { age: 16 }).queryByTestId('metric-facts')).toBeNull(); // under 19: no guideline to show
+    expect(show('hydration').getByTestId('metric-facts')).toBeTruthy();
   });
 });
 
@@ -118,27 +120,61 @@ describe('the chart', () => {
   });
 });
 
-describe('the reference blocks', () => {
-  it('draw a list as bullets, with the page each came from', () => {
-    const { getByTestId } = show('sleep');
-    const need = within(getByTestId('metric-section-need'));
-    expect(need.getByText('How much you need')).toBeTruthy();
-    expect(need.getAllByText('•')).toHaveLength(2);
-    expect(need.getByText('  \u00B7 CDC')).toBeTruthy();
-    expect(need.getByText('  \u00B7 Sleep Foundation')).toBeTruthy();
-    // A block whose items each name their page has no "From" line; one with a page of its own has.
-    expect(need.queryByText(/^From /)).toBeNull();
-    const raises = within(show('heart').getByTestId('metric-section-raises'));
-    expect(raises.getByText('From Cora Health')).toBeTruthy();
-    expect(raises.getAllByText('\u2022').length).toBeGreaterThan(5);
+describe('For you', () => {
+  // The empty page for Heart with the sentences put in by hand, so what is drawn is what is given.
+  const handmade = (insights) => ({ ...metricPage('heart', { today: TODAY }), insights });
+  const drawn = (insights) => render(<MetricDetail page={handmade(insights)} today={TODAY} />);
+  const one = (over = {}) => ({ id: 'a', text: 'A sentence about you.', tone: null, contexts: [], ...over });
+
+  it('has a heading and a row for each sentence, in the order given', () => {
+    const { getByTestId, getByText } = drawn([one({ id: 'a', text: 'First.' }), one({ id: 'b', text: 'Second.' })]);
+    const card = within(getByTestId('metric-for-you'));
+    expect(card.getByText('For you')).toBeTruthy();
+    expect(card.getByText('First.')).toBeTruthy();
+    expect(getByText('Second.')).toBeTruthy();
+    expect(getByTestId('metric-insight-a')).toBeTruthy();
+    expect(getByTestId('metric-insight-b')).toBeTruthy();
   });
 
-  it('draw a paragraph for a text block', () => {
-    const { getByTestId } = show('hrv');
-    expect(within(getByTestId('metric-section-measure')).getByText(/Apple Health records HRV as SDNN/)).toBeTruthy();
+  it('colours the bar green for good, orange for worse, and grey for a plain finding', () => {
+    const { getByTestId } = drawn([one({ id: 'good', tone: 'good' }), one({ id: 'worse', tone: 'worse' }), one({ id: 'plain', tone: null })]);
+    const bar = (id) => flatStyle(getByTestId(`metric-insight-${id}-bar`)).backgroundColor;
+    expect(bar('good')).toBe(GOOD);
+    expect(bar('worse')).toBe(WORSE);
+    expect(bar('plain')).toBe(TRACK);
   });
 
-  it('draw a table, and mark the row that is the person', () => {
+  it('puts the page a sourced sentence is from in front of it, under the finding', () => {
+    const { getAllByTestId, getByText } = drawn([one({
+      contexts: [{ by: 'Cora Health', text: 'one poor night of sleep can raise resting heart rate.' }, { by: 'MyHRV', text: 'dehydration lowers HRV.' }],
+    })]);
+    expect(getByText('Cora Health: one poor night of sleep can raise resting heart rate.')).toBeTruthy();
+    expect(getByText('MyHRV: dehydration lowers HRV.')).toBeTruthy();
+    expect(getAllByTestId('metric-insight-a-context')).toHaveLength(2);
+  });
+
+  it('says there is nothing yet, in the words the page gives, when there is nothing to say', () => {
+    const { getByTestId, queryByTestId } = drawn([]);
+    expect(getByTestId('metric-for-you-empty').props.children).toBe(metricPage('heart', { today: TODAY }).insightsNote);
+    expect(queryByTestId('metric-insight-a')).toBeNull();
+    expect(drawn([one()]).queryByTestId('metric-for-you-empty')).toBeNull();
+  });
+
+  it('draws what a real page says about this person\'s own numbers', () => {
+    const { getByTestId } = show('hydration', { gender: 'Female' });
+    expect(within(getByTestId('metric-insight-goal')).getByText('Your goal of 2,000 ml is 188 ml under the 2,188 ml guideline for women 19 and over, which counts all drinks.')).toBeTruthy();
+    expect(within(getByTestId('metric-insight-average')).getByText('You have logged 750 ml so far today.')).toBeTruthy();
+    const heart = show('heart');
+    expect(heart.getByTestId('metric-insight-extremes')).toBeTruthy();
+  });
+
+  it('is drawn on every page, between the chart and the table', () => {
+    for (const key of METRIC_KEYS) expect(show(key).getByTestId('metric-for-you')).toBeTruthy();
+  });
+});
+
+describe('the age table', () => {
+  it('draws the rows and marks the one that is the person', () => {
     const { getByTestId } = show('heart');
     const table = within(getByTestId('metric-table-by-age'));
     expect(table.getByText('Age')).toBeTruthy();
@@ -150,29 +186,30 @@ describe('the reference blocks', () => {
     expect(table.getByText('The highlighted row is you.')).toBeTruthy();
   });
 
-  it('say nothing about a highlighted row when none is', () => {
-    expect(within(show('heart', { age: null }).getByTestId('metric-table-by-age')).queryByText('The highlighted row is you.')).toBeNull();
-    const blood = within(show('hydration').getByTestId('metric-table-blood'));
-    expect(blood.queryByText('The highlighted row is you.')).toBeNull();
-    expect(blood.getByText('Labs may use different ranges.')).toBeTruthy();
-    expect(blood.getByText('136 to 144 mmol/L')).toBeTruthy();
+  it('has its title, the page it came from and its introduction', () => {
+    const section = within(show('heart').getByTestId('metric-section-by-age'));
+    expect(section.getByText('Typical resting heart rate by age')).toBeTruthy();
+    expect(section.getByText('From Cora Health')).toBeTruthy();
+    expect(section.getByText(/Most adults at rest are between 60 and 100 beats per minute/)).toBeTruthy();
+    expect(within(show('hrv').getByTestId('metric-section-by-age')).getByText('From MyHRV')).toBeTruthy();
   });
 
-  it('mark the person\'s own row in the water table', () => {
-    const { getByTestId } = show('hydration', { gender: 'Female' });
-    expect(getByTestId('metric-guideline-row-0').props.accessibilityState.selected).toBe(true);
-    expect(getByTestId('metric-guideline-row-1').props.accessibilityState.selected).toBe(false);
+  it('is not drawn when the person has no row in it, and Sleep and Hydration have none', () => {
+    expect(show('heart', { age: null }).queryByTestId('metric-table-by-age')).toBeNull();
+    expect(show('hrv', { recovery: { source: 'Apple Health', hrv: 50 } }).queryByTestId('metric-table-by-age')).toBeNull();
+    expect(show('sleep').queryByTestId('metric-section-by-age')).toBeNull();
+    expect(show('hydration').queryByTestId('metric-section-guideline')).toBeNull();
   });
 });
 
 describe('the sources', () => {
-  it('list every page the facts came from, and open one in the browser when it is tapped', () => {
+  it('list every page the page used, and open one in the browser when it is tapped', () => {
     const onOpenSource = jest.fn();
-    const { getByTestId } = show('hydration', {}, { onOpenSource });
+    const { getByTestId, queryByTestId } = show('hydration', {}, { onOpenSource });
     const sources = within(getByTestId('metric-sources'));
     expect(sources.getByText('Hydrate')).toBeTruthy();
-    expect(sources.getByText('Cleveland Clinic')).toBeTruthy();
-    expect(sources.getByText('Basic metabolic panel (BMP)')).toBeTruthy();
+    expect(sources.getByText('Hydration calculator')).toBeTruthy();
+    expect(queryByTestId('metric-source-clevelandClinic')).toBeNull();
     fireEvent.press(getByTestId('metric-source-cdcWater'));
     expect(onOpenSource).toHaveBeenCalledTimes(1);
     expect(onOpenSource).toHaveBeenCalledWith('https://www.cdc.gov/nutrition/php/data-research/fast-facts-water-consumption.html');
@@ -185,9 +222,15 @@ describe('the sources', () => {
   });
 
   it('do not fail when nothing is listening', () => {
-    const page = metricPage('heart', { today: TODAY });
+    const page = metricPage('heart', { today: TODAY, age: 30 });
     const { getByTestId } = render(<MetricDetail page={page} />);
     expect(() => fireEvent.press(getByTestId('metric-source-cora'))).not.toThrow();
+  });
+
+  it('are not drawn at all when the page used none', () => {
+    const { queryByTestId, queryByText } = render(<MetricDetail page={metricPage('heart', { today: TODAY })} today={TODAY} />);
+    expect(queryByTestId('metric-sources')).toBeNull();
+    expect(queryByText('Sources')).toBeNull();
   });
 });
 
@@ -201,7 +244,7 @@ describe('every page', () => {
   it.each(METRIC_KEYS)('draws %s with no data at all, and with data', (key) => {
     const empty = render(<MetricDetail page={metricPage(key, { today: TODAY })} today={TODAY} />);
     expect(empty.getByTestId(`metric-detail-${key}`)).toBeTruthy();
-    expect(empty.getByTestId('metric-sources')).toBeTruthy();
+    expect(empty.getByTestId('metric-for-you')).toBeTruthy();
     const full = show(key);
     expect(full.getByTestId(`metric-detail-${key}`)).toBeTruthy();
   });

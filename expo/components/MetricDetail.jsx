@@ -1,14 +1,15 @@
 // components/MetricDetail.jsx
 //
-// The body of a detail page (Heart, Sleep, Resting HRV, Hydration; app/health/[metric].jsx): the person's reading, a few facts about it, the
-// last 7 or 28 days as a chart, and the reference blocks with the pages they came from. It only draws the page it is given
-// (lib/metricDetail.js); every number and every sentence is made there, and the chart's numbers come from lib/dailyReadings.js.
+// The body of a detail page (Heart, Sleep, Resting HRV, Hydration; app/health/[metric].jsx): the person's reading, a few facts about it,
+// the last 7 or 28 days as a chart, what their own numbers say together ("For you"), the age table with their row marked, and the pages
+// the facts came from. It only draws the page it is given (lib/metricDetail.js); every number and every sentence is made there, and the
+// chart's numbers come from lib/dailyReadings.js.
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TrendChart from './TrendChart';
 import { TREND_RANGES } from './HealthTrends';
-import { INK, MID, QUIET, TONE_COLOR, h } from './healthStyles';
+import { INK, MID, QUIET, TONE_COLOR, TRACK, h } from './healthStyles';
 import { trendSeries } from '../lib/dailyReadings';
 import { localDateKey } from '../lib/localDate';
 
@@ -103,17 +104,28 @@ function Section({ section }) {
       <Text style={styles.sectionTitle}>{section.title}</Text>
       {section.by ? <Text style={styles.by}>{`From ${section.by.join(' and ')}`}</Text> : null}
       {section.intro ? <Text style={styles.body}>{section.intro}</Text> : null}
-      {section.kind === 'text' ? <Text style={styles.body}>{section.text}</Text> : null}
-      {section.kind === 'list' ? section.items.map((item) => (
-        <View key={item.text} style={styles.item}>
-          <Text style={styles.bullet}>{'•'}</Text>
-          <Text style={styles.itemText}>
-            {item.text}
-            {item.by ? <Text style={styles.itemBy}>{`  · ${item.by}`}</Text> : null}
-          </Text>
+      <Table section={section} />
+    </View>
+  );
+}
+
+/** What the person's own numbers say together: a sentence each, with the sourced sentence that explains it underneath. */
+function ForYou({ insights, emptyNote }) {
+  return (
+    <View testID="metric-for-you" style={h.card}>
+      <Text style={styles.sectionTitle}>For you</Text>
+      {insights.length === 0 ? <Text testID="metric-for-you-empty" style={styles.body}>{emptyNote}</Text> : null}
+      {insights.map((item, i) => (
+        <View key={item.id} testID={`metric-insight-${item.id}`} style={[styles.insight, i === insights.length - 1 && styles.insightLast]}>
+          <View testID={`metric-insight-${item.id}-bar`} style={[styles.insightBar, { backgroundColor: TONE_COLOR[item.tone] || TRACK }]} />
+          <View style={styles.insightBody}>
+            <Text style={styles.insightText}>{item.text}</Text>
+            {item.contexts.map((c) => (
+              <Text key={c.text} testID={`metric-insight-${item.id}-context`} style={styles.insightContext}>{`${c.by}: ${c.text}`}</Text>
+            ))}
+          </View>
         </View>
-      )) : null}
-      {section.kind === 'table' ? <Table section={section} /> : null}
+      ))}
     </View>
   );
 }
@@ -145,28 +157,32 @@ export default function MetricDetail({ page, today, onOpenSource }) {
 
       {page.trend ? <Trend trend={page.trend} today={day} /> : null}
 
+      <ForYou insights={page.insights} emptyNote={page.insightsNote} />
+
       {page.sections.map((section) => <Section key={section.id} section={section} />)}
 
-      <View testID="metric-sources" style={h.card}>
-        <Text style={styles.sectionTitle}>Sources</Text>
-        {page.sources.map((source) => (
-          <Pressable
-            key={source.key}
-            testID={`metric-source-${source.key}`}
-            onPress={() => onOpenSource?.(source.url)}
-            accessibilityRole="link"
-            accessibilityLabel={`${source.name}: ${source.title}. Opens in your browser`}
-            hitSlop={4}
-            style={styles.source}
-          >
-            <View style={styles.sourceText}>
-              <Text style={styles.sourceName}>{source.name}</Text>
-              <Text style={styles.sourceTitle}>{source.title}</Text>
-            </View>
-            <Ionicons name="open-outline" size={18} color={MID} />
-          </Pressable>
-        ))}
-      </View>
+      {page.sources.length ? (
+        <View testID="metric-sources" style={h.card}>
+          <Text style={styles.sectionTitle}>Sources</Text>
+          {page.sources.map((source) => (
+            <Pressable
+              key={source.key}
+              testID={`metric-source-${source.key}`}
+              onPress={() => onOpenSource?.(source.url)}
+              accessibilityRole="link"
+              accessibilityLabel={`${source.name}: ${source.title}. Opens in your browser`}
+              hitSlop={4}
+              style={styles.source}
+            >
+              <View style={styles.sourceText}>
+                <Text style={styles.sourceName}>{source.name}</Text>
+                <Text style={styles.sourceTitle}>{source.title}</Text>
+              </View>
+              <Ionicons name="open-outline" size={18} color={MID} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       <Text testID="metric-disclaimer" style={styles.disclaimer}>{page.disclaimer}</Text>
     </View>
@@ -198,10 +214,12 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', color: INK, marginBottom: 4 },
   by: { fontSize: 11, color: QUIET, marginBottom: 8 },
   body: { fontSize: 13, color: '#444444', lineHeight: 19, marginBottom: 8 },
-  item: { flexDirection: 'row', gap: 8, marginBottom: 6 },
-  bullet: { fontSize: 14, color: MID, lineHeight: 20 },
-  itemText: { flex: 1, fontSize: 14, color: '#444444', lineHeight: 20 },
-  itemBy: { fontSize: 11, color: QUIET },
+  insight: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
+  insightLast: { borderBottomWidth: 0, paddingBottom: 0 },
+  insightBar: { width: 4, borderRadius: 2 },
+  insightBody: { flex: 1 },
+  insightText: { fontSize: 14, color: INK, lineHeight: 20 },
+  insightContext: { fontSize: 12, color: MID, lineHeight: 17, marginTop: 6 },
   table: { marginTop: 4 },
   tableRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
   tableRowCurrent: { backgroundColor: '#F2F2F2', borderRadius: 8 },
