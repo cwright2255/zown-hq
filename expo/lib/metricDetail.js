@@ -2,18 +2,18 @@
 //
 // What a detail page (app/health/[metric].jsx) shows for Heart, Sleep, Resting HRV and Hydration: the person's own latest reading, how it
 // compares with their own usual and with the typical range for their age, a chart of the last 7 or 28 days, what their own readings,
-// water and training say together (lib/metricInsights.js, under "For you"), and the sources of the facts those lean on. Pure functions of
-// what the Home tile already holds (healthStore.rookRecovery, readingsHistory and hydration, the logged workouts, runs and hikes as a
-// per-day load, and the person's age and gender), so every line is checked in a test and nothing is made up: with no reading there is a
-// dash, with too little to compare there is no comparison, a range is only shown against a measure it is a range of (RMSSD, not Apple's
-// SDNN), and the sources listed are only the ones a line on the page used.
+// water and training say together (lib/metricInsights.js, under "For you"). Pure functions of what the Home tile already holds
+// (healthStore.rookRecovery, readingsHistory and hydration, the logged workouts, runs and hikes as a per-day load, and the person's age and
+// gender), so every line is checked in a test and nothing is made up: with no reading there is a dash, with too little to compare there is
+// no comparison, and a range is only shown against a measure it is a range of (RMSSD, not Apple's SDNN). The pages do not show where their
+// general information came from; the list is in Settings (lib/metricInfo.js SOURCE_PAGES, app/profile/health-sources.jsx).
 import { formatValue, lastDays, readingByDay, trendSeries } from './dailyReadings';
 import { againstUsual, dayWords, readingDay, usualFor } from './healthInsights';
 import { hrvKindOf, hrvTitle, sourceOf } from './healthDisplay';
 import { BASELINE_DAYS, MIN_BASELINE_READINGS } from './readiness';
 import { localDateKey, shiftDateKey } from './localDate';
 import {
-  ADULT_AGE, FACTS, GLASS_ML, HEART_BY_AGE, HRV_BY_AGE, INFO, ML_PER_FL_OZ, NOT_MEDICAL_ADVICE, SLEEP_ADULT_HOURS, SOURCES, WATER_GUIDELINE,
+  ADULT_AGE, FACTS, GLASS_ML, HEART_BY_AGE, HRV_BY_AGE, INFO, ML_PER_FL_OZ, NOT_MEDICAL_ADVICE, SLEEP_ADULT_HOURS, WATER_GUIDELINE,
   WATER_GUIDELINE_AGE, isMetricKey,
 } from './metricInfo';
 import { heartInsights, hrvInsights, hydrationInsights, sleepInsights } from './metricInsights';
@@ -97,9 +97,9 @@ function buildingHint(field, day, history) {
 }
 
 /** Rows for the range facts: the typical range for the person's age, and where their reading sits in it. */
-function rangeFacts(band, value, unit, hint, by) {
+function rangeFacts(band, value, unit, hint) {
   if (!band) return [];
-  const facts = [{ id: 'range', label: `Typical, ages ${band.label}`, value: `${band.low} to ${band.high} ${unit}`, hint, by }];
+  const facts = [{ id: 'range', label: `Typical, ages ${band.label}`, value: `${band.low} to ${band.high} ${unit}`, hint }];
   if (value !== null) facts.push({ id: 'range-place', label: 'Your reading', value: PLACE_WORDS[placement(value, band.low, band.high)] });
   return facts;
 }
@@ -107,17 +107,8 @@ function rangeFacts(band, value, unit, hint, by) {
 /** The tables a page has, from what the builder made (a table only exists when the person's own row is in it). */
 function sectionsFor(key, tables) {
   return INFO[key].tables.filter((table) => tables[table.id]).map((table) => ({
-    id: table.id, title: table.title, intro: table.intro, by: table.by.map((id) => SOURCES[id].name), ...tables[table.id],
+    id: table.id, title: table.title, intro: table.intro, ...tables[table.id],
   }));
-}
-
-/** The sources a page used, in the order of SOURCES: those of its facts, its tables and the sentences under its insights. */
-function sourcesUsed(facts, tables, insights) {
-  const used = new Set();
-  facts.forEach((fact) => fact.by && used.add(fact.by));
-  tables.forEach((table) => table.byKeys.forEach((id) => used.add(id)));
-  insights.forEach((item) => item.contexts.forEach((c) => used.add(c.by)));
-  return Object.keys(SOURCES).filter((id) => used.has(id)).map((id) => ({ key: id, ...SOURCES[id] }));
 }
 
 /** Water so far today: nothing when what is held is from another day. */
@@ -148,7 +139,7 @@ function heartPage({ recovery, history, today, age, hydration }) {
     },
     facts: [
       usualFact('restingHeartRate', bpm, day, history, 'bpm'),
-      ...rangeFacts(band, bpm, 'bpm', 'Approximate; individual variation is wide', 'cora'),
+      ...rangeFacts(band, bpm, 'bpm', 'Approximate; individual variation is wide'),
     ],
     notes: [],
     trend: { title: 'Resting heart rate trend', values: readingByDay(history, 'restingHeartRate'), unit: 'bpm', decimals: 0, emptyNoun: 'readings' },
@@ -172,8 +163,8 @@ function sleepPage({ recovery, history, today, age }) {
   const notes = [];
   if (shown !== null && adult) {
     facts.push(shown >= SLEEP_ADULT_HOURS
-      ? { id: 'against-7', label: 'Against 7 hours', value: '7 hours or more', tone: 'good', hint: 'At least 7 hours a night is the CDC figure for adults', by: 'cdcSleep' }
-      : { id: 'against-7', label: 'Against 7 hours', value: `${(SLEEP_ADULT_HOURS - shown).toFixed(1)} h under`, tone: 'worse', hint: 'Under 7 hours counts as not enough for adults (CDC)', by: 'cdcSleep' });
+      ? { id: 'against-7', label: 'Against 7 hours', value: '7 hours or more', tone: 'good', hint: 'At least 7 hours a night is the figure for adults' }
+      : { id: 'against-7', label: 'Against 7 hours', value: `${(SLEEP_ADULT_HOURS - shown).toFixed(1)} h under`, tone: 'worse', hint: 'Under 7 hours counts as not enough for adults' });
   }
   facts.push(sleepUsualFact(shown, history, today));
   if (adult) {
@@ -222,7 +213,7 @@ function hrvPage({ recovery, history, today, age, gender, dailyLoad }) {
   const shown = ms === null ? null : Math.round(ms);
   const notes = [];
   if (kind === 'SDNN' && shown !== null) notes.push('Your reading is SDNN, which is how Apple Health records HRV. The age ranges on this page are RMSSD, so they are not compared with it.');
-  const hint = gender === 'Female' ? `RMSSD, rough population averages. ${SOURCES.myhrv.name}: ${FACTS.hrvWomen.text}` : 'RMSSD, rough population averages';
+  const hint = gender === 'Female' ? `RMSSD, rough population averages. ${FACTS.hrvWomen.text}` : 'RMSSD, rough population averages';
   return {
     subtitle: kind ?? '',
     hero: {
@@ -232,7 +223,7 @@ function hrvPage({ recovery, history, today, age, gender, dailyLoad }) {
     },
     facts: [
       usualFact('hrv', ms, day, history, 'ms'),
-      ...rangeFacts(band, ms, 'ms', hint, 'myhrv'),
+      ...rangeFacts(band, ms, 'ms', hint),
     ],
     notes,
     trend: { title: `${hrvTitle(recovery)} trend`, values: readingByDay(history, 'hrv'), unit: 'ms', decimals: 0, emptyNoun: 'readings' },
@@ -253,8 +244,7 @@ function hydrationPage({ recovery, history, today, hydration, gender, age, daily
     id: `guideline-${g.key.toLowerCase()}`,
     label: `Guideline for ${g.who.toLowerCase()}`,
     value: `${g.drinks} fl oz (${formatValue(flOzToMl(g.drinks))} ml)`,
-    hint: `From drinks, National Academies; ${g.withFood} fl oz counting the water in food. Not a hard minimum`,
-    by: 'hydrate',
+    hint: `From drinks; ${g.withFood} fl oz counting the water in food. Not a hard minimum`,
   }));
   const notes = ['The app keeps today\'s total only, so there is no history chart for hydration yet.'];
   if (!guidelines.length) notes.push('The guideline figures are for adults 19 and over, so none is shown against your water.');
@@ -295,8 +285,8 @@ const BUILDERS = { heart: heartPage, sleep: sleepPage, hrv: hrvPage, hydration: 
  *   recovery healthStore.rookRecovery, history healthStore.readingsHistory, hydration healthStore.hydration, dailyLoad the calories of
  *   the logged workouts, runs and hikes by day (aggregateDailyLoad), age and gender the user's
  * @returns {null | { key, title, subtitle, hero: { value, unit, caption }, facts: { id, label, value, hint?, tone? }[], notes: string[],
- *   trend: { title, values, unit, decimals, emptyNoun } | null, insights: { id, text, tone, contexts: { by, text }[] }[],
- *   insightsNote: string, sections: object[], sources: object[], disclaimer: string }}
+ *   trend: { title, values, unit, decimals, emptyNoun } | null, insights: { id, text, tone, contexts: string[] }[],
+ *   insightsNote: string, sections: object[], disclaimer: string }}
  *   null for a name that is not a detail page
  */
 export function metricPage(key, input = {}) {
@@ -310,13 +300,12 @@ export function metricPage(key, input = {}) {
     title: INFO[key].title,
     subtitle: built.subtitle ?? '',
     hero: built.hero,
-    facts: built.facts.map(({ by, ...fact }) => fact),
+    facts: built.facts,
     notes: built.notes,
     trend: built.trend,
-    insights: built.insights.map((item) => ({ ...item, contexts: item.contexts.map((c) => ({ by: SOURCES[c.by].name, text: c.text })) })),
+    insights: built.insights.map((item) => ({ ...item, contexts: item.contexts.map((c) => c.text) })),
     insightsNote: NO_INSIGHTS[key],
     sections,
-    sources: sourcesUsed(built.facts, INFO[key].tables.filter((table) => built.tables[table.id]).map((table) => ({ byKeys: table.by })), built.insights),
     disclaimer: NOT_MEDICAL_ADVICE,
   };
 }

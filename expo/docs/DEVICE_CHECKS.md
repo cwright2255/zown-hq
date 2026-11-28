@@ -2431,8 +2431,9 @@ What changed:
   day of the last 4 weeks; your HRV or resting heart rate on the days you slept 7 hours or more against the days you slept less; HRV on the days after you trained against the days after you did
   not; days in a row below your usual; last week's nights added up against 7 hours; your water goal against the guideline for your gender. A sentence only appears when there is enough to say it
   (at least 3 days on each side of a comparison, a usual from 10 readings), and with too little the card says nothing yet instead of guessing. These are patterns in your readings, not causes.
-- **A sourced sentence sits under a finding only when your numbers point the way it says**: for example the sentence that short sleep raises resting heart rate appears only when your heart rate
-  was higher on your shorter nights. It names the page it came from, and **Sources** at the foot lists only the pages used on that page, each opening in the browser.
+- **A general sentence sits under a finding only when your numbers point the way it says**: for example the sentence that short sleep raises resting heart rate appears only when your heart rate
+  was higher on your shorter nights. The pages do not say where their general information came from. That list is in **Settings, About, Health information sources**, by page, each source opening
+  in the browser.
 - **Your age and gender are used.** Resting heart rate and HRV show the range for your age and the table row for it is highlighted (the table is not shown without your age); Hydration shows the
   guideline for your gender (both when it is not set). Nothing is shown for an age with no range (under 18 for heart rate, under 20 for HRV, under 19 for water), and the 7 hour sleep figure is
   not held against under 18s.
@@ -2451,15 +2452,17 @@ What changed:
       **For you** says how far today's reading is from your usual in percent. After a few days of training logged, it sets your HRV on the days after training against the other days.
 - [ ] Hydration page: matches the tile (glasses, and ml at 250 per glass). The guideline is the one for your gender, and **For you** sets your goal in ml against it. Log a workout today and it says so.
       A note says there is no history chart.
-- [ ] A page with little data (a new install, or a device just connected) says "Nothing to point out yet" instead of showing sentences, and **Sources** is not shown when nothing used one.
+- [ ] A page with little data (a new install, or a device just connected) says "Nothing to point out yet" instead of showing sentences.
 - [ ] Charts: 7 days and 28 days switch, tapping the chart reads out a day, and days with no reading are gaps in the line.
-- [ ] Tap a source: the page opens in the browser.
+- [ ] None of the four pages has a Sources card, a "From ..." line over the age table, or a source named in front of a sentence.
+- [ ] Settings > About: **Health information sources** sits after Open Source Licenses. Tap it: a screen lists the sources under Resting heart rate, Sleep, Resting HRV and Hydration (Sleep and
+      Hydration have two each), each with its title and what the page took from it, and the bottom bar is hidden. Tap a source: the page opens in the browser. Back: Settings.
 - [ ] Scroll to the bottom of each page: the last card and the "not medical advice" line are clear of the floating bar. Small phone (an SE) and large phone (a Max).
 
 **Things this does not do**
 
 - **Hydration has no history chart.** The app keeps today's total only (it resets each day), so there is nothing to draw. Keeping a daily record of water would be a separate change.
-- **It does not give advice.** The sourced sentences repeat what the pages they name say, with the page named beside each. health.com's HRV page and Hydrate's data page could not be opened when this
+- **It does not give advice.** The general sentences repeat what the pages listed under Settings, About, Health information sources say. health.com's HRV page and Hydrate's data page could not be opened when this
   was written, so nothing is taken from them; Hydrate's calculator page is used for the water guideline.
 - **Steps, Calories, Total Daily XP and Stories Climbed have no new page.** The first three already open their own detail inside the tile; Stories Climbed only has today's floors.
 - **Going back.** `git revert` the commit and `eas update` again. Nothing is saved in a new place, so there is nothing to undo in the database.

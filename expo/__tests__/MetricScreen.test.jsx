@@ -1,9 +1,8 @@
 // The detail page behind "View more" (app/health/[metric].jsx): it reads the same stores the Home tile does (the readings, the water, the
-// workouts, runs and hikes, and the person), draws the page for the name in the link, opens a source in the browser, goes back, and says
-// so for a name that is not a page.
+// workouts, runs and hikes, and the person), draws the page for the name in the link, goes back, and says so for a name that is not a page.
+// It shows no sources and opens no links: they are listed under Settings (see HealthSources.test.jsx).
 import React from 'react';
-import { Linking } from 'react-native';
-import { act, render, fireEvent, within } from '@testing-library/react-native';
+import { render, fireEvent, within } from '@testing-library/react-native';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }), { virtual: true });
 jest.mock('react-native-svg', () => ({ __esModule: true, default: 'Svg', Path: 'Path' }), { virtual: true });
@@ -165,18 +164,13 @@ describe('the detail screen', () => {
     expect(getByTestId('metric-scroll').props.contentContainerStyle).toMatchObject({ paddingBottom: 120 });
   });
 
-  it('opens a source in the browser', () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
-    const { getByTestId } = render(<MetricScreen />);
-    fireEvent.press(getByTestId('metric-source-cora'));
-    expect(open).toHaveBeenCalledWith('https://www.corahealth.app/heart-rate/80-bpm');
-  });
-
-  it('does not crash when the phone cannot open the link', async () => {
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
-    const { getByTestId } = render(<MetricScreen />);
-    await act(async () => { fireEvent.press(getByTestId('metric-source-cora')); });
-    expect(getByTestId('metric-detail-heart')).toBeTruthy();
+  it('shows no sources and no links, on any of the four pages', () => {
+    for (const metric of ['heart', 'sleep', 'hrv', 'hydration']) {
+      mockParams = { metric };
+      const { queryByTestId, UNSAFE_root } = render(<MetricScreen />);
+      expect(queryByTestId('metric-sources')).toBeNull();
+      expect(UNSAFE_root.findAll((n) => n.props.accessibilityRole === 'link')).toEqual([]);
+    }
   });
 });
 

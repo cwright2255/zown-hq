@@ -2,7 +2,7 @@
 // here: a number that changes has to change on purpose, with the page it came from.
 import {
   ADULT_AGE, FACTS, GLASS_ML, HEART_ADULT_RANGE, HEART_BY_AGE, HRV_BY_AGE, INFO, METRIC_KEYS, ML_PER_FL_OZ, NOT_MEDICAL_ADVICE,
-  SLEEP_ADULT_HOURS, SOURCES, US_ADULT_PLAIN_WATER_FL_OZ, WATER_GUIDELINE, WATER_GUIDELINE_AGE, isMetricKey, metricHref,
+  SLEEP_ADULT_HOURS, SOURCES, SOURCE_PAGES, US_ADULT_PLAIN_WATER_FL_OZ, WATER_GUIDELINE, WATER_GUIDELINE_AGE, isMetricKey, metricHref,
 } from '../lib/metricInfo';
 
 describe('the detail pages and their links', () => {
@@ -42,6 +42,51 @@ describe('SOURCES', () => {
       expect(s.name).toBeTruthy();
       expect(s.title).toBeTruthy();
     }
+  });
+});
+
+describe('SOURCE_PAGES', () => {
+  // The detail pages do not show their sources; this is the list the Settings screen shows, so it has to hold every source a page used.
+  const PAGE_OF_FACT = { heart: 'heart', hrv: 'hrv', sleep: 'sleep', water: 'hydration' };
+  const idsOf = (key) => SOURCE_PAGES.find((p) => p.key === key).sources.map((e) => e.id);
+
+  it('has one entry for each detail page, in the order of the pages', () => {
+    expect(SOURCE_PAGES.map((p) => p.key)).toEqual(METRIC_KEYS);
+  });
+
+  it('lists these sources on these pages', () => {
+    expect(Object.fromEntries(SOURCE_PAGES.map((p) => [p.key, p.sources.map((e) => e.id)]))).toEqual({
+      heart: ['cora'],
+      sleep: ['cdcSleep', 'sleepFoundation'],
+      hrv: ['myhrv'],
+      hydration: ['hydrate', 'cdcWater'],
+    });
+  });
+
+  it('names only sources that exist, lists each one once, and leaves none out', () => {
+    const ids = SOURCE_PAGES.flatMap((p) => p.sources.map((e) => e.id));
+    for (const id of ids) expect(SOURCES[id]).toBeDefined();
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual(Object.keys(SOURCES).sort());
+  });
+
+  it('says in a sentence what the page took from each', () => {
+    for (const page of SOURCE_PAGES) {
+      for (const entry of page.sources) {
+        expect(entry.use.length).toBeGreaterThan(20);
+        expect(entry.use).toMatch(/^[A-Z]/);
+        expect(entry.use).toMatch(/\.$/);
+      }
+    }
+  });
+
+  it('has the source of every sentence and table on a page in that page\'s list', () => {
+    for (const [name, fact] of Object.entries(FACTS)) {
+      const page = PAGE_OF_FACT[name.match(/^[a-z]+/)[0]];
+      expect(page).toBeDefined();
+      expect(idsOf(page)).toContain(fact.by);
+    }
+    for (const key of METRIC_KEYS) for (const table of INFO[key].tables) for (const id of table.by) expect(idsOf(key)).toContain(id);
   });
 });
 
@@ -98,8 +143,8 @@ describe('FACTS', () => {
     for (const [name, fact] of Object.entries(FACTS)) {
       expect(SOURCES[fact.by]).toBeDefined();
       expect(fact.text.length).toBeGreaterThan(20);
-      // Each is said after "<page>: " and so starts in lower case (or with "US") and ends with a full stop.
-      expect(fact.text).toMatch(/^([a-z0-9]|US )/);
+      // Each is a sentence on its own, with no source in front of it: it starts with a capital letter or a figure and ends with a full stop.
+      expect(fact.text).toMatch(/^[A-Z0-9]/);
       expect(fact.text).toMatch(/\.$/);
       expect(name).toMatch(/^[a-z][A-Za-z]+$/);
     }
@@ -114,10 +159,10 @@ describe('FACTS', () => {
     expect(FACTS.heartDoctor.text).toContain('above 80 beats per minute');
     expect(FACTS.heartDoctor.text).toContain('8 to 12 weeks');
     expect(FACTS.hrvSwing.text).toContain('10% to 20%');
-    expect(FACTS.hrvLowStreak.text).toContain('three or more low days in a row');
+    expect(FACTS.hrvLowStreak.text).toContain('Three or more low days in a row');
     expect(FACTS.hrvSleep.text).toContain('7 to 9 hours');
     expect(FACTS.sleepNeed.text).toContain('at least 7 hours');
-    expect(FACTS.sleepCommon.text).toContain('more than one-third of adults');
+    expect(FACTS.sleepCommon.text).toContain('More than one-third of adults');
     expect(FACTS.waterAverage.text).toContain('44 fl oz (1,301 ml)');
   });
 
@@ -160,5 +205,13 @@ describe('INFO', () => {
   it('says it is not medical advice, and that the page is the person\'s own readings', () => {
     expect(NOT_MEDICAL_ADVICE).toMatch(/not medical advice/i);
     expect(NOT_MEDICAL_ADVICE).toMatch(/your own readings/);
+  });
+
+  it('does not point at a list of sources on the page, because there is none', () => {
+    expect(NOT_MEDICAL_ADVICE).not.toMatch(/listed|source/i);
+  });
+
+  it('names no source in the words that introduce a table', () => {
+    for (const key of METRIC_KEYS) for (const table of INFO[key].tables) expect(`${table.title} ${table.intro}`).not.toMatch(/Cora|MyHRV|CDC|Heart Association|Foundation|Hydrate|Academies/);
   });
 });

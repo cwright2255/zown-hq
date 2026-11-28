@@ -95,6 +95,14 @@ describe('Settings: About and Data rows', () => {
     expect(router.push).toHaveBeenLastCalledWith('/profile/licenses');
   });
 
+  it('lists Health information sources in About, after Open Source Licenses, and it opens its screen', () => {
+    const utils = render(<SettingsScreen />);
+    const labels = utils.UNSAFE_root.findAll((n) => n.type === 'Text' && typeof n.props.children === 'string').map((n) => n.props.children);
+    expect(labels.indexOf('Health information sources')).toBe(labels.indexOf('Open Source Licenses') + 1);
+    fireEvent.press(utils.getByText('Health information sources'));
+    expect(router.push).toHaveBeenLastCalledWith('/profile/health-sources');
+  });
+
   it('lists Blocked people under Privacy, and it opens the list where a block is undone', () => {
     const utils = render(<SettingsScreen />);
     fireEvent.press(utils.getByText('Blocked people'));

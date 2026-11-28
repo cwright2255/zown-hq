@@ -25,6 +25,7 @@ const oldCondition = (pathname) => !!(
   && !pathname.startsWith('/profile/privacy-policy')
   && !pathname.startsWith('/profile/blocked')
   && !pathname.startsWith('/profile/licenses')
+  && !pathname.startsWith('/profile/health-sources')
   && !pathname.startsWith('/profile/running-log')
   && !pathname.startsWith('/profile/workout-history')
   && !pathname.startsWith('/profile/calorie-history')
@@ -71,7 +72,7 @@ const EDGE_CASES = [
   '/shop', '/shop/', '/shop/product', '/shop/product/abc', '/shop/products', '/shop/cart', '/shop/carts', '/shop/try-on', '/shop/category/abc',
   '/nutrition', '/nutrition/search', '/nutrition/scan', '/nutrition/scanner', '/nutrition/barcode-scan', '/nutrition/barcode', '/nutrition/food/abc',
   '/profile/edit', '/profile/edit-photo', '/profile/settings', '/profile/settings/abc', '/profile/terms', '/profile/privacy-policy',
-  '/profile/privacy', '/profile/blocked', '/profile/licenses', '/profile/running-log', '/profile/workout-history', '/profile/calorie-history',
+  '/profile/privacy', '/profile/blocked', '/profile/licenses', '/profile/health-sources', '/profile/health-sourcesx', '/profile/running-log', '/profile/workout-history', '/profile/calorie-history',
   '/profile/notifications', '/profile/help', '/profile/helpful', '/profile/achievements', '/profile/streak',
   '/coach', '/coach/x', '/coaching', '/paywall', '/paywall/x', '/body-scan', '/body-scan/abc', '/body-scans',
 ];

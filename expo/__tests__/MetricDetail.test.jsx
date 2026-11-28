@@ -1,5 +1,5 @@
 // The body of a detail page (components/MetricDetail.jsx): it draws the page lib/metricDetail.js makes (the reading, the facts, the chart,
-// "For you", the age table and the sources), and nothing else.
+// "For you" and the age table), and nothing else. It shows no sources: they are listed under Settings.
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render, fireEvent, within } from '@testing-library/react-native';
@@ -22,9 +22,9 @@ const HISTORY = {};
 for (let i = 0; i < 28; i += 1) HISTORY[day(-i)] = { restingHeartRate: i === 0 ? 58 : 62, hrv: i === 0 ? 61 : 55, sleepHours: i === 0 ? 7.4 : 7 };
 const RECOVERY = { source: 'WHOOP', restingHeartRate: 58, hrv: 61, sleepHours: 7.4 };
 
-const show = (key, input = {}, props = {}) => {
+const show = (key, input = {}) => {
   const page = metricPage(key, { today: TODAY, recovery: RECOVERY, history: HISTORY, age: 30, gender: 'Male', hydration: { glasses: 3, target: 8 }, ...input });
-  return render(<MetricDetail page={page} today={TODAY} onOpenSource={jest.fn()} {...props} />);
+  return render(<MetricDetail page={page} today={TODAY} />);
 };
 
 describe('the top of a page', () => {
@@ -144,13 +144,13 @@ describe('For you', () => {
     expect(bar('plain')).toBe(TRACK);
   });
 
-  it('puts the page a sourced sentence is from in front of it, under the finding', () => {
+  it('puts the sentence that explains a finding under it, as it is given, with nothing in front of it', () => {
     const { getAllByTestId, getByText } = drawn([one({
-      contexts: [{ by: 'Cora Health', text: 'one poor night of sleep can raise resting heart rate.' }, { by: 'MyHRV', text: 'dehydration lowers HRV.' }],
+      contexts: ['One poor night of sleep can raise resting heart rate.', 'Dehydration lowers HRV.'],
     })]);
-    expect(getByText('Cora Health: one poor night of sleep can raise resting heart rate.')).toBeTruthy();
-    expect(getByText('MyHRV: dehydration lowers HRV.')).toBeTruthy();
-    expect(getAllByTestId('metric-insight-a-context')).toHaveLength(2);
+    expect(getByText('One poor night of sleep can raise resting heart rate.')).toBeTruthy();
+    expect(getByText('Dehydration lowers HRV.')).toBeTruthy();
+    expect(getAllByTestId('metric-insight-a-context').map((n) => n.props.children)).toEqual(['One poor night of sleep can raise resting heart rate.', 'Dehydration lowers HRV.']);
   });
 
   it('says there is nothing yet, in the words the page gives, when there is nothing to say', () => {
@@ -186,12 +186,12 @@ describe('the age table', () => {
     expect(table.getByText('The highlighted row is you.')).toBeTruthy();
   });
 
-  it('has its title, the page it came from and its introduction', () => {
+  it('has its title and its introduction, and does not say where the figures came from', () => {
     const section = within(show('heart').getByTestId('metric-section-by-age'));
     expect(section.getByText('Typical resting heart rate by age')).toBeTruthy();
-    expect(section.getByText('From Cora Health')).toBeTruthy();
-    expect(section.getByText(/Most adults at rest are between 60 and 100 beats per minute/)).toBeTruthy();
-    expect(within(show('hrv').getByTestId('metric-section-by-age')).getByText('From MyHRV')).toBeTruthy();
+    expect(section.getByText('Most adults at rest are between 60 and 100 beats per minute. By age, these are approximate averages, and individual variation is wide.')).toBeTruthy();
+    expect(section.queryByText(/^From /)).toBeNull();
+    expect(within(show('hrv').getByTestId('metric-section-by-age')).queryByText(/^From /)).toBeNull();
   });
 
   it('is not drawn when the person has no row in it, and Sleep and Hydration have none', () => {
@@ -203,34 +203,28 @@ describe('the age table', () => {
 });
 
 describe('the sources', () => {
-  it('list every page the page used, and open one in the browser when it is tapped', () => {
-    const onOpenSource = jest.fn();
-    const { getByTestId, queryByTestId } = show('hydration', {}, { onOpenSource });
-    const sources = within(getByTestId('metric-sources'));
-    expect(sources.getByText('Hydrate')).toBeTruthy();
-    expect(sources.getByText('Hydration calculator')).toBeTruthy();
-    expect(queryByTestId('metric-source-clevelandClinic')).toBeNull();
-    fireEvent.press(getByTestId('metric-source-cdcWater'));
-    expect(onOpenSource).toHaveBeenCalledTimes(1);
-    expect(onOpenSource).toHaveBeenCalledWith('https://www.cdc.gov/nutrition/php/data-research/fast-facts-water-consumption.html');
+  // The page does not show them: where the information came from is listed under Settings (app/profile/health-sources.jsx).
+  const SOURCE_NAMES = /Cora Health|MyHRV|\bCDC\b|Sleep Foundation|\bHydrate\b|National Academies|American Heart|Sources/;
+  const wordsOn = (utils) => utils.UNSAFE_root
+    .findAll((n) => n.type === 'Text')
+    .flatMap((n) => [].concat(n.props.children).filter((c) => typeof c === 'string'));
+
+  it('are not on any page: no Sources card, no link, and no source named in any line', () => {
+    for (const key of METRIC_KEYS) {
+      for (const gender of ['Male', 'Female', null]) {
+        const utils = show(key, { gender, history: { ...HISTORY, [day(-1)]: { restingHeartRate: 70, hrv: 40, sleepHours: 5 } }, recovery: { source: 'WHOOP', restingHeartRate: 68, hrv: 48, sleepHours: 6.2 } });
+        expect(utils.queryByTestId('metric-sources')).toBeNull();
+        expect(utils.UNSAFE_root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('metric-source-'))).toEqual([]);
+        expect(wordsOn(utils).filter((w) => SOURCE_NAMES.test(w))).toEqual([]);
+        expect(utils.UNSAFE_root.findAll((n) => n.props.accessibilityRole === 'link')).toEqual([]);
+      }
+    }
   });
 
-  it('are links for screen readers, and say they open the browser', () => {
-    const link = show('heart').getByTestId('metric-source-cora');
-    expect(link.props.accessibilityRole).toBe('link');
-    expect(link.props.accessibilityLabel).toBe('Cora Health: Resting heart rate by age, and what it means. Opens in your browser');
-  });
-
-  it('do not fail when nothing is listening', () => {
-    const page = metricPage('heart', { today: TODAY, age: 30 });
-    const { getByTestId } = render(<MetricDetail page={page} />);
-    expect(() => fireEvent.press(getByTestId('metric-source-cora'))).not.toThrow();
-  });
-
-  it('are not drawn at all when the page used none', () => {
-    const { queryByTestId, queryByText } = render(<MetricDetail page={metricPage('heart', { today: TODAY })} today={TODAY} />);
-    expect(queryByTestId('metric-sources')).toBeNull();
-    expect(queryByText('Sources')).toBeNull();
+  it('are left out even where a sentence from one is drawn', () => {
+    const utils = show('hydration', { gender: 'Female' });
+    expect(utils.getByTestId('metric-insight-goal-context').props.children).toBe(metricPage('hydration', { today: TODAY, hydration: { glasses: 3, target: 8 }, gender: 'Female', age: 30 }).insights.find((i) => i.id === 'goal').contexts[0]);
+    expect(wordsOn(utils).filter((w) => SOURCE_NAMES.test(w))).toEqual([]);
   });
 });
 

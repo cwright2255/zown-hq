@@ -1,7 +1,7 @@
-// What a detail page shows (lib/metricDetail.js): the reading, the facts about it, the chart, what the person's own numbers say ("For you")
-// and the sources those lean on. jest.global-setup.js pins the zone to America/New_York. Today in these tests is Tuesday 24 November 2026.
+// What a detail page shows (lib/metricDetail.js): the reading, the facts about it, the chart, and what the person's own numbers say ("For you").
+// It names no source: they are listed under Settings. jest.global-setup.js pins the zone to America/New_York. Today in these tests is Tuesday 24 November 2026.
 import { metricPage, ageOf, bandFor, placement, waterGuidelines, NO_INSIGHTS, NO_READING } from '../lib/metricDetail';
-import { FACTS, HEART_BY_AGE, METRIC_KEYS, SOURCES } from '../lib/metricInfo';
+import { FACTS, HEART_BY_AGE, METRIC_KEYS } from '../lib/metricInfo';
 import { shiftDateKey } from '../lib/localDate';
 import { readingByDay } from '../lib/dailyReadings';
 
@@ -19,7 +19,6 @@ const steady = (field, value, count = 28) => record(field, Array(count).fill(val
 const factOf = (page, id) => page.facts.find((f) => f.id === id);
 const sectionOf = (page, id) => page.sections.find((s) => s.id === id);
 const insightOf = (page, id) => page.insights.find((i) => i.id === id);
-const keysOf = (page) => page.sources.map((s) => s.key);
 const apple = (extra) => ({ source: 'Apple Health', ...extra });
 
 describe('helpers', () => {
@@ -65,15 +64,13 @@ describe('metricPage', () => {
     expect(metricPage()).toBeNull();
   });
 
-  it('draws every page with nothing at all: a dash, no comparison, nothing to say, and no sources it has not used', () => {
+  it('draws every page with nothing at all: a dash, no comparison and nothing to say', () => {
     for (const key of METRIC_KEYS) {
       const page = metricPage(key, { today: TODAY });
       expect(page.key).toBe(key);
       expect(page.title).toBeTruthy();
       expect(page.disclaimer).toMatch(/not medical advice/i);
       expect(page.sections).toEqual([]);
-      // The Hydration page lists the guidelines when it does not know the gender, so it has used Hydrate's page.
-      expect(keysOf(page)).toEqual(key === 'hydration' ? ['hydrate'] : []);
       expect(page.insightsNote).toBe(NO_INSIGHTS[key]);
       expect(page.insightsNote).toMatch(/^Nothing to point out yet/);
       if (key !== 'hydration') {
@@ -94,35 +91,46 @@ describe('metricPage', () => {
     }
   });
 
-  it('keeps the source of a fact to itself: a fact is { id, label, value, hint, tone }', () => {
+  it('keeps the source out of a fact: a fact is { id, label, value, hint, tone }', () => {
     const page = metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 58 }), age: 30 });
     for (const fact of page.facts) expect(Object.keys(fact).filter((k) => !['id', 'label', 'value', 'hint', 'tone'].includes(k))).toEqual([]);
   });
 
   describe('the sources', () => {
-    it('are the pages a fact, a table or a sentence on the page used, in the order of SOURCES, each with its link', () => {
-      const page = metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 58 }), age: 30, history: nightsOf() });
-      for (const s of page.sources) {
-        expect(SOURCES[s.key].url).toBe(s.url);
-        expect(s.url).toMatch(/^https:\/\//);
-        expect(s.name).toBeTruthy();
-        expect(s.title).toBeTruthy();
+    // Where the information came from is listed under Settings (lib/metricInfo.js SOURCE_PAGES), not on the page.
+    const NAMED = /Cora Health|MyHRV|\bCDC\b|Sleep Foundation|\bHydrate\b|National Academies|American Heart|[Ss]ources/;
+    const words = (value, out = []) => {
+      if (typeof value === 'string') out.push(value);
+      else if (Array.isArray(value)) value.forEach((v) => words(v, out));
+      else if (value && typeof value === 'object') Object.values(value).forEach((v) => words(v, out));
+      return out;
+    };
+
+    it('are not in the page: no list of them, and none named in any line, for any gender', () => {
+      const history = { ...nightsOf(), ...steady('restingHeartRate', 62), ...steady('hrv', 55) };
+      const water = { glasses: 3, target: 8, date: TODAY };
+      for (const key of METRIC_KEYS) {
+        for (const gender of ['Male', 'Female', null]) {
+          for (const sleepHours of [6.2, 7.8]) {
+            const page = metricPage(key, { today: TODAY, recovery: { source: 'WHOOP', restingHeartRate: 68, hrv: 48, sleepHours }, history, age: 30, gender, hydration: water });
+            expect(page).not.toHaveProperty('sources');
+            expect(words(page).filter((w) => NAMED.test(w))).toEqual([]);
+          }
+        }
       }
-      expect(keysOf(page)).toEqual(['cora']);
     });
 
-    it('list a page only when something on the page came from it', () => {
-      // Sleep alone: the 7 hour fact is the CDC's.
-      expect(keysOf(metricPage('sleep', { today: TODAY, recovery: { source: 'Oura', sleepHours: 7.4 } }))).toEqual(['cdcSleep']);
-      // Under 18: that fact is left out, and so is its source.
-      expect(keysOf(metricPage('sleep', { today: TODAY, recovery: { source: 'Oura', sleepHours: 7.4 }, age: 16 }))).toEqual([]);
-      // A heart rate with no age and nothing to say shows no range, so no Cora Health.
-      expect(keysOf(metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 58 }) }))).toEqual([]);
+    it('are not in a table: a table is its title, introduction, columns and rows', () => {
+      const heart = sectionOf(metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 58 }), age: 30 }), 'by-age');
+      expect(Object.keys(heart).sort()).toEqual(['columns', 'id', 'intro', 'rows', 'title']);
+      const hrv = sectionOf(metricPage('hrv', { today: TODAY, recovery: { source: 'WHOOP', hrv: 45 }, age: 34 }), 'by-age');
+      expect(Object.keys(hrv).sort()).toEqual(['columns', 'id', 'intro', 'rows', 'title']);
     });
 
-    it('include the page behind a sentence under "For you"', () => {
+    it('are not in a sentence under "For you": it is the sentence alone', () => {
       const page = metricPage('hydration', { today: TODAY, hydration: { glasses: 3, target: 8, date: TODAY }, gender: 'Female', age: 30 });
-      expect(keysOf(page)).toEqual(['hydrate', 'cdcWater']);
+      expect(insightOf(page, 'goal').contexts).toEqual([FACTS.waterGuideline.text]);
+      expect(insightOf(page, 'average').contexts).toEqual([FACTS.waterAverage.text]);
     });
   });
 });
@@ -166,7 +174,7 @@ describe('the Heart page', () => {
 
     it('is introduced by the words and the page it came from', () => {
       const table = sectionOf(metricPage('heart', { today: TODAY, recovery, age: 30 }), 'by-age');
-      expect(table).toMatchObject({ title: 'Typical resting heart rate by age', by: ['Cora Health'], columns: ['Age', 'Average', 'Typical range'] });
+      expect(table).toMatchObject({ title: 'Typical resting heart rate by age', columns: ['Age', 'Average', 'Typical range'] });
       expect(table.intro).toMatch(/60 and 100 beats per minute/);
     });
   });
@@ -240,9 +248,8 @@ describe('the Heart page', () => {
         id: 'above-usual',
         text: 'Your resting heart rate is above your usual. Last night you slept 6.2 hours, and you are at 3 of 8 glasses of water so far today.',
         tone: null,
-        contexts: [{ by: 'Cora Health', text: FACTS.heartPoorSleep.text }, { by: 'Cora Health', text: FACTS.heartDehydration.text }],
+        contexts: [FACTS.heartPoorSleep.text, FACTS.heartDehydration.text],
       });
-      expect(keysOf(page)).toEqual(['cora']);
     });
 
     it('takes last night\'s sleep from the daily record when the source gives none', () => {
@@ -271,7 +278,7 @@ describe('the Heart page', () => {
     it('says a 7-day average above 80, from the daily record', () => {
       const page = metricPage('heart', { today: TODAY, history: record('restingHeartRate', [82, 84, 83, 82]) });
       expect(insightOf(page, 'doctor').text).toBe('Your 7-day average is 83 bpm, from 4 readings.');
-      expect(insightOf(page, 'doctor').contexts[0].by).toBe('Cora Health');
+      expect(insightOf(page, 'doctor').contexts).toEqual([FACTS.heartDoctor.text]);
     });
 
     it('says a 7-day average above the range for the age, and not with no age', () => {
@@ -295,7 +302,7 @@ describe('the Sleep page', () => {
     const history = record('sleepHours', [7.5, 6, 8, 5.5, 7, 7.2, 7.4], TODAY);
     const page = metricPage('sleep', { today: TODAY, recovery: { source: 'Oura', sleepHours: 7.4 }, history, age: 40 });
     expect(page.hero).toEqual({ value: '7.4', unit: 'h', caption: 'Last night · from Oura' });
-    expect(factOf(page, 'against-7')).toMatchObject({ value: '7 hours or more', tone: 'good' });
+    expect(factOf(page, 'against-7')).toMatchObject({ value: '7 hours or more', tone: 'good', hint: 'At least 7 hours a night is the figure for adults' });
     expect(factOf(page, 'nights').value).toBe('5 of 7 nights at 7 h or more');
     expect(page.trend).toMatchObject({ title: 'Sleep trend', unit: 'h', decimals: 1 });
     expect(page.trend.values).toEqual(readingByDay(history, 'sleepHours'));
@@ -303,7 +310,7 @@ describe('the Sleep page', () => {
 
   it('says how far under 7 hours a night is', () => {
     const page = metricPage('sleep', { today: TODAY, recovery: { source: 'Oura', sleepHours: 6.2 } });
-    expect(factOf(page, 'against-7')).toMatchObject({ value: '0.8 h under', tone: 'worse' });
+    expect(factOf(page, 'against-7')).toMatchObject({ value: '0.8 h under', tone: 'worse', hint: 'Under 7 hours counts as not enough for adults' });
   });
 
   it('judges a night by the number it shows: 6.96 is shown as 7.0 and is 7 hours', () => {
@@ -373,15 +380,14 @@ describe('the Sleep page', () => {
     it('adds up the nights short of 7 hours in the last week, with the page it came from', () => {
       const page = metricPage('sleep', { today: TODAY, history: record('sleepHours', [6, 7.5, 5.5]) });
       expect(insightOf(page, 'shortfall').text).toBe('Across your last 3 nights you were 2.5 hours short of 7 hours a night, in total. Your shortest night was 5.5 hours (Nov 23).');
-      expect(insightOf(page, 'shortfall').contexts.map((c) => c.by)).toEqual(['CDC', 'Sleep Foundation']);
-      expect(keysOf(page)).toEqual(['cdcSleep', 'sleepFoundation']);
+      expect(insightOf(page, 'shortfall').contexts).toEqual([FACTS.sleepNeed.text, FACTS.sleepCommon.text]);
     });
 
     it('links the nights to HRV and resting heart rate, for an adult with ages unknown too', () => {
       const page = metricPage('sleep', { today: TODAY, history: nightsOf() });
       expect(page.insights.map((i) => i.id)).toEqual(['shortfall', 'hrv-link', 'heart-link', 'extremes']);
-      expect(insightOf(page, 'hrv-link').contexts).toEqual([{ by: 'MyHRV', text: FACTS.hrvSleep.text }]);
-      expect(insightOf(page, 'heart-link').contexts).toEqual([{ by: 'Cora Health', text: FACTS.heartPoorSleep.text }]);
+      expect(insightOf(page, 'hrv-link').contexts).toEqual([FACTS.hrvSleep.text]);
+      expect(insightOf(page, 'heart-link').contexts).toEqual([FACTS.heartPoorSleep.text]);
     });
   });
 });
@@ -396,7 +402,7 @@ describe('the Resting HRV page', () => {
     expect(factOf(page, 'range')).toMatchObject({ label: 'Typical, ages 30 to 39', value: '35 to 70 ms', hint: 'RMSSD, rough population averages' });
     expect(factOf(page, 'range-place').value).toBe('Within that range');
     expect(sectionOf(page, 'by-age').rows.map((r) => r.current)).toEqual([false, true, false, false, false]);
-    expect(sectionOf(page, 'by-age')).toMatchObject({ title: 'Typical HRV by age (RMSSD)', by: ['MyHRV'], columns: ['Age', 'Typical RMSSD'] });
+    expect(sectionOf(page, 'by-age')).toMatchObject({ title: 'Typical HRV by age (RMSSD)', columns: ['Age', 'Typical RMSSD'] });
     expect(page.trend).toMatchObject({ title: 'HRV (RMSSD) trend', unit: 'ms', decimals: 0 });
     expect(page.notes).toEqual([]);
   });
@@ -428,9 +434,9 @@ describe('the Resting HRV page', () => {
     expect(factOf(metricPage('hrv', { today: TODAY, recovery: { source: 'WHOOP', hrv: 70 }, age: 20 }), 'range').value).toBe('40 to 80 ms');
   });
 
-  it('adds MyHRV\'s sentence about women to the range, for a woman only', () => {
+  it('adds the sentence about women to the range, for a woman only', () => {
     const woman = metricPage('hrv', { today: TODAY, recovery: { source: 'WHOOP', hrv: 45 }, age: 34, gender: 'Female' });
-    expect(factOf(woman, 'range').hint).toBe('RMSSD, rough population averages. MyHRV: women often have different patterns than men.');
+    expect(factOf(woman, 'range').hint).toBe('RMSSD, rough population averages. Women often have different patterns than men.');
     for (const gender of ['Male', 'Prefer not to say', null]) {
       expect(factOf(metricPage('hrv', { today: TODAY, recovery: { source: 'WHOOP', hrv: 45 }, age: 34, gender }), 'range').hint).toBe('RMSSD, rough population averages');
     }
@@ -447,8 +453,7 @@ describe('the Resting HRV page', () => {
       const page = metricPage('hrv', { today: TODAY, recovery, history });
       expect(insightOf(page, 'swing').text).toBe('This reading is 10% below your usual of 55 ms.');
       expect(insightOf(page, 'low-streak')).toMatchObject({ text: 'Your HRV has been below your usual of 55 ms for 3 days in a row.', tone: 'worse' });
-      expect(insightOf(page, 'swing').contexts).toEqual([{ by: 'MyHRV', text: FACTS.hrvSwing.text }]);
-      expect(keysOf(page)).toEqual(['myhrv']);
+      expect(insightOf(page, 'swing').contexts).toEqual([FACTS.hrvSwing.text]);
     });
 
     it('sets the days after training against the others, from the logged workouts, runs and hikes', () => {
@@ -476,7 +481,7 @@ describe('the Hydration page', () => {
     expect(factOf(page, 'guideline-male')).toMatchObject({
       label: 'Guideline for men 19 and over',
       value: '101 fl oz (2,987 ml)',
-      hint: 'From drinks, National Academies; 125 fl oz counting the water in food. Not a hard minimum',
+      hint: 'From drinks; 125 fl oz counting the water in food. Not a hard minimum',
     });
     expect(factOf(page, 'guideline-female')).toBeUndefined();
     expect(page.facts.map((f) => f.id)).toEqual(['guideline-male']);
@@ -486,7 +491,7 @@ describe('the Hydration page', () => {
   it('shows the guideline for a woman', () => {
     const page = metricPage('hydration', { today: TODAY, hydration: { glasses: 8, target: 8 }, gender: 'Female', age: 30 });
     expect(factOf(page, 'guideline-female')).toMatchObject({
-      label: 'Guideline for women 19 and over', value: '74 fl oz (2,188 ml)', hint: 'From drinks, National Academies; 91 fl oz counting the water in food. Not a hard minimum',
+      label: 'Guideline for women 19 and over', value: '74 fl oz (2,188 ml)', hint: 'From drinks; 91 fl oz counting the water in food. Not a hard minimum',
     });
   });
 
@@ -532,7 +537,7 @@ describe('the Hydration page', () => {
       const page = metricPage('hydration', { today: TODAY, hydration: water, gender: 'Female', age: 30 });
       expect(page.insights.map((i) => i.id)).toEqual(['goal', 'average']);
       expect(insightOf(page, 'goal').text).toBe('Your goal of 2,000 ml is 188 ml under the 2,188 ml guideline for women 19 and over, which counts all drinks.');
-      expect(insightOf(page, 'average')).toMatchObject({ text: 'You have logged 750 ml so far today.', contexts: [{ by: 'CDC', text: FACTS.waterAverage.text }] });
+      expect(insightOf(page, 'average')).toMatchObject({ text: 'You have logged 750 ml so far today.', contexts: [FACTS.waterAverage.text] });
       const man = metricPage('hydration', { today: TODAY, hydration: water, gender: 'Male', age: 30 });
       expect(insightOf(man, 'goal').text).toBe('Your goal of 2,000 ml is 987 ml under the 2,987 ml guideline for men 19 and over, which counts all drinks.');
     });
@@ -548,7 +553,7 @@ describe('the Hydration page', () => {
       const history = { ...steady('restingHeartRate', 62), ...Object.fromEntries(Object.entries(steady('hrv', 55)).map(([d, v]) => [d, { ...(steady('restingHeartRate', 62)[d]), ...v }])) };
       const both = metricPage('hydration', { today: TODAY, hydration: water, history, recovery: { source: 'WHOOP', restingHeartRate: 68, hrv: 48 } });
       expect(insightOf(both, 'readings').text).toBe('Today your resting heart rate is above your usual and your HRV is below your usual, and you are at 3 of 8 glasses so far.');
-      expect(insightOf(both, 'readings').contexts.map((c) => c.by)).toEqual(['Cora Health', 'MyHRV']);
+      expect(insightOf(both, 'readings').contexts).toEqual([FACTS.heartDehydration.text, FACTS.hrvDehydration.text]);
       const heartOnly = metricPage('hydration', { today: TODAY, hydration: water, history, recovery: { source: 'WHOOP', restingHeartRate: 68, hrv: 60 } });
       expect(insightOf(heartOnly, 'readings').text).toBe('Today your resting heart rate is above your usual, and you are at 3 of 8 glasses so far.');
       const fine = metricPage('hydration', { today: TODAY, hydration: water, history, recovery: { source: 'WHOOP', restingHeartRate: 58, hrv: 60 } });

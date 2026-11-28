@@ -1,12 +1,11 @@
 // components/MetricDetail.jsx
 //
 // The body of a detail page (Heart, Sleep, Resting HRV, Hydration; app/health/[metric].jsx): the person's reading, a few facts about it,
-// the last 7 or 28 days as a chart, what their own numbers say together ("For you"), the age table with their row marked, and the pages
-// the facts came from. It only draws the page it is given (lib/metricDetail.js); every number and every sentence is made there, and the
-// chart's numbers come from lib/dailyReadings.js.
+// the last 7 or 28 days as a chart, what their own numbers say together ("For you") and the age table with their row marked. It only draws
+// the page it is given (lib/metricDetail.js); every number and every sentence is made there, and the chart's numbers come from
+// lib/dailyReadings.js. Where the general information came from is not on the page: it is listed in Settings.
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import TrendChart from './TrendChart';
 import { TREND_RANGES } from './HealthTrends';
 import { INK, MID, QUIET, TONE_COLOR, TRACK, h } from './healthStyles';
@@ -102,14 +101,13 @@ function Section({ section }) {
   return (
     <View testID={`metric-section-${section.id}`} style={h.card}>
       <Text style={styles.sectionTitle}>{section.title}</Text>
-      {section.by ? <Text style={styles.by}>{`From ${section.by.join(' and ')}`}</Text> : null}
       {section.intro ? <Text style={styles.body}>{section.intro}</Text> : null}
       <Table section={section} />
     </View>
   );
 }
 
-/** What the person's own numbers say together: a sentence each, with the sourced sentence that explains it underneath. */
+/** What the person's own numbers say together: a sentence each, with the general sentence that explains it underneath. */
 function ForYou({ insights, emptyNote }) {
   return (
     <View testID="metric-for-you" style={h.card}>
@@ -120,8 +118,8 @@ function ForYou({ insights, emptyNote }) {
           <View testID={`metric-insight-${item.id}-bar`} style={[styles.insightBar, { backgroundColor: TONE_COLOR[item.tone] || TRACK }]} />
           <View style={styles.insightBody}>
             <Text style={styles.insightText}>{item.text}</Text>
-            {item.contexts.map((c) => (
-              <Text key={c.text} testID={`metric-insight-${item.id}-context`} style={styles.insightContext}>{`${c.by}: ${c.text}`}</Text>
+            {item.contexts.map((text) => (
+              <Text key={text} testID={`metric-insight-${item.id}-context`} style={styles.insightContext}>{text}</Text>
             ))}
           </View>
         </View>
@@ -130,7 +128,7 @@ function ForYou({ insights, emptyNote }) {
   );
 }
 
-export default function MetricDetail({ page, today, onOpenSource }) {
+export default function MetricDetail({ page, today }) {
   const day = today ?? localDateKey(new Date());
   return (
     <View testID={`metric-detail-${page.key}`}>
@@ -161,29 +159,6 @@ export default function MetricDetail({ page, today, onOpenSource }) {
 
       {page.sections.map((section) => <Section key={section.id} section={section} />)}
 
-      {page.sources.length ? (
-        <View testID="metric-sources" style={h.card}>
-          <Text style={styles.sectionTitle}>Sources</Text>
-          {page.sources.map((source) => (
-            <Pressable
-              key={source.key}
-              testID={`metric-source-${source.key}`}
-              onPress={() => onOpenSource?.(source.url)}
-              accessibilityRole="link"
-              accessibilityLabel={`${source.name}: ${source.title}. Opens in your browser`}
-              hitSlop={4}
-              style={styles.source}
-            >
-              <View style={styles.sourceText}>
-                <Text style={styles.sourceName}>{source.name}</Text>
-                <Text style={styles.sourceTitle}>{source.title}</Text>
-              </View>
-              <Ionicons name="open-outline" size={18} color={MID} />
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
       <Text testID="metric-disclaimer" style={styles.disclaimer}>{page.disclaimer}</Text>
     </View>
   );
@@ -212,7 +187,6 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 14, fontWeight: '700', color: '#444444' },
   segmentTextOn: { color: '#FFFFFF' },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: INK, marginBottom: 4 },
-  by: { fontSize: 11, color: QUIET, marginBottom: 8 },
   body: { fontSize: 13, color: '#444444', lineHeight: 19, marginBottom: 8 },
   insight: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
   insightLast: { borderBottomWidth: 0, paddingBottom: 0 },
@@ -230,9 +204,5 @@ const styles = StyleSheet.create({
   tableTextCurrent: { fontWeight: '800', color: INK },
   youNote: { fontSize: 11, color: QUIET, marginTop: 8 },
   sectionNote: { fontSize: 11, color: QUIET, marginTop: 8 },
-  source: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
-  sourceText: { flex: 1, paddingRight: 12 },
-  sourceName: { fontSize: 14, fontWeight: '600', color: INK },
-  sourceTitle: { fontSize: 12, color: MID, marginTop: 1 },
   disclaimer: { fontSize: 11, color: QUIET, lineHeight: 16, paddingHorizontal: 20, marginBottom: 8 },
 });

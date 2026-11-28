@@ -748,6 +748,11 @@ export default function SettingsScreen() {
             label="Open Source Licenses"
             onPress={() => router.push('/profile/licenses')}
           />
+          <SettingRow
+            icon="book-outline"
+            label="Health information sources"
+            onPress={() => router.push('/profile/health-sources')}
+          />
         </View>
 
         {/* 8. DANGER ZONE */}

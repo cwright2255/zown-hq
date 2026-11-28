@@ -3,7 +3,7 @@
 // hikes Home has loaded, and the person's age and gender), makes the page in lib/metricDetail.js and draws it with
 // components/MetricDetail.jsx. A name that is not one of the four gets a short "no such page" with a way back.
 import React, { useMemo } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -58,11 +58,7 @@ export default function MetricScreen() {
       </View>
       <ScrollView testID="metric-scroll" style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {page ? (
-          <MetricDetail
-            page={page}
-            today={today}
-            onOpenSource={(url) => { Linking.openURL(url).catch(() => {}); }}
-          />
+          <MetricDetail page={page} today={today} />
         ) : (
           <View testID="metric-missing" style={h.card}>
             <Text style={styles.missingTitle}>No such page</Text>

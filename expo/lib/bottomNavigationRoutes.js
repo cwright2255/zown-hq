@@ -35,6 +35,7 @@ export const HIDDEN_ON_PATHS_STARTING_WITH = [
   '/profile/privacy-policy',
   '/profile/blocked',
   '/profile/licenses',
+  '/profile/health-sources',
   '/profile/running-log',
   '/profile/workout-history',
   '/profile/calorie-history',

@@ -31,8 +31,31 @@ export const SOURCES = {
   cdcWater: { name: 'CDC', title: 'Fast facts: data on water consumption', url: 'https://www.cdc.gov/nutrition/php/data-research/fast-facts-water-consumption.html' },
 };
 
+/**
+ * Where the general information on each detail page came from, for the "Health information sources" screen in Settings
+ * (app/profile/health-sources.jsx). The detail pages do not show their sources. `use` says in a few words what a page took from each.
+ */
+export const SOURCE_PAGES = [
+  { key: 'heart', sources: [{ id: 'cora', use: 'The typical range for each age, and what affects resting heart rate.' }] },
+  {
+    key: 'sleep',
+    sources: [
+      { id: 'cdcSleep', use: 'The 7 hours a night that adults need.' },
+      { id: 'sleepFoundation', use: 'How many adults sleep less than that.' },
+    ],
+  },
+  { key: 'hrv', sources: [{ id: 'myhrv', use: 'The typical range for each age, and what affects HRV.' }] },
+  {
+    key: 'hydration',
+    sources: [
+      { id: 'hydrate', use: 'The daily water guideline for men and women, and when to drink more.' },
+      { id: 'cdcWater', use: 'How much plain water US adults drink on average.' },
+    ],
+  },
+];
+
 /** Said at the foot of every detail page. */
-export const NOT_MEDICAL_ADVICE = 'Patterns in your own readings, with general information from the pages listed, not medical advice. Ask a doctor about anything that worries you.';
+export const NOT_MEDICAL_ADVICE = 'Patterns in your own readings, with general information, not medical advice. Ask a doctor about anything that worries you.';
 
 /** One glass in the Hydration tile is 250 ml (its +250ml button adds one). */
 export const GLASS_ML = 250;
@@ -85,25 +108,25 @@ export const WATER_GUIDELINE_AGE = 19;
 export const US_ADULT_PLAIN_WATER_FL_OZ = 44;
 
 /**
- * One sourced sentence each, written to follow a finding about the person's own numbers ("Cora Health: one poor night of sleep can raise
- * ..."). `by` is the SOURCES key. Resting heart rate figures are written as "beats per minute" because the made-up-data check bans a
- * digit next to "bpm" in text.
+ * One sentence each from the sources (`by` is the SOURCES key, which the Settings screen lists), written to follow a finding about the
+ * person's own numbers and shown only when their readings call for it. Resting heart rate figures are written as "beats per minute" because
+ * the made-up-data check bans a digit next to "bpm" in text.
  */
 export const FACTS = {
-  heartPoorSleep: { by: 'cora', text: 'one poor night of sleep can raise resting heart rate 3 to 8 beats per minute.' },
-  heartDehydration: { by: 'cora', text: 'dehydration of 1 to 2% can raise resting heart rate 5 to 10 beats per minute.' },
+  heartPoorSleep: { by: 'cora', text: 'One poor night of sleep can raise resting heart rate 3 to 8 beats per minute.' },
+  heartDehydration: { by: 'cora', text: 'Dehydration of 1 to 2% can raise resting heart rate 5 to 10 beats per minute.' },
   heartWalks: { by: 'cora', text: '20 to 30 minute brisk walks, 5 days a week, bring measurable improvement within 8 weeks. Sleep, stress and alcohol matter too.' },
-  heartDoctor: { by: 'cora', text: 'see a doctor if your resting rate stays above 80 beats per minute and you have fatigue, shortness of breath at rest, palpitations or other symptoms, or if lifestyle changes over 8 to 12 weeks bring no drop.' },
-  hrvSwing: { by: 'myhrv', text: 'daily swings of 10% to 20% from your baseline are normal.' },
-  hrvLowStreak: { by: 'myhrv', text: 'three or more low days in a row, below your baseline, may point to built-up stress or overtraining.' },
-  hrvSleep: { by: 'myhrv', text: 'poor or insufficient sleep lowers HRV; 7 to 9 hours with good sleep efficiency supports a higher one.' },
-  hrvTraining: { by: 'myhrv', text: 'a high training load, or hard exercise the day before, can lower HRV.' },
-  hrvDehydration: { by: 'myhrv', text: 'dehydration is one of the things that lower HRV.' },
-  hrvWomen: { by: 'myhrv', text: 'women often have different patterns than men.' },
-  sleepCommon: { by: 'sleepFoundation', text: 'more than one-third of adults sleep less than 7 hours a night.' },
-  sleepNeed: { by: 'cdcSleep', text: 'adults need at least 7 hours of sleep a night; under 7 hours counts as not enough.' },
-  waterGuideline: { by: 'hydrate', text: 'the guideline counts all drinks, and is a typical intake of healthy people, not a hard minimum.' },
-  waterWorkout: { by: 'hydrate', text: 'hot days and big workouts add more on the day. Drink to thirst, and add water when you sweat.' },
+  heartDoctor: { by: 'cora', text: 'See a doctor if your resting rate stays above 80 beats per minute and you have fatigue, shortness of breath at rest, palpitations or other symptoms, or if lifestyle changes over 8 to 12 weeks bring no drop.' },
+  hrvSwing: { by: 'myhrv', text: 'Daily swings of 10% to 20% from your baseline are normal.' },
+  hrvLowStreak: { by: 'myhrv', text: 'Three or more low days in a row, below your baseline, may point to built-up stress or overtraining.' },
+  hrvSleep: { by: 'myhrv', text: 'Poor or insufficient sleep lowers HRV; 7 to 9 hours with good sleep efficiency supports a higher one.' },
+  hrvTraining: { by: 'myhrv', text: 'A high training load, or hard exercise the day before, can lower HRV.' },
+  hrvDehydration: { by: 'myhrv', text: 'Dehydration is one of the things that lower HRV.' },
+  hrvWomen: { by: 'myhrv', text: 'Women often have different patterns than men.' },
+  sleepCommon: { by: 'sleepFoundation', text: 'More than one-third of adults sleep less than 7 hours a night.' },
+  sleepNeed: { by: 'cdcSleep', text: 'Adults need at least 7 hours of sleep a night; under 7 hours counts as not enough.' },
+  waterGuideline: { by: 'hydrate', text: 'The guideline counts all drinks, and is a typical intake of healthy people, not a hard minimum.' },
+  waterWorkout: { by: 'hydrate', text: 'Hot days and big workouts add more on the day. Drink to thirst, and add water when you sweat.' },
   waterAverage: { by: 'cdcWater', text: 'US adults drank an average of 44 fl oz (1,301 ml) of plain water a day in 2015 to 2018.' },
 };
 
@@ -113,7 +136,7 @@ export const INFO = {
     title: 'Resting heart rate',
     tables: [
       { id: 'by-age', title: 'Typical resting heart rate by age', by: ['cora'],
-        intro: 'Most adults at rest are between 60 and 100 beats per minute. By age, these are approximate (the American Heart Association averages as Cora Health lists them), and individual variation is wide.' },
+        intro: 'Most adults at rest are between 60 and 100 beats per minute. By age, these are approximate averages, and individual variation is wide.' },
     ],
   },
   sleep: { title: 'Sleep', tables: [] },
