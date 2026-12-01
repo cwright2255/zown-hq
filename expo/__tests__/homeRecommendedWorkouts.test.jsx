@@ -1,6 +1,7 @@
-// The Recommended Workouts row on the Home screen. It used to be four invented workouts (HIIT Blast, Morning Yoga, Strength Core, Cardio Mix)
-// that opened pages that do not exist. Now every card is a real session from the Today's Session engine, worked out from the person's own
-// workouts, runs, hikes and profile, and tapping one opens that session with its time and equipment. The stores and the engine are the real ones.
+// The Recommended Workouts row on the Home screen. It used to be four invented workouts (HIIT Blast, Morning Yoga, Strength Core, Cardio Mix),
+// and then sessions worked out by the Today's Session engine. Now every card is a workout from the Community Workouts library, the same ones as
+// on the Workouts tab, chosen for the level and the reported injuries on the profile. Tapping one saves it to My Workouts and opens it, as the
+// Workouts tab does. The stores and the library are the real ones.
 // jest.global-setup.js pins the zone to America/New_York; 9:30 PM on Wed 14 Oct there is 01:30Z on the 15th.
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -49,6 +50,7 @@ jest.mock('@/components/WidgetEditorModal', () => () => null);
 jest.mock('@/components/TodayBriefCard', () => () => null);
 
 import { router } from 'expo-router';
+import { setDoc } from 'firebase/firestore';
 import Hq from '../app/hq';
 import * as sessionService from '../services/sessionService';
 import { useUserStore } from '../store/userStore';
@@ -56,134 +58,192 @@ import { useWorkoutStore } from '../store/workoutStore';
 import { useRunningStore } from '../store/runningStore';
 import { useHikingStore } from '../store/hikingStore';
 import { useHomeWidgetsStore } from '../store/homeWidgetsStore';
-import { useTrainingFeedbackStore } from '../store/trainingFeedbackStore';
 import { getDefaultWidgetLayout } from '../lib/homeWidgets';
 import { buildHomeCards } from '../lib/homeRecommendations';
-import { emptyFeedback, excludeExercise, feedbackKey } from '../lib/trainingFeedback';
-import { pickSession } from '../lib/sessionPicker';
-import { MUSCLES } from '../lib/muscleVocabulary';
+import { communityWorkoutId, workoutFromCommunity } from '../lib/communityWorkouts';
+import { COMMUNITY_WORKOUTS } from '../data/communityWorkouts';
+import { INJURY_IDS } from '../lib/injuryRules';
 
-const EVENING = new Date('2026-10-15T01:30:00Z');
-const lift = (name, n) => ({ name, sets: n, done: true, performed: Array.from({ length: n }, () => ({ weight: 100, reps: 8, rpe: 'hard' })) });
+const NOW = new Date('2026-10-15T01:30:00Z');
 const user = (over = {}) => ({ uid: 'u1', name: 'Cj', fitnessLevel: 'intermediate', preferences: { preferredDuration: '30min' }, ...over });
+const bySlug = (slug) => COMMUNITY_WORKOUTS.find((w) => w.slug === slug);
 
 beforeAll(() => new Promise((resolve) => setTimeout(resolve, 20)));
 beforeEach(() => {
-  useWorkoutStore.setState({ completedWorkouts: [] });
+  useWorkoutStore.setState({ completedWorkouts: [], workouts: [] });
   useRunningStore.setState({ runs: [] });
   useHikingStore.setState({ completedHikes: [] });
-  useTrainingFeedbackStore.setState({ feedback: emptyFeedback() });
   useHomeWidgetsStore.setState({ layout: getDefaultWidgetLayout() });
   router.push.mockClear();
+  setDoc.mockClear();
 });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 const openHome = async (person = user()) => {
   useUserStore.setState({ user: person });
-  jest.useFakeTimers({ now: EVENING, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   const utils = render(<Hq />);
   await act(async () => {});
   return utils;
 };
 
-// What the row should show for the stores as they are now, worked out by the engine itself.
-const expectedCards = (person = user(), feedback = emptyFeedback()) => buildHomeCards({
-  inputs: sessionService.readSessionInputs({ user: person, now: EVENING, feedback }),
-  preferredMinutes: 30,
-}).cards;
+// The label a card is pressed by, and the cards the row should hold for a level and injuries.
+const labelOf = (c) => `${c.title}, ${c.focus}, ${c.detail}, ${c.equipmentLabel}`;
+const cardsFor = (level, injuries) => buildHomeCards({ level, injuries });
+const cardFor = (level, slug) => cardsFor(level).find((c) => c.key === slug);
+// The library's workouts the row is showing, in the order the library is written.
+const showing = (utils) => COMMUNITY_WORKOUTS.filter((w) => utils.queryAllByLabelText(new RegExp(`^${w.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, `)).length > 0);
 
 describe('Recommended Workouts on Home', () => {
-  it('shows real sessions from the engine, with their time, exercises and equipment', async () => {
+  it('shows Community Workouts, each with its length and level, exercise count, equipment and first two exercises', async () => {
     const utils = await openHome();
-    const cards = expectedCards();
-    expect(cards.length).toBeGreaterThanOrEqual(2);
+    const cards = cardsFor('intermediate');
+    expect(cards).toHaveLength(4);
     expect(utils.getByText('Recommended Workouts')).toBeTruthy();
     cards.forEach((c) => {
+      expect(COMMUNITY_WORKOUTS.map((w) => w.name)).toContain(c.title);
       expect(utils.getAllByText(c.title).length).toBeGreaterThan(0);
       expect(utils.getAllByText(c.focus).length).toBeGreaterThan(0);
       expect(utils.getAllByText(c.detail).length).toBeGreaterThan(0);
       expect(utils.getAllByText(c.equipmentLabel).length).toBeGreaterThan(0);
       expect(utils.getAllByText(c.preview).length).toBeGreaterThan(0);
+      expect(utils.getByLabelText(labelOf(c))).toBeTruthy();
     });
-    expect(utils.getByText('TODAY')).toBeTruthy();
+    expect(showing(utils).map((w) => w.slug)).toEqual(cards.map((c) => c.key));
   });
 
-  it('no longer shows the four invented workouts', async () => {
+  it('says the same about a workout as the Workouts tab does', async () => {
+    const utils = await openHome(user({ fitnessLevel: 'beginner' }));
+    expect(utils.getByLabelText('Goblet Gang, 25 min · Beginner, 6 exercises, Dumbbells and a bench')).toBeTruthy();
+    expect(utils.getByLabelText('Living Room Reset, 17 min · Beginner, 5 exercises, No equipment')).toBeTruthy();
+  });
+
+  it('no longer shows the four invented workouts, or a session worked out for today', async () => {
     const utils = await openHome();
     ['HIIT Blast', 'Morning Yoga', 'Strength Core', 'Cardio Mix'].forEach((name) => expect(utils.queryByText(name)).toBeNull());
+    expect(utils.queryByText('TODAY')).toBeNull();
   });
 
-  it('opens that session on the session screen, with the time and equipment of the card that was tapped', async () => {
-    const utils = await openHome();
-    const [first, ...others] = expectedCards();
-    fireEvent.press(utils.getByLabelText(`${first.title}, ${first.focus}, ${first.detail}, ${first.equipmentLabel}`));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/workout/session', params: { minutes: '30', equipment: 'gym' } });
-    const other = others.find((c) => c.equipment === 'dumbbells');
-    if (other) {
-      fireEvent.press(utils.getByLabelText(`${other.title}, ${other.focus}, ${other.detail}, ${other.equipmentLabel}`));
-      expect(router.push).toHaveBeenLastCalledWith({ pathname: '/workout/session', params: { minutes: '30', equipment: 'dumbbells' } });
+  it('does not ask the Today\'s Session engine for anything', async () => {
+    const spy = jest.spyOn(sessionService, 'readSessionInputs');
+    await openHome();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('follows the level on the profile', async () => {
+    for (const level of ['beginner', 'intermediate', 'advanced']) {
+      const utils = await openHome(user({ fitnessLevel: level }));
+      expect(showing(utils).map((w) => w.slug)).toEqual(cardsFor(level).map((c) => c.key));
+      showing(utils).forEach((w) => expect(w.difficulty).toBe(level));
+      utils.unmount();
     }
   });
 
-  it('uses the length of session on the profile', async () => {
-    const utils = await openHome(user({ preferences: { preferredDuration: '45min' } }));
-    const [first] = buildHomeCards({
-      inputs: sessionService.readSessionInputs({ user: user(), now: EVENING }), preferredMinutes: 45,
-    }).cards;
-    fireEvent.press(utils.getByLabelText(`${first.title}, ${first.focus}, ${first.detail}, ${first.equipmentLabel}`));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/workout/session', params: { minutes: '45', equipment: 'gym' } });
+  it('treats a profile with no level as a beginner', async () => {
+    const utils = await openHome(user({ fitnessLevel: undefined }));
+    expect(showing(utils).map((w) => w.slug)).toEqual(cardsFor('beginner').map((c) => c.key));
   });
 
-  it('changes while the screen is open when a workout is finished', async () => {
+  it('leaves out a workout with an exercise that a reported injury rules out', async () => {
+    const utils = await openHome(user({ fitnessLevel: 'beginner', fitnessMetrics: { injuries: ['knee'] } }));
+    expect(utils.queryByText('Goblet Gang')).toBeNull();
+    expect(utils.queryByText('Living Room Reset')).toBeNull();
+    expect(showing(utils).map((w) => w.slug)).toEqual(cardsFor('beginner', ['knee']).map((c) => c.key));
+    expect(showing(utils)).toHaveLength(4);
+  });
+
+  it('changes while the screen is open when the level on the profile changes', async () => {
+    const utils = await openHome(user({ fitnessLevel: 'beginner' }));
+    expect(utils.getAllByText('Living Room Reset').length).toBeGreaterThan(0);
+    await act(async () => { useUserStore.setState({ user: user({ fitnessLevel: 'advanced' }) }); });
+    expect(utils.queryByText('Living Room Reset')).toBeNull();
+    expect(utils.getAllByText('Redline').length).toBeGreaterThan(0);
+  });
+
+  it('changes while the screen is open when an injury is reported', async () => {
+    const utils = await openHome(user({ fitnessLevel: 'beginner' }));
+    expect(utils.getAllByText('Goblet Gang').length).toBeGreaterThan(0);
+    await act(async () => { useUserStore.setState({ user: user({ fitnessLevel: 'beginner', fitnessMetrics: { injuries: ['knee'] } }) }); });
+    expect(utils.queryByText('Goblet Gang')).toBeNull();
+  });
+
+  it('says so, and points to the Workouts tab, when none of them suit', async () => {
+    const utils = await openHome(user({ fitnessMetrics: { injuries: INJURY_IDS } }));
+    expect(showing(utils)).toHaveLength(0);
+    expect(utils.getByText('None of the Community Workouts suit your level and injuries right now. Tap to see them all on the Workouts tab.')).toBeTruthy();
+    fireEvent.press(utils.getByLabelText('Open Community Workouts'));
+    expect(router.push).toHaveBeenLastCalledWith('/workouts');
+  });
+});
+
+describe('Pressing a Recommended Workouts card', () => {
+  const press = async (utils, slug) => {
+    await act(async () => { fireEvent.press(utils.getByLabelText(labelOf(cardFor('intermediate', slug)))); });
+  };
+
+  it('saves the workout to My Workouts under its one fixed id, as the Workouts tab does, and opens it', async () => {
     const utils = await openHome();
-    const before = expectedCards()[0];
-    expect(utils.getAllByText(before.preview).length).toBeGreaterThan(0);
-    await act(async () => {
-      useWorkoutStore.setState({
-        completedWorkouts: [{ id: 'w1', completedAt: new Date(EVENING.getTime() - 3600000).toISOString(), exercises: [lift('Back Squat', 6), lift('Romanian Deadlift', 5), lift('Leg Press', 5)] }],
-      });
+    await press(utils, 'bar-crawl');
+    const id = communityWorkoutId('bar-crawl');
+    expect(id).toBe('community-bar-crawl');
+    expect(useWorkoutStore.getState().workouts).toEqual([workoutFromCommunity(bySlug('bar-crawl'))]);
+    expect(useWorkoutStore.getState().workouts[0]).toMatchObject({ id, name: 'Bar Crawl', source: 'community', difficulty: 'intermediate' });
+    expect(setDoc).toHaveBeenCalledTimes(1);
+    expect(setDoc.mock.calls[0][0]).toEqual({ path: `users/u1/workoutTemplates/${id}` });
+    expect(setDoc.mock.calls[0][1]).toMatchObject({ id, name: 'Bar Crawl', source: 'community' });
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenLastCalledWith(`/workout/${id}`);
+  });
+
+  it('opens one that is already in My Workouts as it is, and does not save it again', async () => {
+    const utils = await openHome();
+    await press(utils, 'bar-crawl');
+    setDoc.mockClear();
+    router.push.mockClear();
+    await press(utils, 'bar-crawl');
+    expect(useWorkoutStore.getState().workouts).toHaveLength(1);
+    expect(setDoc).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenLastCalledWith('/workout/community-bar-crawl');
+  });
+
+  it('saves each workout under its own id', async () => {
+    const utils = await openHome();
+    await press(utils, 'bar-crawl');
+    await press(utils, 'sweat-equity');
+    expect(useWorkoutStore.getState().workouts.map((w) => w.id)).toEqual(['community-bar-crawl', 'community-sweat-equity']);
+    expect(router.push).toHaveBeenLastCalledWith('/workout/community-sweat-equity');
+  });
+
+  it('never opens Today\'s Session', async () => {
+    const utils = await openHome();
+    await press(utils, 'sweat-equity');
+    expect(router.push).toHaveBeenCalled();
+    router.push.mock.calls.forEach(([target]) => {
+      expect(typeof target).toBe('string');
+      expect(target).not.toMatch(/session/);
     });
-    const after = expectedCards()[0];
-    expect(after.preview).not.toBe(before.preview);
-    expect(utils.getAllByText(after.preview).length).toBeGreaterThan(0);
-    expect(utils.queryAllByText(before.preview)).toHaveLength(0);
   });
 
-  it('changes when the person tells the engine to never pick an exercise', async () => {
+  it('saves it once when pressed twice before the save is done, and works again afterwards', async () => {
     const utils = await openHome();
-    const before = expectedCards()[0];
-    const firstName = before.preview.split(', ')[0];
-    const target = sessionService.readSessionInputs({ user: user(), now: EVENING });
-    const pick = pickSession({ ...target, minutes: 30, equipment: 'gym' }).exercises.find((x) => x.name === firstName);
-    const feedback = excludeExercise(emptyFeedback(), feedbackKey(pick), { name: pick.name, ladder: false });
-    await act(async () => { useTrainingFeedbackStore.setState({ feedback }); });
-    const after = expectedCards(user(), feedback)[0];
-    expect(after.preview).not.toContain(firstName);
-    expect(utils.getAllByText(after.preview).length).toBeGreaterThan(0);
-  });
-
-  it('says why there is no workout, in the engine\'s words, when every muscle is still recovering, and opens Today\'s Session', async () => {
-    const real = sessionService.readSessionInputs;
-    const tired = Object.fromEntries(MUSCLES.map((m) => [m, 0]));
-    jest.spyOn(sessionService, 'readSessionInputs').mockImplementation((o) => ({ ...real(o), recovery: tired }));
-    const tiredInputs = { ...real({ user: user(), now: EVENING }), recovery: tired };
-    const utils = await openHome();
-    const message = pickSession({ ...tiredInputs, minutes: 30, equipment: 'gym' }).message;
-    expect(message).toMatch(/still recovering/);
-    expect(utils.getByText(message)).toBeTruthy();
-    expect(utils.queryByText('TODAY')).toBeNull();
-    fireEvent.press(utils.getByLabelText("Open Today's Session"));
-    expect(router.push).toHaveBeenLastCalledWith('/workout/session');
-  });
-
-  it('still shows the row, with a way into Today\'s Session, if the engine cannot be read', async () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
-    jest.spyOn(sessionService, 'readSessionInputs').mockImplementation(() => { throw new Error('store failed'); });
-    const utils = await openHome();
-    expect(utils.getByText('Recommended Workouts')).toBeTruthy();
-    expect(utils.getByText("A session couldn't be worked out right now. Tap to open Today's Session.")).toBeTruthy();
-    fireEvent.press(utils.getByLabelText("Open Today's Session"));
-    expect(router.push).toHaveBeenLastCalledWith('/workout/session');
+    let finish;
+    const addWorkout = jest.fn((workout) => new Promise((resolve) => { finish = () => resolve(workout); }));
+    useWorkoutStore.setState({ addWorkout });
+    const button = utils.getByLabelText(labelOf(cardFor('intermediate', 'bar-crawl')));
+    const other = utils.getByLabelText(labelOf(cardFor('intermediate', 'sweat-equity')));
+    await act(async () => { fireEvent.press(button); });
+    await act(async () => { fireEvent.press(button); });
+    await act(async () => { fireEvent.press(other); });
+    expect(addWorkout).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+    await act(async () => { finish(); });
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenLastCalledWith('/workout/community-bar-crawl');
+    await act(async () => { fireEvent.press(other); });
+    expect(addWorkout).toHaveBeenCalledTimes(2);
+    await act(async () => { finish(); });
+    expect(router.push).toHaveBeenLastCalledWith('/workout/community-sweat-equity');
   });
 });
 

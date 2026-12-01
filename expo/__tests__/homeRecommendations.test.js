@@ -1,167 +1,170 @@
-// The Recommended Workouts row on Home (lib/homeRecommendations.js): real sessions from the Today's Session engine instead of four invented
-// workouts. These use the real engine (lib/sessionPicker.js) and the real recovery model; only the cases that need the engine to answer a
-// certain way (two ways giving the same exercises, a way that throws) stand it in with a spy.
-import { buildHomeCards, homeVariants, startFromParams } from '../lib/homeRecommendations';
-import * as picker from '../lib/sessionPicker';
-import { pickSession, weeklyVolume, currentRungs, SESSION_RULES, EQUIPMENT_LABELS } from '../lib/sessionPicker';
-import { calculateMuscleRecovery } from '../lib/muscleRecovery';
-import { MUSCLES } from '../lib/muscleVocabulary';
-
-const NOW = new Date('2026-10-23T12:00:00Z');
-const DAY = 24 * 60 * 60 * 1000;
-const ago = (days) => new Date(NOW.getTime() - days * DAY);
-const lift = (name, n, rpe = 'hard') => ({ name, sets: n, done: true, performed: Array.from({ length: n }, () => ({ weight: 100, reps: 8, rpe })) });
-const workout = (days, exercises) => ({ completedAt: ago(days).toISOString(), exercises });
-
-// What readSessionInputs hands over, built from a list of finished workouts.
-const inputsFor = (workouts = [], over = {}) => ({
-  recovery: calculateMuscleRecovery({ completedWorkouts: workouts, runs: [], completedHikes: [], recovery: {}, now: NOW }),
-  volume: weeklyVolume({ workouts, now: NOW }),
-  ladderRungs: currentRungs(workouts),
-  goal: 'muscle',
-  level: 'intermediate',
-  injuries: [],
-  weights: {},
-  excluded: [],
-  ...over,
-});
+// The Recommended Workouts row on Home (lib/homeRecommendations.js): workouts from the Community Workouts library (data/communityWorkouts.js), the
+// ones that suit the person's level and reported injuries. These use the real library, the real exercise library and the real injury rules.
+// The last block is the other thing the file holds: what the Today's Session screen starts with.
+import {
+  HOME_CARD_COUNT, recommendedCommunityWorkouts, buildHomeCards, startFromParams,
+} from '../lib/homeRecommendations';
+import * as exerciseLibrary from '../lib/exerciseLibrary';
+import { findExercise, LEVELS } from '../lib/exerciseLibrary';
+import { INJURY_IDS, blockedBy } from '../lib/injuryRules';
+import { communityWorkoutMinutes, levelLabel } from '../lib/communityWorkouts';
+import { COMMUNITY_WORKOUTS } from '../data/communityWorkouts';
 
 afterEach(() => { jest.restoreAllMocks(); });
 
-describe('the ways to train offered on Home', () => {
-  it('offers the usual time with a full gym, a quick one, and the usual time with dumbbells and with no equipment', () => {
-    expect(homeVariants(30)).toEqual([
-      { key: 'today', minutes: 30, equipment: 'gym' },
-      { key: 'quick', minutes: 15, equipment: 'gym' },
-      { key: 'dumbbells', minutes: 30, equipment: 'dumbbells' },
-      { key: 'bodyweight', minutes: 30, equipment: 'bodyweight' },
-    ]);
+const slugs = (list) => list.map((w) => w.slug);
+const ofLevel = (level) => COMMUNITY_WORKOUTS.filter((w) => w.difficulty === level);
+const rank = (level) => LEVELS.indexOf(level);
+// Every exercise of the workout that one of these injuries rules out, worked out here from the exercise library directly.
+const blockedIn = (workout, injuries) => workout.exercises.filter((e) => blockedBy(findExercise(e.name), injuries).length > 0).map((e) => e.name);
+
+describe('which community workouts the row offers', () => {
+  it('offers four, all of them from the library, the way the library is written', () => {
+    expect(HOME_CARD_COUNT).toBe(4);
+    const offered = recommendedCommunityWorkouts({ level: 'beginner' });
+    expect(offered).toHaveLength(4);
+    offered.forEach((w) => expect(COMMUNITY_WORKOUTS).toContain(w));
+    expect(slugs(offered)).toEqual(['living-room-reset', 'goblet-gang', 'core-in-ten', 'dumbbell-duo']);
   });
 
-  it('gives someone whose usual time is already the shortest a longer one instead of a repeat', () => {
-    const v = homeVariants(15);
-    expect(v[0].minutes).toBe(15);
-    expect(v[1].minutes).toBe(30);
+  it('gives a beginner the beginner workouts and an intermediate the intermediate ones, each in the order the library is written', () => {
+    expect(slugs(recommendedCommunityWorkouts({ level: 'beginner' }))).toEqual(slugs(ofLevel('beginner')).slice(0, 4));
+    expect(slugs(recommendedCommunityWorkouts({ level: 'intermediate' }))).toEqual(['sweat-equity', 'bar-crawl', 'boulder-shoulders', 'squat-rack-social']);
+    expect(slugs(recommendedCommunityWorkouts({ level: 'intermediate' }))).toEqual(slugs(ofLevel('intermediate')).slice(0, 4));
   });
 
-  it('keeps a long usual time, and uses the default for a time the screen does not offer', () => {
-    expect(homeVariants(60)[0].minutes).toBe(60);
-    expect(homeVariants(60)[1].minutes).toBe(15);
-    [20, 0, NaN, undefined, null, '30'].forEach((odd) => expect(homeVariants(odd)[0].minutes).toBe(SESSION_RULES.defaultMinutes));
+  it('gives an advanced person the advanced workouts first, then easier ones, never a harder one', () => {
+    expect(slugs(recommendedCommunityWorkouts({ level: 'advanced' }))).toEqual(slugs(ofLevel('advanced')));
+    const six = recommendedCommunityWorkouts({ level: 'advanced', count: 6 });
+    expect(slugs(six).slice(0, 4)).toEqual(slugs(ofLevel('advanced')));
+    expect(six.slice(4).map((w) => w.difficulty)).toEqual(['intermediate', 'intermediate']);
+    expect(slugs(six).slice(4)).toEqual(slugs(ofLevel('intermediate')).slice(0, 2));
   });
-});
 
-describe('the cards', () => {
-  it('are sessions the engine really builds, named and counted the way the session screen will show them', () => {
-    const inputs = inputsFor();
-    const { cards, notice } = buildHomeCards({ inputs, preferredMinutes: 30 });
-    expect(notice).toBeNull();
-    expect(cards.length).toBeGreaterThanOrEqual(2);
-    cards.forEach((card) => {
-      const session = pickSession({ ...inputs, minutes: card.minutes, equipment: card.equipment });
-      expect(session.status).toBe('ok');
-      expect(card.title).toBe(session.title);
-      expect(card.focus).toBe(session.name);
-      expect(card.exercises).toBe(session.exercises.length);
-      expect(card.sessionMinutes).toBe(session.minutes);
-      expect(card.detail).toBe(`${session.minutes} min · ${session.exercises.length} exercises`);
-      expect(card.preview).toBe(session.exercises.slice(0, 2).map((x) => x.name).join(', '));
-      expect(card.equipmentLabel).toBe(EQUIPMENT_LABELS[card.equipment]);
+  it('never offers a workout harder than the level, whatever the count', () => {
+    LEVELS.forEach((level) => {
+      const all = recommendedCommunityWorkouts({ level, count: 100 });
+      expect(all.length).toBeGreaterThan(0);
+      all.forEach((w) => expect(rank(w.difficulty)).toBeLessThanOrEqual(rank(level)));
+      expect(all).toHaveLength(COMMUNITY_WORKOUTS.filter((w) => rank(w.difficulty) <= rank(level)).length);
     });
   });
 
-  it('are none of the four invented workouts the row used to show', () => {
-    const { cards } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 });
-    const text = JSON.stringify(cards);
-    ['HIIT Blast', 'Morning Yoga', 'Cardio Mix', 'Strength Core'].forEach((name) => expect(text).not.toContain(name));
+  it('counts a level the profile does not say as beginner, and reads a level the way the engine does', () => {
+    const beginner = slugs(recommendedCommunityWorkouts({ level: 'beginner' }));
+    [undefined, null, '', 'expert', 42, {}, 'unknown'].forEach((odd) => expect(slugs(recommendedCommunityWorkouts({ level: odd }))).toEqual(beginner));
+    expect(slugs(recommendedCommunityWorkouts({ level: ' Intermediate ' }))).toEqual(slugs(recommendedCommunityWorkouts({ level: 'intermediate' })));
+    expect(slugs(recommendedCommunityWorkouts({ level: 'elite' }))).toEqual(slugs(recommendedCommunityWorkouts({ level: 'advanced' })));
+    expect(slugs(recommendedCommunityWorkouts())).toEqual(beginner);
   });
 
-  it('mark only the usual-time full-gym session as today\'s, and put it first', () => {
-    const { cards } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 45 });
-    expect(cards[0]).toMatchObject({ key: 'today', today: true, minutes: 45, equipment: 'gym' });
-    expect(cards.slice(1).every((c) => c.today === false)).toBe(true);
+  it('offers the number asked for, and none for zero', () => {
+    expect(recommendedCommunityWorkouts({ level: 'intermediate', count: 2 })).toHaveLength(2);
+    expect(recommendedCommunityWorkouts({ level: 'intermediate', count: 0 })).toEqual([]);
   });
 
-  it('never show two cards with the same exercises', () => {
-    [[], [workout(1, [lift('Bench Press', 4), lift('Overhead Press', 3)])], [workout(0.2, [lift('Back Squat', 5), lift('Deadlift', 4)])]].forEach((history) => {
-      [15, 30, 45, 60].forEach((preferredMinutes) => {
-        const { cards } = buildHomeCards({ inputs: inputsFor(history), preferredMinutes });
-        const lists = cards.map((c) => pickSession({ ...inputsFor(history), minutes: c.minutes, equipment: c.equipment }).exercises.map((x) => x.id).join('|'));
-        expect(new Set(lists).size).toBe(lists.length);
+  it('leaves the library as it was written', () => {
+    const before = slugs(COMMUNITY_WORKOUTS);
+    const offered = recommendedCommunityWorkouts({ level: 'advanced', count: 100 });
+    expect(offered).not.toBe(COMMUNITY_WORKOUTS);
+    expect(slugs(COMMUNITY_WORKOUTS)).toEqual(before);
+  });
+});
+
+describe('leaving out what a reported injury rules out', () => {
+  it('leaves out a workout with an exercise that a knee injury rules out', () => {
+    // Both of these start with a squat, which the knee rule leaves out; the others in the row's usual four are untouched by it.
+    expect(blockedIn(COMMUNITY_WORKOUTS.find((w) => w.slug === 'living-room-reset'), ['knee'])).toContain('Bodyweight Squat');
+    expect(blockedIn(COMMUNITY_WORKOUTS.find((w) => w.slug === 'goblet-gang'), ['knee'])).toContain('Goblet Squat');
+    expect(slugs(recommendedCommunityWorkouts({ level: 'beginner', injuries: ['knee'] }))).toEqual(['core-in-ten', 'press-and-pull-party', 'sleeve-busters', 'cable-car']);
+  });
+
+  it('holds for every injury the profile offers, at every level: no exercise it rules out is in anything offered', () => {
+    INJURY_IDS.forEach((injury) => {
+      LEVELS.forEach((level) => {
+        const offered = recommendedCommunityWorkouts({ level, injuries: [injury], count: 100 });
+        offered.forEach((w) => expect(blockedIn(w, [injury])).toEqual([]));
+        // and nothing that was fit to offer is left out for no reason
+        const fit = COMMUNITY_WORKOUTS.filter((w) => rank(w.difficulty) <= rank(level) && blockedIn(w, [injury]).length === 0);
+        expect(offered).toHaveLength(fit.length);
       });
     });
   });
 
-  it('follow what the person did: the session after heavy leg work is not the one for a rested body', () => {
-    const rested = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 }).cards[0];
-    const afterLegs = buildHomeCards({
-      inputs: inputsFor([workout(0.2, [lift('Back Squat', 6), lift('Romanian Deadlift', 5), lift('Leg Press', 5)])]),
-      preferredMinutes: 30,
-    }).cards[0];
-    expect(afterLegs.preview).not.toBe(rested.preview);
+  it('leaves out what any of several injuries rules out', () => {
+    const both = recommendedCommunityWorkouts({ level: 'intermediate', injuries: ['knee', 'shoulder'], count: 100 });
+    both.forEach((w) => expect(blockedIn(w, ['knee', 'shoulder'])).toEqual([]));
+    const justKnee = recommendedCommunityWorkouts({ level: 'intermediate', injuries: ['knee'], count: 100 });
+    expect(both.length).toBeLessThan(justKnee.length);
   });
 
-  it('follow the injuries and the exercises the person excluded', () => {
-    const inputs = inputsFor();
-    const first = pickSession({ ...inputs, minutes: 30, equipment: 'gym' }).exercises[0];
-    const { cards } = buildHomeCards({ inputs: { ...inputs, excluded: [first.id] }, preferredMinutes: 30 });
-    const shown = cards.map((c) => c.preview).join(' | ');
-    expect(shown).not.toContain(first.name);
+  it('still fills the row from easier workouts when the person\'s own level is mostly ruled out', () => {
+    const offered = recommendedCommunityWorkouts({ level: 'advanced', injuries: ['shoulder'] });
+    expect(offered).toHaveLength(4);
+    expect(offered[0].difficulty).toBe('advanced');
+    expect(offered.slice(1).every((w) => w.difficulty !== 'advanced')).toBe(true);
   });
 
-  it('are left out one at a time when the engine cannot build that way, without a notice while others remain', () => {
-    const real = picker.pickSession;
-    jest.spyOn(picker, 'pickSession').mockImplementation((o) => (o.equipment === 'bodyweight'
-      ? { status: 'rest', message: 'bodyweight is resting', exercises: [] }
-      : real(o)));
-    const { cards, notice } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 });
-    expect(cards.length).toBeGreaterThan(0);
-    expect(cards.some((c) => c.equipment === 'bodyweight')).toBe(false);
-    expect(notice).toBeNull();
+  it('offers nothing when every injury is reported and nothing is left, so the row can say so', () => {
+    LEVELS.forEach((level) => expect(recommendedCommunityWorkouts({ level, injuries: INJURY_IDS, count: 100 })).toEqual([]));
   });
 
-  it('drop a way that gives the exercises of one already shown', () => {
-    const real = picker.pickSession;
-    jest.spyOn(picker, 'pickSession').mockImplementation((o) => (o.equipment === 'gym' ? real({ ...o, equipment: 'gym', minutes: 30 }) : real(o)));
-    const { cards } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 });
-    const gym = cards.filter((c) => c.equipment === 'gym');
-    expect(gym).toHaveLength(1);
-    expect(gym[0].key).toBe('today');
+  it('ignores an injury list it cannot read, and an injury it does not know', () => {
+    const none = slugs(recommendedCommunityWorkouts({ level: 'intermediate' }));
+    ['knee', null, undefined, 7, {}, [], [null, 3, 'toe', '__proto__']].forEach((odd) => {
+      expect(slugs(recommendedCommunityWorkouts({ level: 'intermediate', injuries: odd }))).toEqual(none);
+    });
   });
 
-  it('leave out a way that throws, and keep the rest', () => {
-    const real = picker.pickSession;
-    jest.spyOn(picker, 'pickSession').mockImplementation((o) => { if (o.equipment === 'dumbbells') throw new Error('boom'); return real(o); });
-    const { cards } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 });
-    expect(cards.length).toBeGreaterThan(0);
-    expect(cards.some((c) => c.equipment === 'dumbbells')).toBe(false);
+  it('leaves out a workout holding an exercise the library does not know, because it cannot be checked', () => {
+    const real = exerciseLibrary.findExercise;
+    jest.spyOn(exerciseLibrary, 'findExercise').mockImplementation((name) => (name === 'Goblet Squat' ? null : real(name)));
+    const offered = slugs(recommendedCommunityWorkouts({ level: 'beginner', count: 100 }));
+    expect(offered).not.toContain('goblet-gang');
+    expect(offered).not.toContain('dumbbell-duo');
+    expect(offered).toContain('living-room-reset');
+  });
+});
+
+describe('the cards', () => {
+  it('say what the Workouts tab says about each workout: length and level, how many exercises, what it needs, and the first two exercises', () => {
+    const [first, second] = buildHomeCards({ level: 'beginner' });
+    expect(first).toMatchObject({
+      key: 'living-room-reset',
+      title: 'Living Room Reset',
+      focus: '17 min · Beginner',
+      detail: '5 exercises',
+      equipmentLabel: 'No equipment',
+      preview: 'Bodyweight Squat, Knee Push-Up',
+      icon: 'clipboard-outline',
+    });
+    expect(second).toMatchObject({ title: 'Goblet Gang', focus: '25 min · Beginner', detail: '6 exercises', equipmentLabel: 'Dumbbells and a bench', preview: 'Goblet Squat, Dumbbell Romanian Deadlift' });
   });
 
-  it('say so, in the engine\'s words, when every muscle is still recovering', () => {
-    const tired = Object.fromEntries(MUSCLES.map((m) => [m, 0]));
-    const { cards, notice } = buildHomeCards({ inputs: inputsFor([], { recovery: tired }), preferredMinutes: 30 });
-    expect(cards).toEqual([]);
-    expect(notice).toBe(pickSession({ ...inputsFor([], { recovery: tired }), minutes: 30, equipment: 'gym' }).message);
-    expect(notice).toMatch(/recovering/);
+  it('are made from the workout itself, one for each, keyed by its slug', () => {
+    const cards = buildHomeCards({ level: 'intermediate', injuries: ['elbow'] });
+    const offered = recommendedCommunityWorkouts({ level: 'intermediate', injuries: ['elbow'] });
+    expect(cards.map((c) => c.workout)).toEqual(offered);
+    expect(cards.map((c) => c.key)).toEqual(slugs(offered));
+    cards.forEach((c) => {
+      expect(c.title).toBe(c.workout.name);
+      expect(c.focus).toBe(`${communityWorkoutMinutes(c.workout)} min · ${levelLabel(c.workout.difficulty)}`);
+      expect(c.detail).toBe(`${c.workout.exercises.length} exercises`);
+      expect(c.equipmentLabel).toBe(c.workout.equipment);
+      expect(c.preview).toBe(c.workout.exercises.slice(0, 2).map((e) => e.name).join(', '));
+    });
   });
 
-  it('have no notice and no cards when the engine gives nothing to say', () => {
-    jest.spyOn(picker, 'pickSession').mockImplementation(() => null);
-    expect(buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 })).toEqual({ cards: [], notice: null });
+  it('carry no "today" mark: they are workouts to pick from, not a session worked out for today', () => {
+    buildHomeCards({ level: 'intermediate' }).forEach((c) => expect(Object.keys(c)).not.toContain('today'));
   });
 
-  it('do not break when given nothing', () => {
+  it('are empty when nothing suits, and never throw on an empty or odd request', () => {
+    expect(buildHomeCards({ level: 'beginner', injuries: INJURY_IDS })).toEqual([]);
     expect(() => buildHomeCards()).not.toThrow();
-    expect(() => buildHomeCards({ inputs: null, preferredMinutes: 30 })).not.toThrow();
-    expect(buildHomeCards({ inputs: 'x', preferredMinutes: 30 }).cards.length).toBeGreaterThan(0);
-  });
-
-  it('count one exercise in the singular', () => {
-    jest.spyOn(picker, 'pickSession').mockImplementation(() => ({
-      status: 'ok', name: 'Chest', minutes: 12, exercises: [{ id: 'a', name: 'Push-up' }],
-    }));
-    const { cards } = buildHomeCards({ inputs: inputsFor(), preferredMinutes: 30 });
-    expect(cards[0].detail).toBe('12 min · 1 exercise');
+    expect(() => buildHomeCards({})).not.toThrow();
+    expect(() => buildHomeCards({ level: {}, injuries: 'knee' })).not.toThrow();
+    expect(buildHomeCards().map((c) => c.key)).toEqual(slugs(recommendedCommunityWorkouts({ level: 'beginner' })));
   });
 });
 

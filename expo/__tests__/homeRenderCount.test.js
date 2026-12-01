@@ -1,4 +1,4 @@
-// How often the Home screen (app/hq.jsx) draws itself again. It reads from nine stores; before this build it subscribed to each one whole
+// How often the Home screen (app/hq.jsx) draws itself again. It reads from eight stores; before this build it subscribed to each one whole
 // (`const { completedWorkouts } = useWorkoutStore();`), so any change in a store, however small (a spinner flag flipping while data loads,
 // a music position ticking), drew all of Home again, its widgets included. It now asks each store for just the pieces it shows, so a change
 // in something it does not show draws nothing, and a change in something it does show still updates the screen.
@@ -60,10 +60,6 @@ jest.mock('@/components/RankChallengeWidget', () => ({ __esModule: true, default
 jest.mock('@/components/MacrosWidget', () => ({ __esModule: true, default: mockStandIn('macros') }));
 jest.mock('@/components/WeightWidget', () => ({ __esModule: true, default: mockStandIn('weight') }));
 
-// What the Today's Session engine would suggest is not what is measured here. Its note carries a number from the Coach feedback store,
-// so a test can tell whether the Recommended Workouts section was drawn again with fresh data.
-jest.mock('@/services/sessionService', () => ({ readSessionInputs: ({ feedback }) => ({ n: feedback?.n ?? 0 }) }));
-jest.mock('@/lib/homeRecommendations', () => ({ buildHomeCards: ({ inputs }) => ({ cards: [], notice: `Session note ${inputs.n}` }) }));
 
 import HQScreen from '../app/hq';
 import { useUserStore } from '../store/userStore';
@@ -74,7 +70,6 @@ import { useRunningStore } from '../store/runningStore';
 import { useHomeWidgetsStore } from '../store/homeWidgetsStore';
 import { useNutritionStore } from '../store/nutritionStore';
 import { useHikingStore } from '../store/hikingStore';
-import { useTrainingFeedbackStore } from '../store/trainingFeedbackStore';
 import { localDateKey } from '../lib/localDate';
 
 let commits;
@@ -100,7 +95,7 @@ async function drawsFrom(change) {
 }
 
 // Every test starts from the stores as they were when the file loaded, so one test's changes are not there for the next.
-const STORES = [useUserStore, useExpStore, useWorkoutStore, useHealthStore, useRunningStore, useHomeWidgetsStore, useNutritionStore, useHikingStore, useTrainingFeedbackStore];
+const STORES = [useUserStore, useExpStore, useWorkoutStore, useHealthStore, useRunningStore, useHomeWidgetsStore, useNutritionStore, useHikingStore];
 const INITIAL = STORES.map((store) => store.getState());
 
 beforeEach(() => {
@@ -117,6 +112,7 @@ describe('Home does not draw again for a change it does not show', () => {
     ['the workout store (loading)', () => useWorkoutStore.setState({ isLoading: true })],
     ['the workout store (a run in progress)', () => useWorkoutStore.setState({ currentRun: { id: 'r1' } })],
     ['the health store (loading)', () => useHealthStore.setState({ isLoading: true })],
+    ['the health store (the sleep value, which no tile shows: the Sleep tile reads the wearable\'s)', () => useHealthStore.setState({ sleep: { hours: 7, quality: 80, date: localDateKey() } })],
     ['the running store (loading)', () => useRunningStore.setState({ isLoading: true })],
     ['the Home widgets store (loading)', () => useHomeWidgetsStore.setState({ isLoading: true })],
   ])('after a change in %s', async (_name, change) => {
@@ -215,11 +211,6 @@ describe('Home still updates for a change it does show', () => {
     expect(await drawsFrom(() => useExpStore.setState({ xpHistory: { [localDateKey()]: 90 } }))).toBeGreaterThan(0);
   });
 
-  it('draws again when the sleep reading changes (the Recommended Workouts are worked out again from it)', async () => {
-    await drawHome();
-    expect(await drawsFrom(() => useHealthStore.setState({ sleep: { hours: 7, quality: 80, date: localDateKey() } }))).toBeGreaterThan(0);
-  });
-
   it('shows the steps as soon as they change', async () => {
     await drawHome();
     const draws = await drawsFrom(() => useHealthStore.setState({ steps: 4321 }));
@@ -240,32 +231,32 @@ describe('Home still updates for a change it does show', () => {
     expect(screen.getByText('Hello Cj!')).toBeTruthy();
   });
 
-  it('draws again for a finished workout, a run, a hike, the nutrition diary, what the Coach was told, and the widget layout', async () => {
+  it('draws again for a finished workout, a run, a hike, the nutrition diary, and the widget layout', async () => {
     await drawHome();
     for (const change of [
       () => useWorkoutStore.setState({ completedWorkouts: [{ id: 'w1', completedAt: '2026-11-04T12:00:00Z', caloriesBurned: 200 }] }),
       () => useRunningStore.setState({ runs: [{ id: 'r1', startTime: '2026-11-04T12:00:00Z', calories: 300 }] }),
       () => useHikingStore.setState({ completedHikes: [{ id: 'h1', startTime: '2026-11-04T12:00:00Z' }] }),
       () => useNutritionStore.setState({ meals: [] }),
-      () => useTrainingFeedbackStore.setState({ feedback: { changed: true } }),
       () => useHomeWidgetsStore.setState({ layout: useHomeWidgetsStore.getState().layout.map((w) => (w.id === 'music' ? { ...w, enabled: false } : w)) }),
     ]) {
       expect(await drawsFrom(change)).toBeGreaterThan(0);
     }
   });
 
-  it('draws the sections again with fresh data: the Recommended Workouts note follows the Coach feedback', async () => {
+  it('draws the sections again with fresh data: the Recommended Workouts follow the level on the profile', async () => {
     await drawHome();
-    expect(screen.getByText('Session note 0')).toBeTruthy();
-    await drawsFrom(() => useTrainingFeedbackStore.setState({ feedback: { n: 2 } }));
-    expect(screen.getByText('Session note 2')).toBeTruthy();
-    expect(screen.queryByText('Session note 0')).toBeNull();
+    expect(screen.getAllByText('Living Room Reset').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Redline')).toBeNull();
+    expect(await drawsFrom(() => useUserStore.setState({ user: { name: 'Cj', fitnessLevel: 'advanced' } }))).toBeGreaterThan(0);
+    expect(screen.getAllByText('Redline').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Living Room Reset')).toBeNull();
   });
 
   it('still draws the grid of cards and every section below it when Home opens', async () => {
     await drawHome();
     for (const card of ['Calories', 'Heart', 'Steps', 'Sleep', 'Total Daily XP', 'Hydration']) expect(screen.queryAllByText(card).length).toBeGreaterThan(0);
-    for (const section of ['history', 'runlog', 'Session note 0', 'Invite your friends', 'rank', 'macros', 'weight']) expect(screen.getByText(section)).toBeTruthy();
+    for (const section of ['history', 'runlog', 'Recommended Workouts', 'Invite your friends', 'rank', 'macros', 'weight']) expect(screen.getByText(section)).toBeTruthy();
   });
 
   it('takes a widget off the screen when it is switched off in the layout', async () => {

@@ -53,10 +53,8 @@ import SwipeableStepsContent from '@/components/SwipeableStepsContent';
 import PromptModal from '@/components/PromptModal';
 import { useRunningStore } from '@/store/runningStore';
 import { useHikingStore } from '@/store/hikingStore';
-import { useTrainingFeedbackStore } from '@/store/trainingFeedbackStore';
-import { readSessionInputs } from '@/services/sessionService';
-import { minutesFromPreference } from '@/lib/sessionPicker';
 import { buildHomeCards } from '@/lib/homeRecommendations';
+import { communityWorkoutId, workoutFromCommunity } from '@/lib/communityWorkouts';
 import { getFullOrderedLayout, getWidgetDefinition } from '@/lib/homeWidgets';
 import { metricHref } from '@/lib/metricInfo';
 import StrengthScoreWidget from '@/components/StrengthScoreWidget';
@@ -133,21 +131,16 @@ function ProgressRing({ size = 80, strokeWidth = 8, progress = 0.7, color = '#00
 }
 
 /* ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ Workout carousel item ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ */
-function WorkoutItem({ item, onPress }) {
+function WorkoutItem({ item, onPress, busy }) {
   return (
     <Pressable
-      style={styles.workoutItem}
+      style={[styles.workoutItem, busy && styles.workoutItemBusy]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${item.title}, ${item.focus}, ${item.detail}, ${item.equipmentLabel}`}
     >
       <View style={styles.workoutThumb}>
         <Ionicons name={item.icon} size={28} color="#000" />
-        {item.today && (
-          <View style={styles.todayBadge}>
-            <Text style={styles.todayBadgeText}>TODAY</Text>
-          </View>
-        )}
       </View>
       <Text style={styles.workoutName} numberOfLines={2}>{item.title}</Text>
       <Text style={styles.workoutDuration} numberOfLines={1}>{item.focus}</Text>
@@ -207,7 +200,6 @@ export default function HQScreen() {
   const xpHistory = useExpStore((s) => s.xpHistory);
   const completedWorkouts = useWorkoutStore((s) => s.completedWorkouts);
   const hydration = useHealthStore((s) => s.hydration);
-  const sleep = useHealthStore((s) => s.sleep);
   const storeSteps = useHealthStore((s) => s.steps);
   const stepsHistory = useHealthStore((s) => s.stepsHistory);
   const addGlass = useHealthStore((s) => s.addGlass);
@@ -240,25 +232,30 @@ export default function HQScreen() {
   const runs = useRunningStore((s) => s.runs);
   const completedHikes = useHikingStore((s) => s.completedHikes);
 
-  // Recommended Workouts: sessions from the Today's Session engine, worked out again whenever what it reads changes (a finished workout, run or
-  // hike, the recovery data, the profile, what the person has told the engine, a new day, a pull to refresh). Nothing is fetched here.
-  const sessionFeedback = useTrainingFeedbackStore((s) => s.feedback);
-  const todayKey = localDateKey();
-  const recommended = useMemo(() => {
-    try {
-      return buildHomeCards({
-        inputs: readSessionInputs({ user, now: new Date(), feedback: sessionFeedback }),
-        preferredMinutes: minutesFromPreference(user?.preferences?.preferredDuration),
-      });
-    } catch (e) {
-      console.warn('[Home] could not work out the recommended workouts:', e?.message);
-      return { cards: [], notice: null };
+  // Recommended Workouts: workouts from the Community Workouts library that suit the person's level and reported injuries
+  // (lib/homeRecommendations.js). Nothing is fetched here; the row changes when the profile does.
+  const fitnessLevel = user?.fitnessLevel;
+  const injuries = user?.fitnessMetrics?.injuries;
+  const recommended = useMemo(() => buildHomeCards({ level: fitnessLevel, injuries }), [fitnessLevel, injuries]);
+  // A tap saves the workout to My Workouts and opens it, the way a Community Workouts card does on the Workouts tab (app/workouts.jsx). One
+  // already saved (it has one fixed id) is opened as it is, not saved again.
+  const [openingRecommended, setOpeningRecommended] = useState(null);
+  const openRecommended = async (card) => {
+    if (openingRecommended !== null) return;
+    const id = communityWorkoutId(card.workout.slug);
+    const { workouts, addWorkout } = useWorkoutStore.getState();
+    if (workouts.some((w) => String(w.id) === id)) {
+      router.push(`/workout/${id}`);
+      return;
     }
-  }, [user, completedWorkouts, runs, completedHikes, rookRecovery, sleep, sessionFeedback, todayKey, refreshTick]);
-  const openRecommended = (card) => router.push({
-    pathname: '/workout/session',
-    params: { minutes: String(card.minutes), equipment: card.equipment },
-  });
+    setOpeningRecommended(card.key);
+    try {
+      const saved = await addWorkout(workoutFromCommunity(card.workout), user?.uid);
+      router.push(`/workout/${saved.id}`);
+    } finally {
+      setOpeningRecommended(null);
+    }
+  };
 
   const [expandedCard, setExpandedCard] = useState(null);
   const [showWidgetMenu, setShowWidgetMenu] = useState(false);
@@ -316,6 +313,7 @@ export default function HQScreen() {
   const sleepVal = rookRecovery?.sleepHours ?? null;
   // Apple Health hands over its latest samples, whatever day they are from. A reading known to be from an earlier day is not shown as the
   // reading (a dash instead), the same as on the detail pages.
+  const todayKey = localDateKey();
   const heartRateNow = rookRecovery?.restingHeartRate != null && !isOldReading(rookRecovery, 'restingHeartRate', todayKey) ? rookRecovery.restingHeartRate : null;
   const hrvNow = rookRecovery?.hrv != null && !isOldReading(rookRecovery, 'hrv', todayKey) ? rookRecovery.hrv : null;
   const hydrationVal = hydration?.glasses || 0;
@@ -757,26 +755,26 @@ export default function HQScreen() {
       (
         <View style={styles.carouselCard}>
           <Text style={styles.carouselTitle}>Recommended Workouts</Text>
-          {recommended.cards.length > 0 ? (
+          {recommended.length > 0 ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.carouselScroll}
             >
-              {recommended.cards.map((c) => (
-                <WorkoutItem key={c.key} item={c} onPress={() => openRecommended(c)} />
+              {recommended.map((c) => (
+                <WorkoutItem key={c.key} item={c} busy={openingRecommended === c.key} onPress={() => openRecommended(c)} />
               ))}
             </ScrollView>
           ) : (
             <Pressable
               style={styles.restNote}
-              onPress={() => router.push('/workout/session')}
+              onPress={() => router.push('/workouts')}
               accessibilityRole="button"
-              accessibilityLabel="Open Today's Session"
+              accessibilityLabel="Open Community Workouts"
             >
-              <Ionicons name="moon-outline" size={22} color="#000" />
+              <Ionicons name="clipboard-outline" size={22} color="#000" />
               <Text style={styles.restNoteText}>
-                {recommended.notice || "A session couldn't be worked out right now. Tap to open Today's Session."}
+                None of the Community Workouts suit your level and injuries right now. Tap to see them all on the Workouts tab.
               </Text>
             </Pressable>
           )}
@@ -1249,6 +1247,9 @@ const styles = StyleSheet.create({
   workoutItem: {
     width: 140,
   },
+  workoutItemBusy: {
+    opacity: 0.5,
+  },
   workoutThumb: {
     height: 90,
     borderRadius: 12,
@@ -1271,21 +1272,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#666',
     marginTop: 4,
-  },
-  todayBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: '#000',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  todayBadgeText: {
-    color: '#FFF',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
   restNote: {
     flexDirection: 'row',

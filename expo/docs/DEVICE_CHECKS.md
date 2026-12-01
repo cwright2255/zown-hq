@@ -1099,15 +1099,20 @@ the login screen and signed nobody out, so closing the app and opening it again 
 
 ## Home: Recommended Workouts and Invite your friends
 
-**Recommended Workouts** is JavaScript only. The row is real sessions from the same engine as Today's Session (`lib/homeRecommendations.js` asks
-`lib/sessionPicker.js`), worked out again whenever your workouts, runs, hikes, recovery data or profile change. It used to be four invented workouts.
+**Recommended Workouts** is JavaScript only. The row is four workouts from the Community Workouts library (`data/communityWorkouts.js`, the same ones
+as on the Workouts tab), picked by `lib/homeRecommendations.js` for the level and the reported injuries on the profile: your own level first, then
+easier ones, never a harder one, and none with an exercise that a reported injury rules out (`lib/injuryRules.js`). It used to be sessions worked out
+by the Today's Session engine, and before that four invented workouts.
 
-- [ ] Home, Recommended Workouts: the cards have a made-up name ("Press Play"), the muscles under it ("Chest and Core"), a time and an exercise count, the
-      equipment, and the first two exercises. The first, "TODAY", is your usual session length with a full gym. None is called HIIT Blast, Morning Yoga, Strength Core or Cardio Mix.
-- [ ] Press a card: Today's Session opens with that card's time and equipment already chosen, and the same exercises the card named.
-- [ ] Finish a workout, go back to Home: the row has changed to train what is rested. If everything is still recovering, the row says so instead of
-      showing cards, and pressing it opens Today's Session.
-- [ ] Today's Session opened from Workouts still starts at your preferred time with a full gym.
+- [ ] Home, Recommended Workouts: four cards, each one of the workouts under Workouts, Community Workouts. Each says its length and level ("25 min ·
+      Beginner"), how many exercises, what it needs, and its first two exercises. None says TODAY, and none is called HIIT Blast, Morning Yoga,
+      Strength Core or Cardio Mix.
+- [ ] Press a card: the workout opens. Go to Workouts, My Workouts: it is there, once. Back on Home, press the same card again: the same workout
+      opens, and My Workouts has not got a second copy.
+- [ ] Profile, Edit Profile, change your fitness level, go back to Home: the row has changed to that level's workouts.
+- [ ] Profile, Edit Profile, report a knee injury, go back to Home: Goblet Gang and Living Room Reset, which both start with a squat, are not in the row
+      for a beginner, and nothing with a squat or a lunge is.
+- [ ] Today's Session, opened from the button at the top of Workouts, still starts at your preferred time with a full gym.
 
 **Invite your friends** needs the two new functions (and nothing else on the server: no rules, no indexes). Deploy them first, then the update:
 
