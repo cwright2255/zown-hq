@@ -20,6 +20,7 @@ import { runUnlocks, claimTier } from './unlocks.js';
 import { settleExpiredDuels, countsNow } from './duelSettle.js';
 import { numberInRange, trailServiceId, placePhotoName, foodSearchText } from './proxyInput.js';
 import { trimUsdaFoods } from './usdaFoods.js';
+import { trimBrowseResults } from './recipeBrowseTrim.js';
 import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
 import { readRecipe } from './recipeReply.js';
 import { NUTRITION_EVIDENCE_NOTES } from './nutritionKnowledge.js';
@@ -1251,7 +1252,8 @@ export const browseSpoonacularRecipes = onCall(
       throw new HttpsError('internal', `Spoonacular browse failed: ${res.status}${data?.message ? ` - ${data.message}` : ''}`);
     }
 
-    return data;
+    // Only the fields the Recipes tab reads (recipeBrowseTrim.js): the whole answer is megabytes the phone does not use.
+    return { ...data, results: trimBrowseResults(data.results) };
   }
 );
 
@@ -1296,7 +1298,7 @@ export const browseSpoonacularRecipesBatch = onCall(
           console.error('[browseSpoonacularRecipesBatch] section failed', { key: section?.key, status: res.status, message: data?.message });
           return { key: section?.key, results: [] };
         }
-        return { key: section?.key, results: data.results };
+        return { key: section?.key, results: trimBrowseResults(data.results) };
       } catch (error) {
         console.error('[browseSpoonacularRecipesBatch] section threw', { key: section?.key, message: error?.message });
         return { key: section?.key, results: [] };
@@ -1530,6 +1532,48 @@ const PLACES_FIELD_MASK = [
 // become a flood of paid requests.
 const TRAIL_PROXY_OPTIONS = { region: 'us-central1', maxInstances: 10 };
 
+// The first pictures of a places search come back with it, as `photoUri` on the place, so the cards have their pictures when they
+// are drawn. Asking for each one separately from the phone (getPlacesPhotoUri below) meant a call per card, each to a function
+// that may be starting from nothing: up to ten wake-ups at once, and the pictures showed seconds after the list. The phone draws
+// about ten cards at first (the list's own first batch); the rest are asked for as they scroll into view, as before. 500 pixels
+// wide is what the list's cards ask for (app/running/hiking/index.jsx). A picture that does not come in time is left out, and the
+// phone asks for it the old way.
+const PLACES_PHOTOS_WITH_SEARCH = 10;
+const PLACES_SEARCH_PHOTO_WIDTH_PX = 500;
+const PLACES_SEARCH_PHOTO_WAIT_MS = 3000;
+
+// A Places photo as a short-lived address (Google's own answer; the address needs no key, which is why the phone can load it).
+async function placesPhotoUri(photoName, maxWidthPx, signal) {
+  const res = await fetch(
+    `${PLACES_API_BASE}/${photoName}/media?maxWidthPx=${Math.round(maxWidthPx)}&skipHttpRedirect=true`,
+    { headers: { 'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY.value() }, ...(signal ? { signal } : {}) }
+  );
+  if (!res.ok) {
+    console.warn('[getPlacesPhotoUri] request failed', { status: res.status });
+    throw new HttpsError('internal', `Places photo failed: ${res.status}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data.photoUri !== 'string') {
+    throw new HttpsError('internal', 'Places photo sent no address');
+  }
+  return data.photoUri;
+}
+
+// Puts `photoUri` on each of the first places that has a photo, all at once. Never fails the search: a place whose picture could
+// not be had is left as it is.
+async function addPhotoAddresses(places) {
+  if (!Array.isArray(places)) return;
+  await Promise.all(places.slice(0, PLACES_PHOTOS_WITH_SEARCH).map(async (place) => {
+    const photoName = placePhotoName(place?.photos?.[0]?.name);
+    if (photoName === null) return;
+    try {
+      place.photoUri = await placesPhotoUri(photoName, PLACES_SEARCH_PHOTO_WIDTH_PX, AbortSignal.timeout(PLACES_SEARCH_PHOTO_WAIT_MS));
+    } catch (e) {
+      // Left out: the phone asks for this picture on its own when the card is drawn.
+    }
+  }));
+}
+
 function trailApiHeaders() {
   return { 'x-rapidapi-key': TRAILAPI_KEY.value(), 'x-rapidapi-host': TRAILAPI_HOST };
 }
@@ -1616,6 +1660,7 @@ export const searchPlacesNearby = onCall(
     }
     const data = await res.json().catch(() => null);
     if (data === null) throw new HttpsError('internal', 'Places search sent no readable answer');
+    await addPhotoAddresses(data.places);
     return data;
   }
 );
@@ -1631,19 +1676,7 @@ export const getPlacesPhotoUri = onCall(
     // Places accepts 1 to 4800.
     const maxWidthPx = req.data?.maxWidthPx === undefined ? 500 : numberInRange(req.data.maxWidthPx, 1, 4800);
     if (maxWidthPx === null) throw new HttpsError('invalid-argument', 'maxWidthPx must be 1 to 4800');
-    const res = await fetch(
-      `${PLACES_API_BASE}/${photoName}/media?maxWidthPx=${Math.round(maxWidthPx)}&skipHttpRedirect=true`,
-      { headers: { 'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY.value() } }
-    );
-    if (!res.ok) {
-      console.warn('[getPlacesPhotoUri] request failed', { status: res.status });
-      throw new HttpsError('internal', `Places photo failed: ${res.status}`);
-    }
-    const data = await res.json().catch(() => null);
-    if (!data || typeof data.photoUri !== 'string') {
-      throw new HttpsError('internal', 'Places photo sent no address');
-    }
-    return { photoUri: data.photoUri };
+    return { photoUri: await placesPhotoUri(photoName, maxWidthPx) };
   }
 );
 

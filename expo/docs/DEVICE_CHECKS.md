@@ -2476,3 +2476,41 @@ What changed:
   was written, so nothing is taken from them; Hydrate's calculator page is used for the water guideline.
 - **Steps, Calories, Total Daily XP and Stories Climbed have no new page.** The first three already open their own detail inside the tile; Stories Climbed only has today's floors.
 - **Going back.** `git revert` the commit and `eas update` again. Nothing is saved in a new place, so there is nothing to undo in the database.
+
+## Hiking Near You and Recipes: opening faster (once: the functions first, then the update)
+
+Two parts. The functions make the biggest change (the recipe answers are much smaller; the places search brings its photos with it). The update makes the screen start sooner and reopen at once.
+The update works without the functions, only slower on the points below, so the order is not a safety matter:
+
+1. `firebase deploy --only functions:browseSpoonacularRecipes,functions:browseSpoonacularRecipesBatch,functions:searchPlacesNearby,functions:getPlacesPhotoUri --project zown-3c512`
+2. `eas update --branch main --environment production --message "Hiking and Recipes open faster"` (from inside `expo/`; put your own words in the message), then close the app completely and open it twice.
+
+What changed:
+
+- **Recipes (functions).** Spoonacular sends each recipe whole (the summary, every step, every nutrient of the recipe and of each ingredient). The tab shows a title, a photo and four figures. The function
+  now sends back only what the tab reads, so the answer for the first screen is a small fraction of the size. The cards, the figures and the ranking are the same as before.
+- **Hiking, the start (update).** The search starts from the last position the phone has (up to 5 minutes old, within 500 m) instead of waiting for a new GPS fix. With none, it asks for a new one as before.
+- **Hiking, the search (update).** The trail service still goes first. If it fails, finds nothing, or has not answered in 1.5 seconds, Google Places is asked too (before, only after the trail service had
+  given up), and the first list with trails is shown.
+- **Hiking, the photos (functions + update).** The first 10 places come back from the search with their card photo, instead of each card asking a separate function for its own.
+- **Hiking, coming back (update).** A list found under 3 minutes ago, near where you are, is shown as it is with no new search. A list up to 30 minutes old is shown at once while a new one is looked for
+  (no spinner). A list from somewhere else (3 km or more away), or older than 30 minutes, is not shown. The list is kept in memory only, never saved to the phone.
+
+Check on the phone:
+
+- [ ] Open Running, then Hiking Near You, with Location on. The spinner is short, and trail cards appear with their photos (the first ten) rather than grey boxes that fill in later.
+- [ ] Go back and open Hiking Near You again within 3 minutes: the list is there at once, no spinner. Wait about 5 minutes, open it again: the old list is there at once, and the new one replaces it
+      quietly a moment later.
+- [ ] Close the app completely and open Hiking Near You: it does not show the list from before you closed it (the list is not kept on the phone).
+- [ ] Turn Wi-Fi and mobile data off, open Hiking Near You after closing the app: you get "Couldn't load nearby trails." with **Try Again** and **Open saved trails**. Turn data on, tap **Try Again**: the list loads.
+- [ ] Turn Location off for the app: "Location access is needed" with **Enable Location**, as before.
+- [ ] Open a trail from the list: its page shows its larger photo as before (it asks for its own; the card photo is not stretched).
+- [ ] Recipes tab, first open after midday (or the first open of a meal time of the day): the first recipes arrive sooner than before. Open it again: the recipes are there at once, as before.
+- [ ] Search a recipe, tap a chip, and try **Cook with what I have**: results, calories, protein and the "uses / needs" lines look the same as before.
+
+**Things this does not do**
+
+- **The first open can still wait for a function that is starting from nothing.** Firebase stops idle functions and starts them on the next call, which costs a second or more. Keeping one running (`minInstances: 1`
+  on a function) removes that wait and is billed all month; it is not set here.
+- **Recipes the phone kept from earlier are unchanged.** The tab still shows what it kept from last time (for up to 7 days) while it fetches new ones; this change does not touch that.
+- **Going back.** `git revert` the commit, `firebase deploy` the same functions again, and `eas update`. Nothing is saved in a new place, so there is nothing to undo in the database.

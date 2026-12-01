@@ -30,6 +30,48 @@ describe('useTrailPhoto', () => {
     expect(Service.getPhotoUri).not.toHaveBeenCalled();
   });
 
+  describe('the card-sized picture that came with the search', () => {
+    const trail = { photoThumbUri: 'https://lh3/thumb', photoName: 'places/a/photos/b' };
+
+    it('is used at once, with nothing asked for, when the picture is shown at card size', async () => {
+      const utils = render(<Probe trail={trail} width={500} />);
+      expect(shown(utils)).toBe('https://lh3/thumb');
+      await flush();
+      expect(Service.getPhotoUri).not.toHaveBeenCalled();
+    });
+
+    it('is used for a smaller picture too (the saved trails list)', async () => {
+      const utils = render(<Probe trail={trail} width={300} />);
+      expect(shown(utils)).toBe('https://lh3/thumb');
+      await flush();
+      expect(Service.getPhotoUri).not.toHaveBeenCalled();
+    });
+
+    it('is not used for a bigger picture: the trail page asks for its own', async () => {
+      Service.getPhotoUri.mockResolvedValue('https://lh3/big');
+      const utils = render(<Probe trail={trail} width={900} />);
+      expect(shown(utils)).toBe('none');
+      expect(Service.getPhotoUri).toHaveBeenCalledWith('places/a/photos/b', 900);
+      await flush();
+      expect(shown(utils)).toBe('https://lh3/big');
+    });
+
+    it('gives way to the picture address the trail service sends', async () => {
+      const utils = render(<Probe trail={{ ...trail, photoUrl: 'https://img/1.jpg' }} width={500} />);
+      expect(shown(utils)).toBe('https://img/1.jpg');
+      await flush();
+      expect(Service.getPhotoUri).not.toHaveBeenCalled();
+    });
+
+    it('is not needed for a trail that has none: the photo is asked for as before', async () => {
+      Service.getPhotoUri.mockResolvedValue('https://lh3/late');
+      const utils = render(<Probe trail={{ photoName: 'places/a/photos/b', photoThumbUri: null }} width={500} />);
+      expect(Service.getPhotoUri).toHaveBeenCalledWith('places/a/photos/b', 500);
+      await flush();
+      expect(shown(utils)).toBe('https://lh3/late');
+    });
+  });
+
   it('gives none for a trail with no picture, or no trail', async () => {
     expect(shown(render(<Probe trail={{}} />))).toBe('none');
     expect(shown(render(<Probe trail={null} />))).toBe('none');

@@ -165,6 +165,8 @@ describe('HikingListScreen when the nearby trails cannot be loaded', () => {
     global.__hiking.loadNearbyTrails.mockClear();
     fireEvent.press(utils.getByText('Try Again'));
     expect(global.__hiking.loadNearbyTrails).toHaveBeenCalledTimes(1);
+    // Search again whatever the screen has kept: a list from before is no reason to skip it.
+    expect(global.__hiking.loadNearbyTrails).toHaveBeenCalledWith(undefined, { force: true });
   });
 
   it('does not offer saved trails when none are saved', () => {

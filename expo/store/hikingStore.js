@@ -16,16 +16,26 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { searchNearbyTrails } from '@/services/hikingService';
+import { canShowKept, keptUse, startingPoint } from '../lib/nearbyTrails';
 import { db } from '../src/config/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   MAX_SAVED_HIKES, buildSavedHike, fitHikesToSize, keepNewestHikes, mergeHikes,
 } from '../lib/hikeLog';
 
+// The search now running. A second call while one is running (the screen opened twice quickly, a refocus) joins it instead of
+// starting another, which would be a second paid search; `force` (Try Again) starts a new one and the older answer is dropped.
+let running = null;
+let latest = 0;
+
 export const useHikingStore = create(
   persist(
     (set, get) => ({
       trails: [],
+      // When the list above was found (ms) and the point it was found from, in memory only (not saved to the phone):
+      // lib/nearbyTrails.js says what a kept list is good for.
+      trailsAt: null,
+      trailsFor: null,
       userLocation: null,
       isLoading: false,
       error: null,
@@ -40,27 +50,52 @@ export const useHikingStore = create(
       // Real location permission + real GPS fix — not a default/assumed
       // location. Returns null (rather than throwing) if permission is
       // denied, so the screen can show a real "enable location" state.
-      loadNearbyTrails: async (radiusMeters = 24000) => {
-        set({ isLoading: true, error: null });
-        try {
-          const { status } = await Location.requestForegroundPermissionsAsync();
-          if (status !== 'granted') {
-            set({ isLoading: false, error: 'location_permission_denied' });
-            return;
-          }
-          const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          const userLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-          set({ userLocation });
+      //
+      // Quick to open (lib/nearbyTrails.js): the phone's last fix is used if it is recent, so the search starts at once; a list
+      // found a few minutes ago near here is shown as it is, and an older one stays on screen while the new one is looked for,
+      // so a spinner is only for a screen with nothing to show.
+      loadNearbyTrails: (radiusMeters = 24000, { force = false } = {}) => {
+        if (running && !force) return running;
+        latest += 1;
+        const mine = latest;
+        const run = (async () => {
+          const { trails: kept, trailsAt } = get();
+          const hadList = canShowKept({ trails: kept, at: trailsAt });
+          set(hadList ? { error: null } : { isLoading: true, error: null });
+          try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+              set({ trails: [], trailsAt: null, trailsFor: null, isLoading: false, error: 'location_permission_denied' });
+              return;
+            }
+            const userLocation = await startingPoint(Location);
+            set({ userLocation });
 
-          const trails = await searchNearbyTrails({ ...userLocation, radiusMeters });
-          // Closest first — this is a "near you" feature, distance is the
-          // primary sort, not an afterthought.
-          trails.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
-          set({ trails, isLoading: false });
-        } catch (e) {
-          console.warn('[hikingStore] loadNearbyTrails error:', e?.message);
-          set({ error: e?.message, isLoading: false });
-        }
+            const use = hadList ? keptUse({ trails: kept, at: trailsAt, origin: get().trailsFor }, userLocation) : 'elsewhere';
+            if (use === 'fresh' && !force) {
+              set({ isLoading: false });
+              return;
+            }
+            // A list from somewhere else is not shown while this one is found.
+            if (hadList && use === 'elsewhere') set({ trails: [], trailsAt: null, trailsFor: null, isLoading: true });
+
+            const trails = await searchNearbyTrails({ ...userLocation, radiusMeters });
+            if (mine !== latest) return;
+            // Closest first — this is a "near you" feature, distance is the
+            // primary sort, not an afterthought.
+            trails.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+            set({ trails, trailsAt: Date.now(), trailsFor: userLocation, isLoading: false });
+          } catch (e) {
+            if (mine !== latest) return;
+            console.warn('[hikingStore] loadNearbyTrails error:', e?.message);
+            // A list that is already on screen stays when only the new search failed.
+            if (get().trails.length > 0) set({ isLoading: false });
+            else set({ error: e?.message, isLoading: false });
+          }
+        })();
+        const tracked = run.finally(() => { if (running === tracked) running = null; });
+        running = tracked;
+        return tracked;
       },
 
       loadSavedTrails: async (uid) => {

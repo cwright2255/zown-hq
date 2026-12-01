@@ -5,8 +5,15 @@
 // name (trail.photoName), which the cloud functions turn into an address
 // (services/hikingService.js, getPhotoUri); that takes a moment, and until it arrives
 // (or if there is no photo) this gives null so the screen shows its placeholder.
+//
+// The first few places of a search come with a card-sized picture already (trail.photoThumbUri, 500 px wide): a screen
+// that shows the picture at that size or smaller uses it at once and asks for nothing. A screen that shows it larger
+// (the trail page) asks for its own.
 import { useEffect, useState } from 'react';
 import { getPhotoUri, peekPhotoUri } from '@/services/hikingService';
+
+/** The width the pictures that come with a search are made for (functions/src/index.js, PLACES_SEARCH_PHOTO_WIDTH_PX). */
+export const THUMB_WIDTH_PX = 500;
 
 /**
  * @param trail      a trail record, or null
@@ -14,7 +21,8 @@ import { getPhotoUri, peekPhotoUri } from '@/services/hikingService';
  * @returns the picture's address, or null
  */
 export function useTrailPhoto(trail, maxWidthPx) {
-  const direct = trail && trail.photoUrl ? trail.photoUrl : null;
+  const thumb = trail && trail.photoThumbUri && maxWidthPx <= THUMB_WIDTH_PX ? trail.photoThumbUri : null;
+  const direct = trail && trail.photoUrl ? trail.photoUrl : thumb;
   const name = !direct && trail && trail.photoName ? trail.photoName : null;
   const [resolved, setResolved] = useState(() => (name ? peekPhotoUri(name, maxWidthPx) : null));
 

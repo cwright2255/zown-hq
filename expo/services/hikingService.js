@@ -94,20 +94,61 @@ function sanitizeApiNumber(value) {
   return Number.isFinite(num) ? num : null;
 }
 
+// How long the trail service has to answer on its own before Google Places is asked too. The two searches used to run one after
+// the other (Places only once the trail service had failed or found nothing), so a slow or empty trail service cost its whole
+// wait before Places was even started. Now Places starts when the trail service has failed or found nothing, or when it has
+// not answered within this long, whichever comes first, and the first list with trails in it is used. A trail service that
+// answers in time still wins and Places is never asked, so the usual case costs the same as before.
+export const TRAIL_SERVICE_HEAD_START_MS = 1500;
+
 /**
  * Real hiking trails / trail-bearing parks within radiusMeters of a real
  * GPS position. Tries TrailAPI first, falls back to Google Places if
- * TrailAPI isn't configured, errors, or returns nothing usable.
+ * TrailAPI isn't configured, errors, returns nothing usable, or is slow.
  */
 export async function searchNearbyTrails({ latitude, longitude, radiusMeters = 24000 }) {
-  try {
-    const trails = await searchTrailApi({ latitude, longitude, radiusMeters });
-    if (trails.length > 0) return trails;
-  } catch (e) {
-    // Includes TrailAPI not being set up on the server: the search carries on with Places.
+  const point = { latitude, longitude, radiusMeters };
+  // Never rejects: a trail service that fails is the same as one that found nothing, and Places carries on.
+  const trailService = searchTrailApi(point).catch((e) => {
+    // Includes TrailAPI not being set up on the server.
     console.warn('[hikingService] TrailAPI failed, falling back to Places:', e?.message);
-  }
-  return searchPlacesApi({ latitude, longitude, radiusMeters });
+    return [];
+  });
+  const stillWaiting = Symbol('stillWaiting');
+  let timer;
+  const headStart = await Promise.race([
+    trailService,
+    new Promise((resolve) => { timer = setTimeout(() => resolve(stillWaiting), TRAIL_SERVICE_HEAD_START_MS); }),
+  ]);
+  clearTimeout(timer);
+  if (headStart !== stillWaiting && headStart.length > 0) return headStart;
+  const places = searchPlacesApi(point);
+  if (headStart !== stillWaiting) return places; // the trail service had nothing: Places is the answer, as before
+  return firstWithTrails(trailService, places);
+}
+
+// Both searches are under way: the first list with trails in it wins. A list with none only counts once the other one has
+// answered too (an empty list when Places found nothing; Places' own failure when it failed and the trail service had nothing).
+function firstWithTrails(trailService, places) {
+  return new Promise((resolve, reject) => {
+    let open = 2;
+    let empty = null;
+    let failure = null;
+    const oneDone = () => {
+      open -= 1;
+      if (open > 0) return;
+      if (empty) resolve(empty);
+      else reject(failure);
+    };
+    trailService.then((list) => (list.length > 0 ? resolve(list) : oneDone()));
+    places.then(
+      (list) => {
+        if (list.length > 0) resolve(list);
+        else { empty = list; oneDone(); }
+      },
+      (e) => { failure = e; oneDone(); },
+    );
+  });
 }
 
 async function searchTrailApi({ latitude, longitude, radiusMeters }) {
@@ -175,6 +216,10 @@ function normalizePlacesTrail(place, userLat, userLng) {
     lengthMiles: null, // Places doesn't have a structured trail-length field
     photoUrl: null, // resolved on the screen via getPhotoUri() below, unlike TrailAPI's direct thumbnail
     photoName: place.photos?.[0]?.name || null,
+    // The list-card sized (500 px) picture some places come with from the search itself (searchPlacesNearby in functions/src/index.js),
+    // so the card has it when it is drawn. Kept apart from photoUrl: that one is shown at any size, this one only at card size
+    // (hooks/useTrailPhoto.js), and the trail page asks for its own bigger picture.
+    photoThumbUri: sanitizeApiString(place.photoUri),
     distanceKm: lat && lng ? haversineKm(userLat, userLng, lat, lng) : null,
     source: 'places',
   };

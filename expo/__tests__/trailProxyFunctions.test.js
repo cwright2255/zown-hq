@@ -219,6 +219,131 @@ describe('searchPlacesNearby', () => {
   });
 });
 
+describe('searchPlacesNearby: the pictures that come with the search', () => {
+  const REQUEST = { latitude: 39.9, longitude: -74.9, radiusMeters: 24000 };
+  const photoName = (n) => `places/ChIJ${n}/photos/AUy_${n}`;
+  const place = (n, over = {}) => ({ id: `ChIJ${n}`, displayName: { text: `Park ${n}` }, photos: [{ name: photoName(n) }, { name: photoName(`${n}b`) }], ...over });
+  const isSearch = (url) => url.endsWith('/places:searchNearby');
+  const mediaOf = (url) => (url.match(/^.*\/v1\/(places\/.+)\/media\?/) || [])[1];
+  // Places answers the search with `places`, and each photo with an address made from its name.
+  const answer = (places, photo = (name) => json({ photoUri: `https://lh3.googleusercontent.com/${name}` })) => {
+    global.fetch.mockImplementation(async (url) => (isSearch(url) ? json({ places }) : photo(mediaOf(url))));
+  };
+  const photoCalls = () => global.fetch.mock.calls.filter(([url]) => !isSearch(url));
+
+  it('puts the address of each place\'s first picture on the place, 500 pixels wide, with the key in the header', async () => {
+    answer([place(1), place(2)]);
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(result.places.map((p) => p.photoUri)).toEqual([
+      `https://lh3.googleusercontent.com/${photoName(1)}`,
+      `https://lh3.googleusercontent.com/${photoName(2)}`,
+    ]);
+    expect(photoCalls().map(([url]) => url)).toEqual([
+      `${PLACES}/${photoName(1)}/media?maxWidthPx=500&skipHttpRedirect=true`,
+      `${PLACES}/${photoName(2)}/media?maxWidthPx=500&skipHttpRedirect=true`,
+    ]);
+    photoCalls().forEach(([url, init]) => {
+      expect(url).not.toContain('key=');
+      expect(url).not.toContain('secret-');
+      expect(init.headers).toEqual({ 'X-Goog-Api-Key': 'secret-GOOGLE_PLACES_API_KEY' });
+    });
+  });
+
+  it('leaves the rest of the place as Places sent it', async () => {
+    answer([place(1, { rating: 4.5, userRatingCount: 12 })]);
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(result.places[0]).toMatchObject({ id: 'ChIJ1', displayName: { text: 'Park 1' }, rating: 4.5, userRatingCount: 12, photos: [{ name: photoName(1) }, { name: photoName('1b') }] });
+  });
+
+  it('does this for the first ten places only: the rest are asked for as they scroll into view', async () => {
+    answer(Array.from({ length: 12 }, (_, i) => place(i + 1)));
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(photoCalls()).toHaveLength(10);
+    expect(result.places.slice(0, 10).every((p) => typeof p.photoUri === 'string')).toBe(true);
+    expect(result.places[10]).not.toHaveProperty('photoUri');
+    expect(result.places[11]).not.toHaveProperty('photoUri');
+  });
+
+  it('asks for all the pictures at once, not one after another', async () => {
+    const release = [];
+    global.fetch.mockImplementation(async (url) => {
+      if (isSearch(url)) return json({ places: [place(1), place(2), place(3)] });
+      await new Promise((resolve) => { release.push(resolve); });
+      return json({ photoUri: 'https://lh3/x' });
+    });
+    const done = call('searchPlacesNearby', REQUEST);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(photoCalls()).toHaveLength(3); // all three on their way before any has come back
+    release.forEach((resolve) => resolve());
+    await done;
+  });
+
+  it('gives each request a time limit, so one slow picture cannot hold the list back', async () => {
+    answer([place(1)]);
+    await call('searchPlacesNearby', REQUEST);
+    const [, init] = photoCalls()[0];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.signal.aborted).toBe(false);
+  });
+
+  it('skips a place with no picture, or a picture name that is not one', async () => {
+    answer([
+      place(1, { photos: undefined }),
+      place(2, { photos: [] }),
+      place(3, { photos: [{}] }),
+      place(4, { photos: [{ name: 'places/abc/photos/de f' }] }),
+      place(5, { photos: [{ name: '../places/abc/photos/def' }] }),
+      place(6, { photos: [{ name: 42 }] }),
+      null,
+      'x',
+      place(7),
+    ]);
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(photoCalls()).toHaveLength(1);
+    expect(result.places.filter((p) => p && p.photoUri).map((p) => p.id)).toEqual(['ChIJ7']);
+  });
+
+  it('still answers, with the place left as it is, when a picture cannot be had', async () => {
+    answer([place(1), place(2), place(3), place(4)], (name) => {
+      if (name === photoName(1)) return json({ error: 'nope' }, 403);
+      if (name === photoName(2)) return json({ name: 'x' }); // no address in it
+      if (name === photoName(3)) return { ok: true, status: 200, json: async () => { throw new Error('bad json'); } };
+      return json({ photoUri: 'https://lh3/ok' });
+    });
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(result.places.map((p) => p.photoUri)).toEqual([undefined, undefined, undefined, 'https://lh3/ok']);
+  });
+
+  it('still answers when a picture request throws or runs out of time', async () => {
+    global.fetch.mockImplementation(async (url) => {
+      if (isSearch(url)) return json({ places: [place(1), place(2)] });
+      if (mediaOf(url) === photoName(1)) throw new Error('network down');
+      const timeout = new Error('The operation was aborted due to timeout');
+      timeout.name = 'TimeoutError';
+      throw timeout;
+    });
+    const result = await call('searchPlacesNearby', REQUEST);
+    expect(result.places).toHaveLength(2);
+    expect(result.places.some((p) => 'photoUri' in p)).toBe(false);
+  });
+
+  it('answers as before when Places found no places, or sent no list', async () => {
+    global.fetch.mockResolvedValue(json({}));
+    await expect(call('searchPlacesNearby', REQUEST)).resolves.toEqual({});
+    global.fetch.mockResolvedValue(json({ places: [] }));
+    await expect(call('searchPlacesNearby', REQUEST)).resolves.toEqual({ places: [] });
+    global.fetch.mockResolvedValue(json({ places: 'x' }));
+    await expect(call('searchPlacesNearby', REQUEST)).resolves.toEqual({ places: 'x' });
+    expect(photoCalls()).toHaveLength(0);
+  });
+
+  it('still fails when the search itself fails, and asks for no pictures', async () => {
+    global.fetch.mockResolvedValue(json({ error: 'denied' }, 403));
+    await expect(call('searchPlacesNearby', REQUEST)).rejects.toMatchObject({ code: 'internal' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('getPlacesPhotoUri', () => {
   const NAME = 'places/ChIJabc_123-x/photos/AUy1Y-qq_Zz9';
 

@@ -91,6 +91,21 @@ describe('searchNearbyTrails', () => {
     expect(trails[0].source).toBe('places');
   });
 
+  it('keeps the card-sized picture that comes with a place from the search, apart from the full-size photo address', async () => {
+    const withPhoto = { ...PLACES_ANSWER.places[0], photoUri: 'https://lh3.googleusercontent.com/places/x=w500' };
+    callProxy.mockRejectedValueOnce(new Error('a')).mockResolvedValueOnce({ places: [withPhoto] });
+    const [trail] = await searchNearbyTrails(POINT);
+    expect(trail).toMatchObject({ photoThumbUri: 'https://lh3.googleusercontent.com/places/x=w500', photoUrl: null, photoName: 'places/ChIJ1/photos/AbC' });
+  });
+
+  it('has no card-sized picture for a place the search sent none for, or sent the text "null" for', async () => {
+    callProxy.mockRejectedValueOnce(new Error('a')).mockResolvedValueOnce({
+      places: [PLACES_ANSWER.places[0], { ...PLACES_ANSWER.places[0], id: 'ChIJ2', photoUri: 'null' }, { ...PLACES_ANSWER.places[0], id: 'ChIJ3', photoUri: '' }],
+    });
+    const trails = await searchNearbyTrails(POINT);
+    expect(trails.map((t) => t.photoThumbUri)).toEqual([null, null, null]);
+  });
+
   it('fails when Places fails too, as before', async () => {
     callProxy.mockRejectedValueOnce(new Error('a')).mockRejectedValueOnce(new Error('Places search failed: 403'));
     await expect(searchNearbyTrails(POINT)).rejects.toThrow('Places search failed: 403');

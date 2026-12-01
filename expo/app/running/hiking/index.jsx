@@ -80,7 +80,7 @@ export default function HikingListScreen() {
             {String(error)}
           </Text>
         )}
-          <PrimaryButton title="Try Again" onPress={() => loadNearbyTrails()} style={{ marginTop: spacing.lg }} />
+          <PrimaryButton title="Try Again" onPress={() => loadNearbyTrails(undefined, { force: true })} style={{ marginTop: spacing.lg }} />
           {savedTrailIds.length > 0 && (
             // With no signal the nearby search cannot work, but saved trails are kept on the phone.
             <PrimaryButton
