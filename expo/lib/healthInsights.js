@@ -30,6 +30,18 @@ export function readingDay(recovery, field, today) {
   return source && !/apple/i.test(source) ? today : null;
 }
 
+/**
+ * True when a reading is known to be from a day before today, so it is not today's reading and is not shown as one. A reading whose day is
+ * not known is not called old (it is not guessed at either way), and neither is one dated later than today.
+ * @param {object|null} recovery healthStore.rookRecovery
+ * @param {'restingHeartRate'|'hrv'} field
+ * @param {string} today a day key
+ */
+export function isOldReading(recovery, field, today) {
+  const day = readingDay(recovery, field, today);
+  return day !== null && day < today;
+}
+
 /** "today", "yesterday", "3 days ago", and from a week on the date ("Oct 13"). Null for a day that is not a day. A day in the future is today. */
 export function dayWords(day, today) {
   const from = parseDateKey(day);

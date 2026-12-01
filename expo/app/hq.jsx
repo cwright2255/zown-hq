@@ -43,6 +43,7 @@ import { useHealthStore } from '@/store/healthStore';
 import { useNutritionStore } from '@/store/nutritionStore';
 import { eatGoal, eatenOn } from '@/lib/calorieGoals';
 import { localDateKey } from '@/lib/localDate';
+import { isOldReading } from '@/lib/healthInsights';
 import { useHomeWidgetsStore } from '@/store/homeWidgetsStore';
 import { computeCalorieMetrics, estimateCaloriesFromSteps } from '@/lib/calorieMetrics';
 import SwipeableCaloriesContent from '@/components/SwipeableCaloriesContent';
@@ -313,6 +314,10 @@ export default function HQScreen() {
   // rookRecovery.sleepHours, the same real, already-working data source
   // the Recovery panel below already correctly displays.
   const sleepVal = rookRecovery?.sleepHours ?? null;
+  // Apple Health hands over its latest samples, whatever day they are from. A reading known to be from an earlier day is not shown as the
+  // reading (a dash instead), the same as on the detail pages.
+  const heartRateNow = rookRecovery?.restingHeartRate != null && !isOldReading(rookRecovery, 'restingHeartRate', todayKey) ? rookRecovery.restingHeartRate : null;
+  const hrvNow = rookRecovery?.hrv != null && !isOldReading(rookRecovery, 'hrv', todayKey) ? rookRecovery.hrv : null;
   const hydrationVal = hydration?.glasses || 0;
   const hydrationTarget = hydration?.target || 8;
   // Real fix: Current Level / Next Level / 7-Day XP Earnings in the
@@ -416,7 +421,7 @@ export default function HQScreen() {
       renderExpandableCard(
             'Heart',
             'heart-outline',
-            rookRecovery?.restingHeartRate != null ? String(Math.round(rookRecovery.restingHeartRate)) : '\u2014',
+            heartRateNow != null ? String(Math.round(heartRateNow)) : '\u2014',
             'bpm',
             false,
             (
@@ -424,14 +429,17 @@ export default function HQScreen() {
                 {rookRecovery ? (
                   <View style={{ gap: 6, marginBottom: 12 }}>
                     <Text style={styles.insightTitle}>Today's Recovery</Text>
-                    {rookRecovery.restingHeartRate != null && (
-                      <Text style={styles.detailStatText}>Resting Heart Rate: <Text style={{fontWeight: '700'}}>{Math.round(rookRecovery.restingHeartRate)} bpm</Text></Text>
+                    {heartRateNow != null && (
+                      <Text style={styles.detailStatText}>Resting Heart Rate: <Text style={{fontWeight: '700'}}>{Math.round(heartRateNow)} bpm</Text></Text>
                     )}
-                    {rookRecovery.hrv != null && (
-                      <Text style={styles.detailStatText}>HRV: <Text style={{fontWeight: '700'}}>{Math.round(rookRecovery.hrv)} ms</Text></Text>
+                    {hrvNow != null && (
+                      <Text style={styles.detailStatText}>HRV: <Text style={{fontWeight: '700'}}>{Math.round(hrvNow)} ms</Text></Text>
                     )}
                     {rookRecovery.sleepHours != null && (
                       <Text style={styles.detailStatText}>Sleep: <Text style={{fontWeight: '700'}}>{rookRecovery.sleepHours}h</Text></Text>
+                    )}
+                    {heartRateNow == null && hrvNow == null && rookRecovery.sleepHours == null && (
+                      <Text style={styles.detailStatText}>No reading from today yet.</Text>
                     )}
                     <Text style={{ fontSize: 11, color: '#999', marginTop: 4 }}>Source: {rookRecovery.source}</Text>
                   </View>
@@ -620,7 +628,7 @@ export default function HQScreen() {
       renderExpandableCard(
             'Resting HRV',
             'pulse-outline',
-            rookRecovery?.hrv != null ? String(Math.round(rookRecovery.hrv)) : '\u2014',
+            hrvNow != null ? String(Math.round(hrvNow)) : '\u2014',
             'ms',
             false,
             (
@@ -628,7 +636,11 @@ export default function HQScreen() {
                 {rookRecovery?.hrv != null ? (
                   <View style={{ gap: 6, marginBottom: 12 }}>
                     <Text style={styles.insightTitle}>Today's Recovery</Text>
-                    <Text style={styles.detailStatText}>HRV: <Text style={{fontWeight: '700'}}>{Math.round(rookRecovery.hrv)} ms</Text></Text>
+                    {hrvNow != null ? (
+                      <Text style={styles.detailStatText}>HRV: <Text style={{fontWeight: '700'}}>{Math.round(hrvNow)} ms</Text></Text>
+                    ) : (
+                      <Text style={styles.detailStatText}>No HRV reading from today yet.</Text>
+                    )}
                     <Text style={{ fontSize: 11, color: '#999', marginTop: 4 }}>Source: {rookRecovery.source}</Text>
                   </View>
                 ) : (

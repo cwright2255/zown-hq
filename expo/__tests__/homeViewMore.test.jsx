@@ -1,7 +1,8 @@
 // The Home screen's Heart, Sleep, Resting HRV and Hydration tiles each have a "View more" button that opens their detail page
-// (app/health/[metric].jsx), beside the button the tile already had.
+// (app/health/[metric].jsx), beside the button the tile already had. Also: a Heart or Resting HRV reading from an earlier day (Apple Health
+// gives its latest sample, whatever day that is) is a dash on the tile, not the number.
 import React from 'react';
-import { RefreshControl, StyleSheet } from 'react-native';
+import { RefreshControl, StyleSheet, Text } from 'react-native';
 import { act, render, fireEvent } from '@testing-library/react-native';
 
 jest.mock('../src/config/firebase', () => ({ db: {}, functions: {} }));
@@ -137,5 +138,78 @@ describe('home screen: View more', () => {
     const nutrition = StyleSheet.flatten(utils.getByText('View Nutrition').parent.parent.props.style);
     expect(view).toMatchObject({ flex: 1, marginTop: 0 });
     expect(nutrition).toMatchObject({ flex: 1, marginTop: 0 });
+  });
+});
+
+// Apple Health's latest samples, as appleHealthService.getTodayRecovery gives them. 17:00Z on the 14th is noon in New Jersey.
+const appleReading = (at) => ({ source: 'Apple Health', restingHeartRate: 58, hrv: 61, restingHeartRateAt: at, hrvAt: at, sleepHours: null });
+const TODAYS = '2026-10-14T13:00:00Z';
+const LAST_WEEK = '2026-10-07T13:00:00Z';
+const YESTERDAY = '2026-10-13T13:00:00Z';
+
+// The words on a tile (its label, the big number or dash, and the unit), found from its label.
+const heroOf = (utils, label) => {
+  let node = utils.getByText(label);
+  while (node && typeof node.props.onPress !== 'function') node = node.parent;
+  return node.findAllByType(Text).map((n) => [].concat(n.props.children).join(''));
+};
+
+describe('home screen: a reading from an earlier day', () => {
+  it('shows the number on the Heart and Resting HRV tiles when it is from today', async () => {
+    const heart = await open('Heart', { recovery: appleReading(TODAYS) });
+    expect(heroOf(heart, 'Heart')).toContain('58');
+    expect(heart.getByText(/Resting Heart Rate: 58 bpm/)).toBeTruthy();
+    expect(heart.getByText(/HRV: 61 ms/)).toBeTruthy();
+    expect(heart.queryByText('No reading from today yet.')).toBeNull();
+    heart.unmount();
+    const hrv = await open('Resting HRV', { recovery: appleReading(TODAYS) });
+    expect(heroOf(hrv, 'Resting HRV')).toContain('61');
+    expect(hrv.queryByText('No HRV reading from today yet.')).toBeNull();
+  });
+
+  it('shows a dash on the Heart tile, and no heart or HRV line in its panel, when the reading is from an earlier day', async () => {
+    const utils = await open('Heart', { recovery: appleReading(LAST_WEEK) });
+    expect(heroOf(utils, 'Heart')).toContain('\u2014');
+    expect(heroOf(utils, 'Heart')).not.toContain('58');
+    expect(utils.queryByText(/Resting Heart Rate:/)).toBeNull();
+    expect(utils.queryByText(/HRV: \d+ ms/)).toBeNull();
+    expect(utils.getByText('No reading from today yet.')).toBeTruthy();
+    expect(utils.getByText(/Source:/)).toBeTruthy();
+    // The two buttons are still there.
+    fireEvent.press(utils.getByTestId('view-more-heart'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/health/[metric]', params: { metric: 'heart' } });
+  });
+
+  it('shows a dash on the Resting HRV tile, and says there is none from today, when the reading is from an earlier day', async () => {
+    const utils = await open('Resting HRV', { recovery: appleReading(YESTERDAY) });
+    expect(heroOf(utils, 'Resting HRV')).toContain('\u2014');
+    expect(heroOf(utils, 'Resting HRV')).not.toContain('61');
+    expect(utils.queryByText(/HRV: \d+ ms/)).toBeNull();
+    expect(utils.getByText('No HRV reading from today yet.')).toBeTruthy();
+  });
+
+  it('judges the two readings on their own: today\'s heart rate is shown while an older HRV is a dash', async () => {
+    const recovery = { ...appleReading(TODAYS), hrvAt: LAST_WEEK };
+    const heart = await open('Heart', { recovery });
+    expect(heroOf(heart, 'Heart')).toContain('58');
+    expect(heart.queryByText(/HRV: \d+ ms/)).toBeNull();
+    heart.unmount();
+    const hrv = await open('Resting HRV', { recovery });
+    expect(heroOf(hrv, 'Resting HRV')).toContain('\u2014');
+  });
+
+  it('shows a wearable\'s reading, which is today\'s, and a reading whose day is not known', async () => {
+    const wearable = await open('Heart', { recovery: RECOVERY });
+    expect(heroOf(wearable, 'Heart')).toContain('58');
+    wearable.unmount();
+    const untimed = await open('Resting HRV', { recovery: { source: 'Apple Health', hrv: 61 } });
+    expect(heroOf(untimed, 'Resting HRV')).toContain('61');
+  });
+
+  it('says there is no wearable data yet, as before, when there is no reading at all', async () => {
+    const utils = await open('Resting HRV');
+    expect(heroOf(utils, 'Resting HRV')).toContain('\u2014');
+    expect(utils.getByText('No wearable data yet')).toBeTruthy();
+    expect(utils.queryByText('No HRV reading from today yet.')).toBeNull();
   });
 });

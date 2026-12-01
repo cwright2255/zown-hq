@@ -198,21 +198,52 @@ describe('the Heart page', () => {
   it('says when a wearable gave the reading and how old an Apple reading is', () => {
     const wearable = metricPage('heart', { today: TODAY, recovery: { source: 'WHOOP', restingHeartRate: 55 } });
     expect(wearable.hero.caption).toBe('From WHOOP · today');
-    const old = metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 55, restingHeartRateAt: '2026-11-21T15:00:00Z' }) });
-    expect(old.hero.caption).toBe('From Apple Health · 3 days ago');
     const untimed = metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 55 }) });
     expect(untimed.hero.caption).toBe('Latest reading from Apple Health');
   });
 
-  it('compares an older reading with what came before it, not with the days since', () => {
-    const history = { ...steady('restingHeartRate', 60, 28) };
-    // 3 days of 90 after the old reading must not count toward its usual.
-    record('restingHeartRate', [90, 90, 90], TODAY, history);
-    const page = metricPage('heart', {
-      today: TODAY, history, recovery: apple({ restingHeartRate: 61, restingHeartRateAt: '2026-11-17T12:00:00Z' }),
+  describe('a reading from an earlier day (Apple Health gives its latest sample, whatever day that is)', () => {
+    const old = (at, extra = {}) => metricPage('heart', {
+      today: TODAY, history: steady('restingHeartRate', 62), age: 30, recovery: apple({ restingHeartRate: 55, restingHeartRateAt: at, ...extra }),
     });
-    expect(factOf(page, 'usual').value).toBe('↑ 1 vs your usual 60');
-    expect(factOf(page, 'usual').tone).toBe('worse');
+
+    it('is a dash, with no unit, and the caption says when the last one was and where it was from, but not what it was', () => {
+      expect(old('2026-11-21T15:00:00Z').hero).toEqual({ value: NO_READING, unit: '', caption: 'No reading today. The last one was 3 days ago, from Apple Health.' });
+      expect(old('2026-11-23T15:00:00Z').hero.caption).toBe('No reading today. The last one was yesterday, from Apple Health.');
+      expect(old('2026-11-16T15:00:00Z').hero.caption).toBe('No reading today. The last one was Nov 16, from Apple Health.');
+      expect(old('2025-12-07T15:00:00Z').hero.caption).toBe('No reading today. The last one was Dec 7, from Apple Health.');
+      expect(old('2026-11-21T15:00:00Z').hero.caption).not.toMatch(/55/);
+    });
+
+    it('is not set against the usual or the range, which are still shown without it', () => {
+      const page = old('2026-11-21T15:00:00Z');
+      expect(factOf(page, 'usual')).toMatchObject({ label: 'Your usual', value: '62 bpm' });
+      expect(factOf(page, 'range')).toMatchObject({ value: '62 to 75 bpm' });
+      expect(factOf(page, 'range-place')).toBeUndefined();
+      expect(sectionOf(page, 'by-age').rows.some((row) => row.current)).toBe(true); // the person's own age row is still marked
+    });
+
+    it('is from the source it came from, whatever the source is called', () => {
+      const page = metricPage('heart', { today: TODAY, recovery: { source: 'Garmin Connect', restingHeartRate: 55, restingHeartRateAt: '2026-11-20T15:00:00Z' } });
+      expect(page.hero).toEqual({ value: NO_READING, unit: '', caption: 'No reading today. The last one was 4 days ago, from Garmin Connect.' });
+    });
+
+    it('is shown as the reading when it is from today, when its day is not known, and when its day is later than today', () => {
+      expect(old('2026-11-24T14:00:00Z').hero).toEqual({ value: '55', unit: 'bpm', caption: 'From Apple Health · today' });
+      expect(metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: 55 }) }).hero.value).toBe('55');
+      expect(old('2026-11-26T14:00:00Z').hero.value).toBe('55'); // a phone clock a day or two ahead is not an old reading
+    });
+
+    it('is not shown when the person\'s clock cannot say which day is today, but still does not call it today', () => {
+      const page = metricPage('heart', { today: 'soon', recovery: apple({ restingHeartRate: 55, restingHeartRateAt: '2026-11-20T15:00:00Z' }) });
+      expect(page.hero.value).toBe(NO_READING);
+      expect(page.hero.caption).toBe('No reading today. The latest one is from Apple Health.');
+    });
+
+    it('says what a person with no reading at all sees: no reading yet, and to connect a device', () => {
+      expect(metricPage('heart', { today: TODAY }).hero.caption).toBe('No reading yet. Connect a device to see yours.');
+      expect(metricPage('heart', { today: TODAY, recovery: apple({ restingHeartRate: null, restingHeartRateAt: '2026-11-20T15:00:00Z' }) }).hero.caption).toBe('No reading yet. Connect a device to see yours.');
+    });
   });
 
   it('shows the usual alone with no reading, and says what it needs and how far along it is when there is none', () => {
@@ -417,6 +448,41 @@ describe('the Resting HRV page', () => {
     expect(page.notes).toEqual(['Your reading is SDNN, which is how Apple Health records HRV. The age ranges on this page are RMSSD, so they are not compared with it.']);
     // Still compared with the person's own usual: same measure, same device.
     expect(factOf(page, 'usual').value).toBe('↑ 2 vs your usual 50');
+  });
+
+  describe('a reading from an earlier day', () => {
+    const old = (at, extra = {}) => metricPage('hrv', {
+      today: TODAY, history: steady('hrv', 50), age: 34, recovery: { source: 'WHOOP', hrv: 52, hrvAt: at, ...extra },
+    });
+
+    it('is a dash, with no unit, and the caption says when the last one was and where it was from, but not what it was', () => {
+      expect(old('2026-11-21T15:00:00Z').hero).toEqual({ value: NO_READING, unit: '', caption: 'No reading today. The last one was 3 days ago, from WHOOP.' });
+      expect(old('2025-12-07T15:00:00Z').hero.caption).toBe('No reading today. The last one was Dec 7, from WHOOP.');
+      expect(old('2026-11-21T15:00:00Z').hero.caption).not.toMatch(/52/);
+    });
+
+    it('is not set against the usual, and has no note about SDNN, which was about a reading that is not shown', () => {
+      const page = metricPage('hrv', { today: TODAY, history: steady('hrv', 50), recovery: apple({ hrv: 52, hrvAt: '2026-11-21T15:00:00Z' }), age: 34 });
+      expect(page.hero.value).toBe(NO_READING);
+      expect(page.notes).toEqual([]);
+      expect(factOf(page, 'usual')).toMatchObject({ label: 'Your usual', value: '50 ms' });
+      expect(factOf(page, 'range-place')).toBeUndefined();
+    });
+
+    it('is not set against the range, which is still shown without it', () => {
+      const page = old('2026-11-21T15:00:00Z');
+      expect(factOf(page, 'range')).toMatchObject({ value: '35 to 70 ms' });
+      expect(factOf(page, 'range-place')).toBeUndefined();
+    });
+
+    it('is shown as the reading when it is from today, and the caption names its day', () => {
+      expect(old('2026-11-24T14:00:00Z').hero).toEqual({ value: '52', unit: 'ms', caption: 'From WHOOP · today' });
+    });
+
+    it('is not said to be "this reading" in "For you", which is said of today\'s reading', () => {
+      expect(insightOf(old('2026-11-24T14:00:00Z', { hrv: 30 }), 'swing').text).toBe('This reading is 40% below your usual of 50 ms.');
+      expect(insightOf(old('2026-11-21T15:00:00Z', { hrv: 30 }), 'swing')).toBeUndefined();
+    });
   });
 
   it('has no note for an SDNN source with no reading, and no range for a source it cannot name', () => {

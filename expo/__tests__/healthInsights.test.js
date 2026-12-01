@@ -2,7 +2,7 @@
 // person's usual, how close the training load is to having enough history, and what changed on the last body scan.
 // jest.global-setup.js pins the zone to America/New_York. Today in these tests is Tuesday 20 October 2026.
 import {
-  TRAINING_LOAD_MIN_DAYS, againstUsual, bodyChangeLine, dayWords, readingDay, trainingDaysLogged, usualFor,
+  TRAINING_LOAD_MIN_DAYS, againstUsual, bodyChangeLine, dayWords, isOldReading, readingDay, trainingDaysLogged, usualFor,
 } from '../lib/healthInsights';
 import { MIN_BASELINE_READINGS, BASELINE_DAYS } from '../lib/readiness';
 import { calculateTrainingLoad } from '../lib/trainingLoad';
@@ -40,6 +40,39 @@ describe('readingDay', () => {
     expect(readingDay({ hrv: 42, source: 7 }, 'hrv', TODAY)).toBeNull();
     expect(readingDay(null, 'hrv', TODAY)).toBeNull();
     expect(readingDay('x', 'hrv', TODAY)).toBeNull();
+  });
+});
+
+describe('isOldReading', () => {
+  const apple = (at) => ({ source: 'Apple Health', hrv: 42, hrvAt: at });
+
+  it('is true for a reading from a day before today, in the person\'s own time', () => {
+    expect(isOldReading(apple('2026-10-19T15:00:00Z'), 'hrv', TODAY)).toBe(true);
+    expect(isOldReading(apple('2025-12-07T15:00:00Z'), 'hrv', TODAY)).toBe(true);
+    // 01:30Z on the 20th is 9:30 PM on the 19th in New Jersey, so it is yesterday's.
+    expect(isOldReading(apple('2026-10-20T01:30:00Z'), 'hrv', TODAY)).toBe(true);
+  });
+
+  it('is false for a reading from today', () => {
+    expect(isOldReading(apple('2026-10-20T05:00:00Z'), 'hrv', TODAY)).toBe(false); // 1:00 AM today
+    expect(isOldReading(apple('2026-10-20T15:00:00Z'), 'hrv', TODAY)).toBe(false);
+  });
+
+  it('is false for a wearable\'s reading, which is today\'s', () => {
+    expect(isOldReading({ source: 'WHOOP', hrv: 88 }, 'hrv', TODAY)).toBe(false);
+  });
+
+  it('is false when the day is not known, or is later than today, rather than guessed', () => {
+    expect(isOldReading({ source: 'Apple Health', hrv: 42 }, 'hrv', TODAY)).toBe(false);
+    expect(isOldReading(apple('nope'), 'hrv', TODAY)).toBe(false);
+    expect(isOldReading(apple('2026-10-22T15:00:00Z'), 'hrv', TODAY)).toBe(false);
+    expect(isOldReading(null, 'hrv', TODAY)).toBe(false);
+  });
+
+  it('is judged for each reading on its own', () => {
+    const recovery = { source: 'Apple Health', restingHeartRateAt: '2026-10-20T12:00:00Z', hrvAt: '2026-10-17T12:00:00Z' };
+    expect(isOldReading(recovery, 'restingHeartRate', TODAY)).toBe(false);
+    expect(isOldReading(recovery, 'hrv', TODAY)).toBe(true);
   });
 });
 

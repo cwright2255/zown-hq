@@ -2425,7 +2425,7 @@ What changed:
 
 - **Home, four expanded tiles.** Heart, Sleep, Resting HRV and Hydration each have a **View more** button beside the one they already had (Manage Devices or Connect Device, View Health, View
   Health, View Nutrition). The two sit side by side, each half the row.
-- **The detail page** (`/health/heart`, `/health/sleep`, `/health/hrv`, `/health/hydration`) is about your own numbers. It shows your latest reading and where it came from, how it compares with
+- **The detail page** (`/health/heart`, `/health/sleep`, `/health/hrv`, `/health/hydration`) is about your own numbers. It shows today's reading and where it came from, how it compares with
   your own usual (the same usual the Health tab uses, once there are 10 readings from the last 4 weeks), the last 7 or 28 days as a chart, and a **For you** card.
 - **For you** is worked out from your own readings, last night's sleep, today's water, your age and gender, and the workouts, runs and hikes you have logged. Examples: your lowest and highest
   day of the last 4 weeks; your HRV or resting heart rate on the days you slept 7 hours or more against the days you slept less; HRV on the days after you trained against the days after you did
@@ -2454,6 +2454,11 @@ What changed:
       A note says there is no history chart.
 - [ ] A page with little data (a new install, or a device just connected) says "Nothing to point out yet" instead of showing sentences.
 - [ ] Charts: 7 days and 28 days switch, tapping the chart reads out a day, and days with no reading are gaps in the line.
+- [ ] **A reading from an earlier day is a dash.** Apple Health gives its latest sample, whatever day it is from, so if your last resting heart rate or HRV is from a day before today: the Heart and
+      Resting HRV tiles on Home show a dash, and their panels say there is no reading from today yet (no number). On the detail page the number is a dash with no unit, the caption says
+      "No reading today. The last one was 3 days ago, from Apple Health." (the day, not the number), "Against your usual" becomes "Your usual", the age range is still shown but without where your
+      reading sits in it, and the chart still draws the past days. A reading taken today shows as before. Resting heart rate and HRV are judged separately, so one can be a dash and the other a number.
+      A day counts as today in your own time zone, so a reading from late last evening is yesterday's, and a resting heart rate Apple Health has not yet filed for today shows as a dash until it has.
 - [ ] None of the four pages has a Sources card, a "From ..." line over the age table, or a source named in front of a sentence.
 - [ ] Settings > About: **Health information sources** sits after Open Source Licenses. Tap it: a screen lists the sources under Resting heart rate, Sleep, Resting HRV and Hydration (Sleep and
       Hydration have two each), each with its title and what the page took from it, and the bottom bar is hidden. Tap a source: the page opens in the browser. Back: Settings.

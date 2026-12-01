@@ -4,11 +4,11 @@
 // compares with their own usual and with the typical range for their age, a chart of the last 7 or 28 days, what their own readings,
 // water and training say together (lib/metricInsights.js, under "For you"). Pure functions of what the Home tile already holds
 // (healthStore.rookRecovery, readingsHistory and hydration, the logged workouts, runs and hikes as a per-day load, and the person's age and
-// gender), so every line is checked in a test and nothing is made up: with no reading there is a dash, with too little to compare there is
-// no comparison, and a range is only shown against a measure it is a range of (RMSSD, not Apple's SDNN). The pages do not show where their
+// gender), so every line is checked in a test and nothing is made up: with no reading (or only one from an earlier day, which is said in
+// the caption, not shown as the reading) there is a dash, with too little to compare there is no comparison, and a range is only shown against a measure it is a range of (RMSSD, not Apple's SDNN). The pages do not show where their
 // general information came from; the list is in Settings (lib/metricInfo.js SOURCE_PAGES, app/profile/health-sources.jsx).
 import { formatValue, lastDays, readingByDay, trendSeries } from './dailyReadings';
-import { againstUsual, dayWords, readingDay, usualFor } from './healthInsights';
+import { againstUsual, dayWords, isOldReading, readingDay, usualFor } from './healthInsights';
 import { hrvKindOf, hrvTitle, sourceOf } from './healthDisplay';
 import { BASELINE_DAYS, MIN_BASELINE_READINGS } from './readiness';
 import { localDateKey, shiftDateKey } from './localDate';
@@ -81,6 +81,15 @@ function captionFor(recovery, field, today) {
   return words ? `From ${source} ${DOT} ${words}` : `Latest reading from ${source}`;
 }
 
+/** What the reading says in place of a number: nothing yet, or that the latest one is from an earlier day (its day is said, not its number). */
+function noReadingCaption(recovery, field, latest, today) {
+  if (latest === null) return 'No reading yet. Connect a device to see yours.';
+  const day = readingDay(recovery, field, today);
+  const words = day ? dayWords(day, today) : null;
+  const source = sourceOf(recovery);
+  return words ? `No reading today. The last one was ${words}, from ${source}.` : `No reading today. The latest one is from ${source}.`;
+}
+
 /** The one row about the person's own usual: the reading against it, the usual alone, or why there is none yet and how far along it is. */
 function usualFact(field, value, day, history, unit) {
   const usual = usualFor(history, field, day);
@@ -123,11 +132,11 @@ const isFromToday = (recovery, field, today) => readingDay(recovery, field, toda
 // ---- the four pages ----------------------------------------------------------------------------------------------------------
 
 function heartPage({ recovery, history, today, age, hydration }) {
-  const bpm = reading(recovery?.restingHeartRate);
-  const day = (bpm !== null && readingDay(recovery, 'restingHeartRate', today)) || today;
+  const latest = reading(recovery?.restingHeartRate);
+  const bpm = isOldReading(recovery, 'restingHeartRate', today) ? null : latest; // the latest one from an earlier day is not the reading
   const band = bandFor(HEART_BY_AGE, age);
   const shown = bpm === null ? null : Math.round(bpm);
-  const usual = usualFor(history, 'restingHeartRate', day);
+  const usual = usualFor(history, 'restingHeartRate', today);
   const compared = bpm !== null && isFromToday(recovery, 'restingHeartRate', today) ? againstUsual('restingHeartRate', bpm, usual) : null;
   const { glasses, target } = hydration ? glassesToday(hydration, today) : { glasses: NaN, target: NaN };
   const lastNight = reading(recovery?.sleepHours) ?? reading(readingByDay(history, 'sleepHours')[today]);
@@ -135,10 +144,10 @@ function heartPage({ recovery, history, today, age, hydration }) {
     hero: {
       value: shown === null ? NO_READING : String(shown),
       unit: shown === null ? '' : 'bpm',
-      caption: shown === null ? 'No reading yet. Connect a device to see yours.' : captionFor(recovery, 'restingHeartRate', today),
+      caption: shown === null ? noReadingCaption(recovery, 'restingHeartRate', latest, today) : captionFor(recovery, 'restingHeartRate', today),
     },
     facts: [
-      usualFact('restingHeartRate', bpm, day, history, 'bpm'),
+      usualFact('restingHeartRate', bpm, today, history, 'bpm'),
       ...rangeFacts(band, bpm, 'bpm', 'Approximate; individual variation is wide'),
     ],
     notes: [],
@@ -205,8 +214,8 @@ function sleepUsualFact(shown, history, today) {
 }
 
 function hrvPage({ recovery, history, today, age, gender, dailyLoad }) {
-  const ms = reading(recovery?.hrv);
-  const day = (ms !== null && readingDay(recovery, 'hrv', today)) || today;
+  const latest = reading(recovery?.hrv);
+  const ms = isOldReading(recovery, 'hrv', today) ? null : latest; // the latest one from an earlier day is not the reading
   const titled = hrvTitle(recovery) !== 'HRV';
   const kind = titled ? hrvKindOf(recovery) : null;
   const band = kind === 'RMSSD' ? bandFor(HRV_BY_AGE, age) : null;
@@ -219,15 +228,15 @@ function hrvPage({ recovery, history, today, age, gender, dailyLoad }) {
     hero: {
       value: shown === null ? NO_READING : String(shown),
       unit: shown === null ? '' : 'ms',
-      caption: shown === null ? 'No reading yet. Connect a device to see yours.' : captionFor(recovery, 'hrv', today),
+      caption: shown === null ? noReadingCaption(recovery, 'hrv', latest, today) : captionFor(recovery, 'hrv', today),
     },
     facts: [
-      usualFact('hrv', ms, day, history, 'ms'),
+      usualFact('hrv', ms, today, history, 'ms'),
       ...rangeFacts(band, ms, 'ms', hint),
     ],
     notes,
     trend: { title: `${hrvTitle(recovery)} trend`, values: readingByDay(history, 'hrv'), unit: 'ms', decimals: 0, emptyNoun: 'readings' },
-    insights: hrvInsights({ history, today, value: ms, usual: usualFor(history, 'hrv', day), adult: isAdult(age), dailyLoad }),
+    insights: hrvInsights({ history, today, value: ms, usual: usualFor(history, 'hrv', today), adult: isAdult(age), dailyLoad }),
     tables: band ? {
       'by-age': {
         columns: ['Age', 'Typical RMSSD'],
