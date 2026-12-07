@@ -127,10 +127,17 @@ describe('Help & FAQ: how a workout is done', () => {
     expect(utils.getByText(/Hard means you had 0 or 1 left/)).toBeTruthy();
   });
 
-  it('explains that the next set adjusts to how a set went', () => {
+  it('explains that inside a workout the next set only stays or comes down: the weight first, then the reps', () => {
     const utils = open('adjust', 'How does the workout adjust to how a set went?');
-    expect(utils.getByText(/Hard lowers the next set and Easy raises it/)).toBeTruthy();
-    expect(utils.getByText(/5 lb or 2.5 kg/)).toBeTruthy();
+    expect(utils.getByText(/can only stay the same or come down, never go up/)).toBeTruthy();
+    expect(utils.getByText(/The weight comes down first, in whole plate steps \(5 lb or 2.5 kg\)/)).toBeTruthy();
+    expect(utils.getByText(/If the next set is Hard again, the weight is no longer the problem, tiredness is, so the reps come down instead/)).toBeTruthy();
+    expect(utils.queryByText(/Easy raises/)).toBeNull();
+  });
+
+  it('says in the Easy, OK and Hard answer that only Hard brings the next set down', () => {
+    const utils = open('easy', 'What do Easy, OK and Hard mean?');
+    expect(utils.getByText(/Easy and OK keep the plan as it is; Hard brings the next set down/)).toBeTruthy();
   });
 
   it('explains the timer and the looping video in the video box', () => {

@@ -661,8 +661,9 @@ export default function ActiveWorkoutScreen() {
         }
       }
 
-      // The next set of this exercise is adjusted from how this one felt (lib/setAdjust.js): a Hard set makes the next one lighter or shorter,
-      // an Easy one heavier or longer, an OK one leaves it. A first session with no target to start from is adjusted from the set itself.
+      // The next set of this exercise is adjusted from how this one felt (lib/setAdjust.js), and only ever down: a Hard set takes the weight down
+      // first, and a Hard one after that takes the reps down; an Easy or OK one leaves the next set as it was. `reduced` carries which of the two has
+      // happened so far in this workout. A first session with no target to start from is adjusted from the set itself.
       const planned = repRangeOf(exercise.reps);
       const aimedAt = prescription
         ?? (planned ? { weight: isBodyweight ? 0 : typedWeight, targetReps: planned.min, repRange: planned } : null);
@@ -675,7 +676,7 @@ export default function ActiveWorkoutScreen() {
         bodyweight: isBodyweight,
       });
       const targets = adjusted
-        ? { ...nextTargets, [exercise.id]: { weight: adjusted.weight, targetReps: adjusted.targetReps, repRange: aimedAt.repRange ?? planned ?? undefined, repsLeft: aimedAt.repsLeft } }
+        ? { ...nextTargets, [exercise.id]: { weight: adjusted.weight, targetReps: adjusted.targetReps, repRange: aimedAt.repRange ?? planned ?? undefined, repsLeft: aimedAt.repsLeft, reduced: adjusted.reduced ?? undefined } }
         : nextTargets;
       if (adjusted) setNextTargets(targets);
 

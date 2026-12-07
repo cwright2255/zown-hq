@@ -206,14 +206,51 @@ describe('the next set adjusts to how the last one felt', () => {
     expect(await secondPressSet('Hard', { weight: 50, reps: 10 })).toEqual([50, 9]);
   });
 
-  it('makes the next set lighter after a Hard one that says the weight is well too much', async () => {
+  it('makes the next set lighter, with the same reps, after a Hard one that says the weight is well too much', async () => {
     // 6 reps to the limit at 50 lb is a one-rep max of about 62 lb: for 10 reps with 2 in the tank that is 45 lb, one plate jump down.
     expect(await secondPressSet('Hard', { weight: 50, reps: 6 })).toEqual([45, 10]);
   });
 
-  it('makes the next set heavier after an Easy one that says the weight is well too little', async () => {
-    // 12 reps with 3 or more to spare, for a target of 10: one plate more.
-    expect(await secondPressSet('Easy', { weight: 50, reps: 12 })).toEqual([55, 10]);
+  it('never makes the next set heavier or longer: an Easy one leaves it as it was', async () => {
+    // 12 reps with 3 or more to spare, for a target of 10: the next press set is still 50 lb x 10.
+    expect(await secondPressSet('Easy', { weight: 50, reps: 12 })).toEqual([50, 10]);
+  });
+
+  it('takes the weight down first, then the reps if it is still Hard: 50 lb Hard goes to 45 lb, and Hard again at 45 lb goes to fewer reps', async () => {
+    await open();
+    await rate('Hard', { weight: 50, reps: 6 }); // round 1, the press: 50 lb for only 6 of 10
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(typed().map(Number)).toEqual([45, 10]); // round 2, the press: the weight came down, the reps stayed
+    await rate('Hard'); // 45 lb x 10, as given, and Hard again
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(screen.getByText('Round 3 of 3')).toBeTruthy();
+    expect(typed().map(Number)).toEqual([45, 9]); // round 3, the press: the weight held, one rep fewer
+  });
+
+  it('lowers the reps, not the weight again, when a set after a cut is Hard even though a plate would also fit', async () => {
+    await open();
+    await rate('Hard', { weight: 100, reps: 6 }); // round 1: 6 of 10 at 100 lb: two plates off, 90 lb
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(typed().map(Number)).toEqual([90, 10]);
+    // 90 lb for 9 with 1 left: a first Hard would take another plate (85 lb); after a cut it is the reps (8) that come down.
+    await rate('Hard', { reps: 9 });
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(typed().map(Number)).toEqual([90, 8]);
+  });
+
+  it('leaves the next set where the cut put it when the set after a cut is OK', async () => {
+    await open();
+    await rate('Hard', { weight: 50, reps: 6 });
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    await rate('OK'); // 45 lb x 10, as given
+    await rate('OK', { weight: 30, reps: 12 });
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(typed().map(Number)).toEqual([45, 10]);
   });
 
   it('logs the adjusted numbers as they are when the person does not type over them', async () => {
