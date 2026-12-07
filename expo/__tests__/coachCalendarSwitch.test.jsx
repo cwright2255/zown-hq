@@ -18,7 +18,9 @@ jest.mock('react-native-safe-area-context', () => {
     useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   };
 }, { virtual: true });
-jest.mock('@/src/services/analytics', () => ({ logAICoachUsed: jest.fn() }));
+jest.mock('@/src/services/analytics', () => ({
+  logAICoachUsed: jest.fn(), logCoachFeedback: jest.fn(), logCoachProposalOutcome: jest.fn(), logCoachActionProblem: jest.fn(),
+}));
 jest.mock('@/services/aiService', () => ({ chatAI: jest.fn() }));
 jest.mock('@/services/coachActionService', () => ({ executeCoachActions: jest.fn() }));
 jest.mock('@/services/coachService', () => ({

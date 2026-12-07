@@ -108,7 +108,7 @@ describe('across the app', () => {
     const helpers = [
       'logWorkoutStarted', 'logWorkoutCompleted', 'logAICoachUsed', 'logSpotifyConnected', 'setAnalyticsUser',
       'logScreenView', 'logSignUp', 'logOnboardingCompleted', 'logFirstWorkoutCompleted', 'logPaywallViewed', 'logMealLogged',
-      'logRunFinished',
+      'logRunFinished', 'logCoachFeedback', 'logCoachProposalOutcome', 'logCoachActionProblem',
     ];
     const users = sources.filter((file) => file !== path.join('src', 'services', 'analytics.js'));
     for (const name of helpers) {

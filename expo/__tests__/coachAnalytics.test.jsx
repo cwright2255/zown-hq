@@ -47,7 +47,9 @@ jest.mock('@/store/workoutStore', () => ({
 }));
 jest.mock('@/store/runningStore', () => ({ useRunningStore: () => ({ runs: [], loadRuns: async () => {} }) }));
 jest.mock('@/store/hikingStore', () => ({ useHikingStore: () => ({ completedHikes: [], loadCompletedHikes: async () => {} }) }));
-jest.mock('@/src/services/analytics', () => ({ logAICoachUsed: jest.fn() }));
+jest.mock('@/src/services/analytics', () => ({
+  logAICoachUsed: jest.fn(), logCoachFeedback: jest.fn(), logCoachProposalOutcome: jest.fn(), logCoachActionProblem: jest.fn(),
+}));
 
 import CoachScreen from '../app/coach';
 import { chatAI } from '@/services/aiService';

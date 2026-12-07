@@ -9,10 +9,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { Spacing as spacing, Radius as radius } from '@/src/constants/tokens';
 import { chatAI } from '@/services/aiService';
 import { upgradeFromError } from '@/lib/upgradePrompt';
-import { logAICoachUsed } from '@/src/services/analytics';
 import {
-  extractCoachAction, normalizeActions, describeActions, buildQuestion, endsWithQuestion, classifyReply, CALENDAR_OFF_NOTE,
+  logAICoachUsed, logCoachFeedback, logCoachProposalOutcome, logCoachActionProblem,
+} from '@/src/services/analytics';
+import {
+  extractCoachAction, hasActionBlock, normalizeActions, describeActions, buildQuestion, endsWithQuestion, classifyReply, CALENDAR_OFF_NOTE,
 } from '@/lib/coachActions';
+import { actionTypesOf, pressThumb, replyProblems } from '@/lib/coachFeedback';
 import { executeCoachActions } from '@/services/coachActionService';
 import {
   loadSnapshotSources, loadHabitSources, buildSnapshotFromStores, buildCatalogFromStores, readPlanningContext,
@@ -211,22 +214,36 @@ export default function CoachScreen() {
     const msg = chatRef.current.find((m) => m.id === messageId);
     if (!msg || msg.action?.status !== 'pending') return;
     updateAction(messageId, { status: 'running' });
+    const types = actionTypesOf(msg.action.actions);
     try {
       const result = await executeCoachActions(msg.action.actions, user);
       const allFailed = result.failures.length >= msg.action.actions.length;
+      logCoachProposalOutcome(allFailed ? 'failed' : result.failures.length > 0 ? 'partly' : 'accepted', types);
       updateAction(messageId, allFailed ? { status: 'pending' } : { status: 'done', links: result.links });
       appendMessage('assistant', result.message);
     } catch (e) {
       console.warn('[Coach] action failed:', e?.message);
+      logCoachProposalOutcome('failed', types);
       updateAction(messageId, { status: 'pending' });
       appendMessage('assistant', "Sorry, I couldn't save that. Nothing was changed - please try again.");
     }
+  };
+
+  // A thumb on one of the coach's answers. The rating is kept on the message while the screen is open and counted in the analytics
+  // (lib/coachFeedback.js): the kind of answer and the kinds of action in it, never the words.
+  const rateMessage = (messageId, pressed) => {
+    const msg = chatRef.current.find((m) => m.id === messageId);
+    if (!msg || !msg.rateable) return;
+    const next = pressThumb(msg.rating, pressed);
+    setChatHistory((prev) => prev.map((m) => (m.id === messageId ? { ...m, rating: next.rating } : m)));
+    if (next.log) logCoachFeedback(next.rating, msg.feedbackKind, msg.actionTypes, next.changed);
   };
 
   const declineAction = (messageId) => {
     const msg = chatRef.current.find((m) => m.id === messageId);
     if (!msg || msg.action?.status !== 'pending') return;
     updateAction(messageId, { status: 'declined' });
+    logCoachProposalOutcome('declined', actionTypesOf(msg.action.actions));
     appendMessage('assistant', "No problem - I haven't added anything. Tell me what you'd like changed and I'll adjust it.");
   };
 
@@ -256,6 +273,7 @@ export default function CoachScreen() {
 
     // Anything else typed means the old proposal is being changed or
     // dropped; its buttons go away so a stale one can't be tapped later.
+    if (pending) logCoachProposalOutcome('changed', actionTypesOf(pending.action.actions));
     setChatHistory((prev) => [
       ...prev.map((m) => (m.action?.status === 'pending' ? { ...m, action: { ...m.action, status: 'superseded' } } : m)),
       userMsg,
@@ -305,14 +323,19 @@ export default function CoachScreen() {
       let proposal = null;
       let calendarBlocked = 0;
       let notes = [];
+      let normalized = null;
       if (rawActions) {
-        const normalized = normalizeActions(rawActions, { user, calendar, ...readPlanningContext() });
+        normalized = normalizeActions(rawActions, { user, calendar, ...readPlanningContext() });
         const { actions } = normalized;
         calendarBlocked = normalized.calendarBlocked;
         notes = normalized.notes || [];
         const lines = describeActions(actions);
         if (actions.length > 0 && lines.length > 0) proposal = { status: 'pending', actions, lines, links: [] };
       }
+
+      // What the app had to fix or turn down in this reply, counted by short code (lib/coachFeedback.js); it says how often the model slips.
+      const attempted = actionTypesOf(rawActions);
+      replyProblems({ hadBlock: hasActionBlock(response), rawActions, normalized }).forEach((code) => logCoachActionProblem(code, attempted));
 
       // One per answer the coach gave: a plain reply, or a reply that comes with something to add (a Yes / No proposal).
       logAICoachUsed(proposal ? 'proposal' : 'chat');
@@ -333,6 +356,10 @@ export default function CoachScreen() {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
         content,
+        // Open to a thumb. What is kept for the analytics is only the kind of answer and the kinds of action in it.
+        rateable: true,
+        feedbackKind: proposal ? 'proposal' : 'chat',
+        actionTypes: proposal ? actionTypesOf(proposal.actions) : 'none',
         ...(proposal ? { action: proposal } : {}),
       };
       setChatHistory((prev) => [...prev, assistantMsg]);
@@ -447,6 +474,28 @@ export default function CoachScreen() {
 
                       {msg.action.status === 'declined' && <Text style={s.actionStatusText}>Not added</Text>}
                       {msg.action.status === 'superseded' && <Text style={s.actionStatusText}>Replaced by a newer message</Text>}
+                    </View>
+                  )}
+
+                  {msg.rateable && (
+                    <View style={s.feedbackRow} testID="coach-feedback">
+                      {[['up', 'Good answer'], ['down', 'Not a good answer']].map(([thumb, label]) => (
+                        <Pressable
+                          key={thumb}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          accessibilityState={{ selected: msg.rating === thumb }}
+                          hitSlop={6}
+                          onPress={() => rateMessage(msg.id, thumb)}
+                          style={s.feedbackButton}
+                        >
+                          <Ionicons
+                            name={msg.rating === thumb ? `thumbs-${thumb}` : `thumbs-${thumb}-outline`}
+                            size={16}
+                            color={msg.rating === thumb ? '#000000' : '#666666'}
+                          />
+                        </Pressable>
+                      ))}
                     </View>
                   )}
                 </View>
@@ -572,6 +621,9 @@ const s = StyleSheet.create({
     borderTopColor: '#E0E0E0',
   },
   actionLine: { fontSize: 13, lineHeight: 18, color: '#000000', marginBottom: 4 },
+  // The thumbs under an answer: 32 square to look at, 44 to hit (hitSlop), 8 apart.
+  feedbackRow: { flexDirection: 'row', marginTop: spacing.sm, gap: spacing.sm },
+  feedbackButton: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   actionButtons: { flexDirection: 'row', marginTop: spacing.sm },
   yesButton: {
     flex: 1,

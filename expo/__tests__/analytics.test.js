@@ -62,6 +62,32 @@ describe('the four events', () => {
     expect(native.logEvent).toHaveBeenCalledWith(native.instance, 'ai_coach_used', { feature_type: 'proposal' });
   });
 
+  it('a thumb on a coach answer: the rating, the kind of answer, the kinds of action in it and whether it was a changed mind', () => {
+    const { service, native } = load();
+    service.logCoachFeedback('down', 'proposal', 'schedule_program', true);
+    expect(native.logEvent).toHaveBeenCalledWith(native.instance, 'coach_feedback', {
+      rating: 'down', kind: 'proposal', action_types: 'schedule_program', changed: 1,
+    });
+    service.logCoachFeedback('up', 'chat', 'none', false);
+    expect(native.logEvent.mock.calls[1][2]).toEqual({ rating: 'up', kind: 'chat', action_types: 'none', changed: 0 });
+  });
+
+  it('what became of a coach proposal: the outcome and the kinds of action in it', () => {
+    const { service, native } = load();
+    service.logCoachProposalOutcome('declined', 'workout_plan,schedule');
+    expect(native.logEvent).toHaveBeenCalledWith(native.instance, 'coach_proposal_outcome', {
+      outcome: 'declined', action_types: 'workout_plan,schedule',
+    });
+  });
+
+  it('what the app had to fix or turn down in a coach reply: a short code and the kinds of action', () => {
+    const { service, native } = load();
+    service.logCoachActionProblem('program_days_count', 'schedule_program');
+    expect(native.logEvent).toHaveBeenCalledWith(native.instance, 'coach_action_problem', {
+      problem: 'program_days_count', action_types: 'schedule_program',
+    });
+  });
+
   it('Spotify being connected: just the event', () => {
     const { service, native } = load();
     service.logSpotifyConnected();
@@ -162,6 +188,9 @@ describe('when logging goes wrong, nothing reaches the screen', () => {
       service.logWorkoutStarted('a', 'A');
       service.logWorkoutCompleted('a', 1, 2);
       service.logAICoachUsed('chat');
+      service.logCoachFeedback('up', 'chat', 'none', false);
+      service.logCoachProposalOutcome('accepted', 'goal');
+      service.logCoachActionProblem('items_dropped', 'goal');
       service.logSpotifyConnected();
       service.setAnalyticsUser('u1');
       service.setAnalyticsUser(null);

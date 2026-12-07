@@ -123,6 +123,11 @@ function parseJsonLoose(text) {
   }
 }
 
+/** True when the reply carries an action block at all, readable or not (extractCoachAction gives nothing for a block it cannot read). */
+export function hasActionBlock(reply) {
+  return typeof reply === 'string' && BLOCK_RE.test(reply);
+}
+
 /**
  * Splits a coach reply into the text the user should see and the raw
  * actions it proposed. The block is always removed from the text - even
@@ -400,15 +405,16 @@ function findProgram(value) {
 function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents }) {
   const program = findProgram(raw.programId);
   if (!program) {
-    return { note: "I couldn't tell which of your training programs you meant, so I haven't added anything to your calendar. Tell me which one and I'll try again." };
+    return { code: 'program_unknown', note: "I couldn't tell which of your training programs you meant, so I haven't added anything to your calendar. Tell me which one and I'll try again." };
   }
   const perWeek = programDaysPerWeek(program);
   const { days, invalid } = parseWeekdays(raw.weekdays);
   if (days.length === 0 || invalid > 0) {
-    return { note: `Which days of the week do you want ${programName(program)} on? It trains ${perWeek} days a week.` };
+    return { code: 'program_days_missing', note: `Which days of the week do you want ${programName(program)} on? It trains ${perWeek} days a week.` };
   }
   if (days.length !== perWeek) {
     return {
+      code: 'program_days_count',
       note: `${programName(program)} trains ${perWeek} days a week, so I need exactly ${perWeek} days to put it on your calendar (you picked ${days.length}). Which ${perWeek} days do you want?`,
     };
   }
@@ -425,9 +431,9 @@ function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents 
   });
   if (!built.ok) {
     if (built.reason === 'finished') {
-      return { note: `You've finished every session of ${programName(program)}, so there is nothing left of it to schedule. Say "start it over" and I'll put it on your calendar from week 1.` };
+      return { code: 'program_finished', note: `You've finished every session of ${programName(program)}, so there is nothing left of it to schedule. Say "start it over" and I'll put it on your calendar from week 1.` };
     }
-    return { note: `I couldn't use that start date, so I haven't added ${programName(program)} to your calendar. Tell me the day you want it to start.` };
+    return { code: 'program_start_date', note: `I couldn't use that start date, so I haven't added ${programName(program)} to your calendar. Tell me the day you want it to start.` };
   }
 
   const plan = planProgramEvents(calendarEvents, program.id, built.events, now.getTime());
@@ -457,6 +463,7 @@ function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents 
  *   blocked         meals left out because of the user's allergies / avoid list
  *   calendarBlocked events, meals and programs left out because `calendar` is false (Settings > "Let the coach add to my calendar" is off)
  *   notes           what to tell the person about a program the coach asked for that could not be put on the calendar, and what is needed
+ *   noteCodes       one short code for each note ("program_days_count"), for the analytics that say how often that happens
  *
  * `completedWorkouts` (the finished workouts) lets a program carry on from where the person is; `calendarEvents` lets the card say how many
  * sessions of a program already on the calendar it replaces.
@@ -483,6 +490,7 @@ export function normalizeActions(rawActions, {
   const actions = [];
   const blocked = [];
   const notes = [];
+  const noteCodes = [];
   const programsSeen = new Set();
   let dropped = 0;
   let calendarBlocked = 0;
@@ -508,7 +516,10 @@ export function normalizeActions(rawActions, {
 
     if (raw.type === 'schedule_program') {
       const result = normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents });
-      if (result.note) notes.push(result.note);
+      if (result.note) {
+        notes.push(result.note);
+        noteCodes.push(result.code);
+      }
       // One program is put on the calendar once, however many times the model sent it.
       if (result.action && !programsSeen.has(result.action.programId)) {
         programsSeen.add(result.action.programId);
@@ -554,7 +565,7 @@ export function normalizeActions(rawActions, {
     }
   });
 
-  return { actions, dropped, blocked, calendarBlocked, notes };
+  return { actions, dropped, blocked, calendarBlocked, notes, noteCodes };
 }
 
 // ---------------------------------------------------------------------------

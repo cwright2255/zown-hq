@@ -96,6 +96,21 @@ logEvent('workout_completed', {
 export const logAICoachUsed = (featureType) =>
 logEvent('ai_coach_used', { feature_type: featureType });
 
+// How the coach is doing (lib/coachFeedback.js). Names only: never what was said. `actionTypes` is the kinds of action in the answer
+// ("schedule_program", "workout_plan,schedule", or "none").
+
+/** A thumb on a coach answer: rating "up" or "down", kind "chat" or "proposal". `changed` is true when it replaced the other thumb. */
+export const logCoachFeedback = (rating, kind, actionTypes, changed) =>
+  logEvent('coach_feedback', { rating, kind, action_types: actionTypes, changed: changed ? 1 : 0 });
+
+/** What became of a Yes / No card: "accepted", "partly" (some of it failed), "failed", "declined" or "changed" (they asked for something else instead). */
+export const logCoachProposalOutcome = (outcome, actionTypes) =>
+  logEvent('coach_proposal_outcome', { outcome, action_types: actionTypes });
+
+/** Something in a coach reply the app had to fix or turn down: a short code (lib/coachFeedback.js replyProblems). One event per code. */
+export const logCoachActionProblem = (problem, actionTypes) =>
+  logEvent('coach_action_problem', { problem, action_types: actionTypes });
+
 export const logSpotifyConnected = () => logEvent('spotify_connected');
 
 // Where testers go and what they get done. These carry names only: the screen's name, how someone signed up, the plan feature a

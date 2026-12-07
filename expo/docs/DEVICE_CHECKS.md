@@ -2621,3 +2621,28 @@ Check on the phone (Settings > AI Coach > "Let the coach add to my calendar" on)
 - **The calendar does not follow what you finish.** Finishing a program day in the app counts toward the program, not toward the calendar session; when you ask the Coach again it leaves the finished days out, and a calendar session you tick off yourself is left where it is.
 - **The recipes are told to the Coach by name.** To put one on the calendar the Coach uses a meal in a nutrition plan, which is checked against your allergies and food rules.
 - **Going back.** `git revert` the commit and `eas update` again. The sessions already on the calendar stay (they are ordinary events you can delete).
+
+## Thumbs on the Coach's answers, and the app counts what happens to its proposals (once, on the first update with it)
+
+Under every answer the Coach gives there is now a thumbs-up and a thumbs-down. A tap rates that answer (the thumb fills in), a second tap on the same thumb takes it back, and a tap on the other thumb changes it. The app also counts what becomes of the Coach's Yes / No cards
+(accepted, partly saved, failed, declined, or changed because you typed something else) and how often it has to fix or turn down something the Coach sent (a program on the wrong number of days, a block it could not read, the calendar asked for while that switch is off).
+These counts go to Firebase Analytics as three events (`coach_feedback`, `coach_proposal_outcome`, `coach_action_problem`). They carry names only: the rating, whether the answer was a chat answer or a proposal, the kinds of action in it (for example `schedule_program`), and a short code.
+They never carry what you typed, what the Coach said, or anything about your body. This is an app-only change: there are no functions to deploy. `__tests__/coachFeedback.test.js`, `coachFeedbackScreen.test.jsx` and `analytics.test.js` check the rules; they cannot see the thumbs on a phone or the events in Firebase.
+
+Check on the phone:
+
+- [ ] Open the Coach and ask a plain question. Under the answer there are two small thumbs. Tap the up thumb: it fills in. Tap it again: it empties. Tap the down thumb, then the up thumb: only the last one is filled.
+- [ ] The first message you see when the Coach opens, an error ("I couldn't respond just now"), and the line the Coach writes after you tap Yes or No have no thumbs. Only an answer the Coach wrote to your message does.
+- [ ] Ask for something with a Yes / No card (for example "set me a goal to run a 5k"). The answer has the thumbs and the card. Rate it, tap Yes, and the thumb you chose is still filled in.
+- [ ] Each thumb is easy to hit with a thumb (the touch area is bigger than the icon) and VoiceOver / TalkBack read "Good answer" and "Not a good answer" with whether it is chosen.
+- [ ] In Firebase > Analytics > DebugView (turn it on for your phone) tap a thumb, then Yes, then No on another card, and see `coach_feedback`, `coach_proposal_outcome` with `outcome` `accepted` and `declined`. Events can take a few minutes to show outside DebugView.
+- [ ] In the events there is no text you typed and no text the Coach wrote, only the short values above.
+- [ ] To see the numbers by rating, kind or problem code (not just how many events), add `rating`, `kind`, `action_types`, `outcome`, `problem` and `changed` once as custom dimensions in Firebase > Analytics > Custom definitions (event-scoped). Until you do, Firebase shows the events and their counts but not the breakdown. Only events sent after you add a dimension are broken down by it.
+
+**Things this does not do**
+
+- **Ratings are not kept on the phone.** Close the screen and the thumbs are empty again; the count has already been sent. Nothing is shown to you about the totals: they are in Firebase.
+- **No rating is sent for answers loaded from the history,** only for the answers you get in this visit. The thumbs are not shown on them.
+- **Nothing changes for the person who ignores the thumbs.** The Coach answers exactly as before.
+- **This does not tell the Coach anything.** A thumbs-down is a number for you to read, not an instruction to the AI.
+- **Going back.** `git revert` the commit and `eas update` again. The events already in Firebase stay.
