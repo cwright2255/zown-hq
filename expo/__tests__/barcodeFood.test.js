@@ -227,3 +227,65 @@ describe('a figure the product does not list, when its own numbers settle it', (
     expect(food.nutritionalScore).toEqual({ score: 'B', stars: 4 });
   });
 });
+
+// The Luna Lemon Zest bar: 109.9 mg of sodium in a 48 g bar, 229 mg in 100 g. Its sodium came to 229,000 mg (1000 times too much), because a
+// figure already in mg was read as grams.
+describe('a sodium_g that holds mg', () => {
+  const bar = (over = {}) => ({
+    found: true, barcode: '722252233301', product: { name: 'WHOLE NUTRITION BAR FOR WOMEN, LEMON ZEST', brand: 'Clif Bar and Company' },
+    nutrition_per_100g: { energy_kcal: 375, protein_g: 18.8, carbohydrates_g: 56.3, fat_g: 10.4, fiber_g: 6.3, sugars_g: 25, saturated_fat_g: 2.1, sodium_g: 229, ...over },
+  });
+
+  it('is 229 mg, not 229,000: no food has 229 g of sodium in 100 g', () => {
+    expect(foodFromBarcode(bar(), '0').sodium).toBe(229);
+  });
+
+  it('is told by the salt the product lists with it, when the figure is small enough to pass as grams', () => {
+    // 22.9 mg of sodium in 100 g: 0.0229 g, and 0.0573 g of salt. Listed as 22.9 it would be 22,900 mg, which a food could hold.
+    expect(foodFromBarcode(bar({ sodium_g: 22.9, salt_g: 0.0573 }), '0').sodium).toBe(22.9);
+    // The same figure in mg beside a salt in mg too.
+    expect(foodFromBarcode(bar({ sodium_g: 229, salt_g: 0.5725 }), '0').sodium).toBe(229);
+  });
+
+  it('still reads a real figure in grams as grams, with or without the salt beside it', () => {
+    expect(foodFromBarcode(bar({ sodium_g: 0.229 }), '0').sodium).toBe(229);
+    expect(foodFromBarcode(bar({ sodium_g: 0.229, salt_g: 0.5725 }), '0').sodium).toBe(229);
+    expect(foodFromBarcode(bar({ sodium_g: 0.0428, salt_g: 0.107 }), '0').sodium).toBe(42.8);
+  });
+
+  it('rates the bar as it is rated when the same sodium is listed right, in grams', () => {
+    expect(foodFromBarcode(bar(), '0').nutritionalScore).toEqual(foodFromBarcode(bar({ sodium_g: 0.229 }), '0').nutritionalScore);
+  });
+
+  it('leaves out a sodium that is impossible even read as mg, as not listed', () => {
+    expect(foodFromBarcode(bar({ sodium_g: 5e9 }), '0').sodium).toBeUndefined();
+  });
+
+  it('reads a salt that is a slip too, when only salt is listed', () => {
+    expect(foodFromBarcode(bar({ sodium_g: undefined, salt_g: 572.5 }), '0').sodium).toBe(229);
+  });
+});
+
+// The figure itself, not only what the scanned food ends up with (a later step also puts an impossible sodium right).
+describe('sodiumMg given a figure in the wrong unit', () => {
+  it('reads a sodium_g that holds mg (229, for the 229 mg in 100 g of the Luna Lemon Zest bar) as 229, not 229000', () => {
+    expect(sodiumMg({ sodium_g: 229 })).toBe(229);
+    expect(sodiumMg({ sodium_g: 229, salt_g: 0.5725 })).toBe(229); // and the salt beside it agrees
+    expect(sodiumMg({ sodium_g: 0.229 })).toBe(229); // the same figure in grams
+  });
+
+  it('reads a salt_g that holds mg the same way, and leaves out one that is impossible even then', () => {
+    expect(sodiumMg({ salt_g: 572.5 })).toBe(229);
+    expect(sodiumMg({ salt_g: 572500 })).toBeUndefined();
+    expect(sodiumMg({ sodium_g: 572500 })).toBeUndefined();
+  });
+});
+
+describe('sodiumMg with a salt beside it', () => {
+  it('goes by the sodium unless it is about 1000 times what the salt says', () => {
+    expect(sodiumMg({ sodium_g: 0.1, salt_g: 0.25 })).toBe(100);
+    expect(sodiumMg({ sodium_g: 100, salt_g: 0.25 })).toBe(100);
+    expect(sodiumMg({ sodium_g: 0.1, salt_g: 0 })).toBe(100); // a salt of 0 says nothing
+    expect(sodiumMg({ sodium_g: 0, salt_g: 0 })).toBe(0);
+  });
+});

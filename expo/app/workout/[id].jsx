@@ -97,7 +97,9 @@ export default function WorkoutDetailScreen() {
 
   const completedCount = exercises.filter((e) => e.completed).length;
   const totalExercises = exercises.length;
-  const hasStarted = completedCount > 0;
+  // A workout saved in its first rounds has no finished exercise yet but has sets logged (the workout is done in rounds, see app/workout/active.jsx).
+  const hasSetsLogged = Object.keys(inProgress?.[id]?.setsDone || {}).length > 0;
+  const hasStarted = completedCount > 0 || hasSetsLogged;
   const isComplete = totalExercises > 0 && completedCount === totalExercises;
   const progressPercent = totalExercises > 0 ? (completedCount / totalExercises) * 100 : 0;
 

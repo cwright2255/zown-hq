@@ -672,3 +672,20 @@ describe('details of reading a plan back', () => {
     expect(out.filter((e) => e.date === '2026-10-01')).toHaveLength(100);
   });
 });
+
+describe('a planned food saved with a sodium 1000 times too high', () => {
+  const planned = (sodium) => ({
+    ...entry({ id: 'e9', kind: 'food', refId: '5001', name: 'Lemon Zest bar' }),
+    food: { id: '5001', name: 'Lemon Zest bar', servingSize: '100g', calories: 375, sodium },
+  });
+
+  it('is put right when the plan is read back from the phone or the cloud', () => {
+    expect(sanitizeEntries([planned(229000)])[0].food.sodium).toBe(229);
+    expect(mergeEntries([], [planned(229000)])[0].food.sodium).toBe(229);
+  });
+
+  it('leaves a right sodium as it is', () => {
+    const fine = planned(229);
+    expect(sanitizeEntries([fine])[0].food).toBe(fine.food);
+  });
+});

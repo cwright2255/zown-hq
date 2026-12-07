@@ -221,3 +221,28 @@ describe('what the phone keeps for next time', () => {
     expect(kept([])).toEqual([]);
   });
 });
+
+describe('saveWorkoutProgress: a workout left part way', () => {
+  beforeEach(() => {
+    useWorkoutStore.setState({ inProgress: {} });
+  });
+
+  it('keeps the finished exercises, and how many sets of each exercise are logged, so continuing starts at the right set of the right round', async () => {
+    await store().saveWorkoutProgress('w1', [], undefined, { setsDone: { 0: 2, 1: 1 } });
+    const saved = store().inProgress.w1;
+    expect(saved.completedIndices).toEqual([]);
+    expect(saved.setsDone).toEqual({ 0: 2, 1: 1 });
+    expect(typeof saved.savedAt).toBe('string');
+  });
+
+  it('saves as before when no set counts are given', async () => {
+    await store().saveWorkoutProgress('w1', [0, 1], undefined);
+    expect(store().inProgress.w1.completedIndices).toEqual([0, 1]);
+    expect('setsDone' in store().inProgress.w1).toBe(false);
+  });
+
+  it('does not keep set counts that are not an object', async () => {
+    await store().saveWorkoutProgress('w1', [0], undefined, { setsDone: 'lots' });
+    expect('setsDone' in store().inProgress.w1).toBe(false);
+  });
+});

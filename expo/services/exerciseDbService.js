@@ -224,6 +224,21 @@ export function extractExerciseMediaUrl(exerciseRecord) {
   return null;
 }
 
+// A real video of the movement (an mp4 and the like) when the record carries one, as opposed to the GIF or picture above. The workout
+// screen plays it on a loop with the sound off, and uses the GIF or picture when there is none. Only fields that are named as a video are read.
+export function extractExerciseVideoUrl(exerciseRecord) {
+  if (!exerciseRecord || typeof exerciseRecord !== 'object') return null;
+  const urlOf = (v) => (typeof v === 'string' && /^https?:\/\//i.test(v.trim()) ? v.trim() : null);
+  const direct = urlOf(exerciseRecord.videoUrl) || urlOf(exerciseRecord.video);
+  if (direct) return direct;
+  if (exerciseRecord.videoUrls && typeof exerciseRecord.videoUrls === 'object') {
+    const byResolution = pickBestResolution(exerciseRecord.videoUrls);
+    if (urlOf(byResolution)) return urlOf(byResolution);
+  }
+  if (exerciseRecord.media?.type === 'video' && urlOf(exerciseRecord.media?.url)) return urlOf(exerciseRecord.media.url);
+  return null;
+}
+
 export function filterExercises(exercises, { query = '', equipment = '', bodyPart = '', muscle = '' } = {}) {
   const q = (query || '').toLowerCase().trim();
   const eq = (equipment || '').toLowerCase().trim();

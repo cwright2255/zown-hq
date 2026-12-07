@@ -841,3 +841,54 @@ describe('figures a record leaves out, from USDA FoodData Central', () => {
     expect('estimated' in out).toBe(false);
   });
 });
+
+// The Luna Lemon Zest bar: 109.9 mg of sodium in a 48 g bar, 229 mg in 100 g. A record that lists it in a unit that is not the one it holds
+// (229 "g" for 229 mg) came to 229,000 mg, 1000 times too much. No food holds more sodium than salt does (39,340 mg in 100 g).
+describe('a record whose sodium is in the wrong unit', () => {
+  const entry = (name, unit, amount) => ({ name, unit, amount, nutrient_id: 1 });
+  const bar = (sodium, over = {}) => ({
+    id: 5001, name: 'WHOLE NUTRITION BAR FOR WOMEN, LEMON ZEST', brand_name: 'Clif Bar and Company', serving_size: 48, serving_unit: 'g',
+    calories_100g: 375, protein_100g: 18.8, carbs_100g: 56.3, fat_100g: 10.4, fiber_100g: 6.3, sugar_100g: 25,
+    nutrients: [entry('Saturated Fat', 'g', 2.1), sodium], ...over,
+  });
+  const load = async (record, key) => {
+    mockCall.mockResolvedValueOnce({ data: { data: { ...record, id: key } } });
+    return getFoodById(key);
+  };
+
+  it('reads 229 listed as grams as 229 mg', async () => {
+    const food = await load(bar(entry('Sodium', 'g', 229)), 'wrong-unit-g');
+    expect(food.sodium).toBe(229);
+    expect(food.nutritionalDetails.sodium).toBe(229);
+  });
+
+  it('reads 229,000 listed as mg as 229 mg', async () => {
+    expect((await load(bar(entry('Sodium', 'mg', 229000)), 'wrong-unit-mg')).sodium).toBe(229);
+  });
+
+  it('reads a list with no unit for the sodium as mg, and keeps a right 229', async () => {
+    expect((await load(bar({ name: 'Sodium', amount: 229 }), 'no-unit')).sodium).toBe(229);
+    expect((await load(bar(entry('Sodium', 'mg', 229)), 'right-mg')).sodium).toBe(229);
+  });
+
+  it('still converts a sodium that is listed in other units, when it is right', async () => {
+    expect((await load(bar(entry('Sodium', 'g', 0.229)), 'right-g')).sodium).toBe(229);
+    expect((await load(bar(entry('Sodium', 'mcg', 229000)), 'right-mcg')).sodium).toBe(229);
+    expect((await load(bar(entry('Sodium, Na', 'MG', 654)), 'right-upper')).sodium).toBe(654);
+  });
+
+  it('puts right a sodium_100g at the top of a record too', async () => {
+    expect((await load(bar(entry('Sodium', 'mg', 1), { sodium_100g: 229000 }), 'top-level')).sodium).toBe(229);
+  });
+
+  it('rates the bar as it is rated with the right figure', async () => {
+    const wrong = await load(bar(entry('Sodium', 'g', 229)), 'rate-wrong');
+    const right = await load(bar(entry('Sodium', 'mg', 229)), 'rate-right');
+    expect(wrong.nutritionalScore).toEqual(right.nutritionalScore);
+  });
+
+  it('leaves a sodium that is impossible either way as not listed, so the rating holds back for it', async () => {
+    const food = await load(bar(entry('Sodium', 'mg', 5e9)), 'impossible');
+    expect(food.sodium).toBeUndefined();
+  });
+});

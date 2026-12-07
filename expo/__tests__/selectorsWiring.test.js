@@ -57,9 +57,9 @@ describe('the long list', () => {
   // Home's grid of cards sits side by side and the open card takes the full width and pushes the rest down, which a list laid out in
   // columns cannot do, so Home stays a ScrollView: what was done for it is the selectors above. The one long list of rows is the exercises
   // still to come in the active workout, which grows with the length of the workout.
-  it('draws the exercises still to come with a horizontal FlatList', () => {
+  it('draws the sets still to come with a horizontal FlatList', () => {
     const code = withoutComments(read('app/workout/active.jsx'));
-    expect(code).toMatch(/<FlatList\s+horizontal\s+data=\{upcomingExercises\}/);
-    expect(code).not.toMatch(/upcomingExercises\.map\(/);
+    expect(code).toMatch(/<FlatList\s+horizontal\s+data=\{upcomingSteps\}/);
+    expect(code).not.toMatch(/upcomingSteps\.map\(/);
   });
 });

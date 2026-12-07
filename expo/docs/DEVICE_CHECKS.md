@@ -690,17 +690,17 @@ training guidance, not measurements; they will be adjusted as you use them (all 
 - A weight far above what you have lifted lately (more than 1.5 times) is treated as a typing slip: it is logged, but it is not celebrated as
   a record and does not move the next target.
 - The three buttons still say Easy / OK / Hard and are saved the same way; a line above the sets says what they mean in reps left
-  (Easy = 3+ left, OK = 1-2 left, Hard = 0-1 left).
+  (Easy = 3+ left, OK = 1-2 left, Hard = 0-1 left). (That line, and the day / rep range / reason lines under the target, were later moved to
+  Help & FAQ: see "The workout in rounds" at the end of this file.)
 
 Weights are in the unit chosen in Settings, Weight Units (pounds if it is Imperial, kilograms if it is Metric); see "Weight units" below.
 
-- [ ] Open a workout with a lift you have logged before (Bench Press, Squat or Deadlift). Under "Log Your Sets" the card shows
-      "Today's target: <weight> lb x <reps> reps", a second line that starts with "Heavy day" or "Light day" and gives the rep range, "stop
-      with about 2 reps left" and a percentage of your 1-rep max, and a third line saying why.
-- [ ] The line "Rate each set by the reps you had left: Easy = 3+ left, OK = 1-2 left, Hard = 0-1 left." is under the card, and the buttons
+- [ ] Open a workout with a lift you have logged before (Bench Press, Squat or Deadlift). The card shows "Today's target: <weight> lb x <reps> reps"
+      (since the rounds update it is that one line: the second line with the kind of day, the rep range and "stop with about 2 reps left", the
+      third line saying why, and the "Rate each set by the reps you had left" line are in Help & FAQ now, not on the workout screen). The buttons
       still say Easy, OK and Hard and still log a set when tapped (Firestore, `loggedSets`: `rpe` is `easy`, `moderate` or `hard`).
 - [ ] Do the same lift in your next workout: the card says the other kind of day (heavy, then light), with the other rep range.
-- [ ] A curl, a lat pulldown or a lunge: the second line has the rep range and "stop with about 2 reps left" but no "Heavy day" or "Light day".
+- [ ] A curl, a lat pulldown or a lunge: the target is a weight and reps (the FAQ's "What does Today's target mean?" says how it is worked out).
 - [ ] Log every set of a lift at the top of its range (8 reps for a Build Muscle heavy day) and press OK. The next time that kind of day comes
       round, the weight is 5 lb higher and the reps are back at the bottom of the range. Press Hard on any set instead: the weight stays.
 - [ ] A push-up or pull-up: the card shows "Today's target: <n> reps" with the range and no weight. Log every set at the top of the range:
@@ -2514,3 +2514,50 @@ Check on the phone:
   on a function) removes that wait and is billed all month; it is not set here.
 - **Recipes the phone kept from earlier are unchanged.** The tab still shows what it kept from last time (for up to 7 days) while it fetches new ones; this change does not touch that.
 - **Going back.** `git revert` the commit, `firebase deploy` the same functions again, and `eas update`. Nothing is saved in a new place, so there is nothing to undo in the database.
+
+## The workout in rounds, a set at a time, with the next set adjusting; a looping video; the notes in Help & FAQ; and the sodium on the Luna Lemon Zest bar (once, on the first update with it)
+
+One update, from `expo/`: `eas update --branch main --environment production --message "..."` (put your own words in the message), then close the app completely and open it twice. No functions change.
+
+What changed:
+
+- **A workout is done in rounds.** Set 1 of every exercise in order (Overhead Press, Incline Dumbbell Press, Lateral Raise, ...), then set 2 of every exercise in the same order, and so on to the last set.
+  An exercise with fewer sets than the others drops out of the later rounds. A timed-only exercise (a plank) comes up once, in round 1. The screen says "Round 1 of 3" above the set.
+- **Only the set that is up is shown.** One row (weight and reps, or reps only for a push-up or pull-up) with Easy / OK / Hard. Rating it logs it and moves to the next exercise's set. "Next Moves" lists
+  the sets still to come, a card per set, and tapping one jumps to it. "Workout Progress" counts sets.
+- **The next set adjusts to how a set felt.** OK leaves the next set of that exercise as it was. Hard makes it lighter (a whole plate step, 5 lb or 2.5 kg) or shorter (fewer reps at the same weight when the
+  change is under half a plate); Easy makes it heavier or longer. It never moves more than about 10% at once. The weight and reps boxes of that exercise's next set start with the new numbers, and you can
+  type over them. Bodyweight exercises change the reps only.
+- **The video box.** The timer stays over it: for a set of reps it counts down 3 seconds a rep (10 reps is 0:30); a timed exercise counts its own time. The movement plays in the box over and over with no sound
+  (a video when the exercise has one, otherwise the animated GIF or picture). The full-screen button opens the same, whole.
+- **Notes moved to Help & FAQ.** The lines under "Today's target" (the kind of day, the rep range, how many reps to leave, the share of your 1-rep max, the reason) and the line explaining Easy / OK / Hard
+  are gone from the workout screen. Help & FAQ, under Workouts & Running, has: How do rounds work in a workout?, What does "Today's target" mean?, What do Easy, OK and Hard mean?, How does the workout adjust to
+  how a set went?, and What is the timer in the video box?
+- **Sodium.** A food's sodium of more than any food can hold (more than 39,340 mg in 100 g, the sodium in pure table salt) is read as the figure in the wrong unit (a thousandth of it) when that fits, and left out
+  when it does not. The Luna Lemon Zest bar showed 229,000 mg where its label has 109.9 mg in a 48 g bar (229 mg per 100 g), exactly 1000 times too much. Both ways the app reads a Calorie API food, the barcode
+  scan and the search, use the check, and a listed sodium is also checked against a listed salt. Foods already in your diary, recents, favourites and meal plan are corrected when the app loads them.
+
+Check on the phone:
+
+- [ ] Start a workout with at least three exercises with 3 sets (Overhead Press, Incline Dumbbell Press, Lateral Raise). The top of the set area says "Round 1 of 3" and shows one row, "Set 1", not three.
+- [ ] Type a weight and reps and tap OK. The next exercise comes up with its own "Set 1", empty or with its target, and the set you logged is not on screen. After the last exercise of the round it says "Round 2 of 3"
+      and is back on the first exercise with "Set 2".
+- [ ] Go through to the end: every exercise's set 3 comes in round 3, the last card says "Last set!" and the middle button says "Finish workout". The workout saves and the history and XP are as before.
+- [ ] Round 1: log the first exercise as Hard (say 50 lb x 10). In round 2 its boxes start lighter or shorter than 50 x 10 (for example 50 x 9 or 45 x 10, depending on how far under the plan you were).
+      Log it as Easy with more reps than the plan: the next set starts heavier. Log it as OK: it starts as it was.
+- [ ] No lines of small print under "Today's target" or above the set row. Help & FAQ has the five questions above (search for "round" or "target").
+- [ ] The video box: the timer is still over it (0:30 for 10 reps, 0:36 for 12, 0:45 for 15) and counts down. The movement plays in the box over and over, with no sound (media volume up, silent switch off: nothing).
+      If an exercise has no video the box shows the GIF or picture; if it has neither it shows the figure as before.
+- [ ] The full-screen button on the video box opens the movement whole, looping with no sound, and closes.
+- [ ] Leave a workout part way (the back arrow, Save Progress), then open it from Workouts: the button says "Continue Workout", and it opens on the next set of the round you were in (not set 1 again).
+- [ ] Nutrition, log the Luna Lemon Zest bar (scan it, or search it): the sodium is about 110 mg for the bar (229 mg per 100 g, 48 g), not 229,000 mg. Look at a food you ate before: if one showed an absurd sodium
+      before, it is corrected now.
+- [ ] Log a few other foods (a can of soup, a bag of chips, a sports drink): the sodium matches the label, as before.
+
+**Things this does not do**
+
+- **It cannot see the Calorie API's own record**, only what comes back from it. The slip is a figure in the wrong unit; a figure that is wrong but possible (say 22,000 mg of sodium for something with 22 mg) is only
+  caught when the label also lists salt. If you see another food with a sodium that is wrong but not absurd, tell me which one and I will look at its record.
+- **The fat of that bar still shows 0 g**, as its record lists no fat. That is a different thing from the sodium and is not changed here.
+- **If the video box stays empty** (the figure shows), the lookup found nothing for that exercise, or the exercise service did not answer. The timer works either way. That is not changed by this update.
+- **Going back.** `git revert` the commit and `eas update` again. Nothing is saved in a new place except the count of sets done in a workout left part way, which the old app ignores.

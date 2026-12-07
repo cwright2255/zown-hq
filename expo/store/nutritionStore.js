@@ -13,6 +13,7 @@ import { buildCustomFood, MAX_CUSTOM_FOODS } from '@/lib/customFood';
 import { copyFoodEntries } from '@/lib/mealCopy';
 import { keepRecentMeals } from '@/lib/nutritionHistory';
 import { localDateKey } from '@/lib/localDate';
+import { repairMeals, repairFoods } from '@/lib/sodiumSanity';
 
 // XP for logging a food: once per food name per day (expStore.awardMealXp), 11 XP for each star of the food's rating (half stars
 // count: 3.5 stars is 39, 5 stars is 55), or, without a rating, how much of its nutrition is filled in. A quick add has no real food
@@ -80,13 +81,13 @@ export const useNutritionStore = create(
           if (snap.exists()) {
             const data = snap.data();
             set({
-              meals: data.meals || [],
+              meals: repairMeals(data.meals || []),
               waterIntake: data.waterIntake || {},
               dailyGoals: data.dailyGoals || get().dailyGoals,
               dailyGoalsUpdatedAt: data.dailyGoalsUpdatedAt || null,
               nutritionSummary: data.nutritionSummary || null,
-              recentFoods: data.recentFoods || [],
-              favoriteFood: data.favoriteFood || [],
+              recentFoods: repairFoods(data.recentFoods || []),
+              favoriteFood: repairFoods(data.favoriteFood || []),
               // A cloud copy saved before custom foods existed has no list: keep the phone's.
               customFoods: Array.isArray(data.customFoods) ? data.customFoods : get().customFoods,
             });
@@ -440,6 +441,14 @@ export const useNutritionStore = create(
     {
       name: 'zown-nutrition-storage',
       storage: createJSONStorage(() => AsyncStorage),
+      // The saved copy as it comes back, with a sodium that was saved 1000 times too high put right (lib/sodiumSanity.js).
+      merge: (saved, current) => {
+        const state = { ...current, ...saved };
+        if (saved && saved.meals) state.meals = repairMeals(saved.meals);
+        if (saved && saved.recentFoods) state.recentFoods = repairFoods(saved.recentFoods);
+        if (saved && saved.favoriteFood) state.favoriteFood = repairFoods(saved.favoriteFood);
+        return state;
+      },
       partialize: (state) => ({
         meals: keepRecentMeals(state.meals), // the last 30 days (at most 250 slots); the cloud copy keeps everything
         waterIntake: Object.fromEntries(

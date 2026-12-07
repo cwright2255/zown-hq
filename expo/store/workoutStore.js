@@ -166,10 +166,13 @@ export const useWorkoutStore = create(
       // guaranteed to line up between the two screens regardless of
       // whether individual exercises carry a stable id in the raw
       // template data.
-      saveWorkoutProgress: async (workoutId, completedIndices, uid) => {
+      // `extra.setsDone` is how many sets of each exercise are logged ({ exerciseIndex: sets }): the workout is done in rounds, so a workout
+      // saved in its second round has no finished exercise yet, and continuing it has to start at the right set.
+      saveWorkoutProgress: async (workoutId, completedIndices, uid, extra = {}) => {
         if (!workoutId) return;
+        const setsDone = extra && extra.setsDone && typeof extra.setsDone === 'object' ? extra.setsDone : undefined;
         set((state) => ({
-          inProgress: { ...state.inProgress, [workoutId]: { completedIndices, savedAt: new Date().toISOString() } }
+          inProgress: { ...state.inProgress, [workoutId]: { completedIndices, ...(setsDone ? { setsDone } : {}), savedAt: new Date().toISOString() } }
         }));
         if (!uid) return;
         try {

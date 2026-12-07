@@ -36,6 +36,6 @@ describe('the workout screen', () => {
 
   it('reads the label from the three facts the button already acts on', () => {
     expect(active).toContain("import { centerButtonLabel } from '@/lib/centerButtonLabel';");
-    expect(active).toContain('accessibilityLabel={centerButtonLabel(isWorkoutDone, exerciseComplete, isPlaying)}');
+    expect(active).toContain('accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying)}');
   });
 });

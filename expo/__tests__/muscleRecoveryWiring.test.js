@@ -31,7 +31,8 @@ describe('the workout screen records what was done', () => {
     expect(body).toMatch(/reps: e\.reps,/);
     expect(body).toMatch(/muscleGroups: e\.muscleGroups \|\| \[\],/);
     expect(body).toMatch(/done: completedSet\.has\(e\.id\),/);
-    expect(body).toMatch(/performed: \(loggedSetsByExercise\[e\.id\] \|\| \[\]\)\.map\(\(\{ weight, reps, rpe \}\) => \(\{ weight, reps, rpe \}\)\),/);
+    // A set that was not logged (the workout is done in rounds, so a set can be skipped over) leaves a gap in the list, which is not a set.
+    expect(body).toMatch(/performed: \(loggedSetsByExercise\[e\.id\] \|\| \[\]\)\.filter\(Boolean\)\.map\(\(\{ weight, reps, rpe \}\) => \(\{ weight, reps, rpe \}\)\),/);
   });
 
   it('reads the finished set and the logged sets from the state the screen already keeps, declared before it is used', () => {

@@ -11,6 +11,7 @@
 
 import { ratingFor } from './foodRating';
 import { completeFigures } from './completeFigures';
+import { sodiumPer100g } from './sodiumSanity';
 
 // A listed number, or undefined when the figure is missing, empty or not a number.
 const listed = (value) => {
@@ -21,12 +22,27 @@ const listed = (value) => {
 
 const tenth = (value) => (value === undefined ? undefined : Math.round(value * 10) / 10);
 
-/** Sodium in mg from what the product lists: sodium_g, or else salt_g divided by 2.5. undefined when it lists neither. */
+// Salt is 2.5 times the sodium, so a product's sodium_g is its salt_g / 2.5. A sodium_g that is about 1000 times that (within a factor of
+// two either way) is a figure in mg that carries the name of a figure in g.
+const SODIUM_PER_SALT = 1 / 2.5;
+const MG_AS_G_RATIO = [500, 2000];
+
+/**
+ * Sodium in mg from what the product lists: sodium_g, or else salt_g divided by 2.5. undefined when it lists neither.
+ * A sodium_g can hold a figure already in mg (the Luna Lemon Zest bar: 229 for 109.9 mg in a 48 g bar), and read as grams that is 1000
+ * times too much. It is told by the salt the product lists with it, when it does, or else by being more than a food can hold
+ * (lib/sodiumSanity.js).
+ */
 export function sodiumMg(nutrition) {
   const sodiumG = listed(nutrition.sodium_g);
-  if (sodiumG !== undefined) return sodiumG * 1000;
   const saltG = listed(nutrition.salt_g);
-  return saltG === undefined ? undefined : (saltG * 1000) / 2.5;
+  if (sodiumG !== undefined) {
+    const expectedG = saltG === undefined ? 0 : saltG * SODIUM_PER_SALT;
+    const ratio = expectedG > 0 ? sodiumG / expectedG : 0;
+    const inMg = ratio >= MG_AS_G_RATIO[0] && ratio <= MG_AS_G_RATIO[1];
+    return sodiumPer100g(inMg ? sodiumG : sodiumG * 1000);
+  }
+  return saltG === undefined ? undefined : sodiumPer100g((saltG * 1000) / 2.5);
 }
 
 /** The scanned food for a barcode answer, per 100 g, with its rating. `barcode` is what was scanned, used when the answer has none. */

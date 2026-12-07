@@ -96,3 +96,46 @@ describe('Help & FAQ, AI Assistant tab', () => {
     expect(utils.queryByText('Talk to your AI Coach')).toBeNull();
   });
 });
+
+describe('Help & FAQ: how a workout is done', () => {
+  // The notes that used to sit on the workout screen (what Today's target means, what Easy / OK / Hard mean) live here now.
+  // Each question is asked on a fresh screen: the list is keyed by position, so a question left open would carry over to the next one found.
+  const open = (query, question) => {
+    const utils = render(<HelpScreen />);
+    search(utils, query);
+    fireEvent.press(utils.getByText(question));
+    return utils;
+  };
+
+  it('explains how rounds work', () => {
+    const utils = open('round', 'How do rounds work in a workout?');
+    expect(utils.getByText(/Round 1 is set 1 of every exercise in order/)).toBeTruthy();
+    expect(utils.getByText(/log only the set you are on/)).toBeTruthy();
+  });
+
+  it('explains what Today\'s target means', () => {
+    const utils = open('target', 'What does "Today\'s target" mean?');
+    expect(utils.getByText(/stop with about 1 to 3 reps left/)).toBeTruthy();
+    expect(utils.getByText(/estimated 1-rep max/)).toBeTruthy();
+    expect(utils.getByText(/Heavy day/)).toBeTruthy();
+  });
+
+  it('explains Easy, OK and Hard by the reps left, as the buttons mean them', () => {
+    const utils = open('easy', 'What do Easy, OK and Hard mean?');
+    expect(utils.getByText(/Easy means you had 3 or more reps left/)).toBeTruthy();
+    expect(utils.getByText(/OK means you had 1 or 2 left/)).toBeTruthy();
+    expect(utils.getByText(/Hard means you had 0 or 1 left/)).toBeTruthy();
+  });
+
+  it('explains that the next set adjusts to how a set went', () => {
+    const utils = open('adjust', 'How does the workout adjust to how a set went?');
+    expect(utils.getByText(/Hard lowers the next set and Easy raises it/)).toBeTruthy();
+    expect(utils.getByText(/5 lb or 2.5 kg/)).toBeTruthy();
+  });
+
+  it('explains the timer and the looping video in the video box', () => {
+    const utils = open('timer', 'What is the timer in the video box?');
+    expect(utils.getByText(/looping, silent video/)).toBeTruthy();
+    expect(utils.getByText(/about 3 seconds per rep/)).toBeTruthy();
+  });
+});

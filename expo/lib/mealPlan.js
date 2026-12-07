@@ -16,6 +16,7 @@
 import { SLOT_IDS, scaleFood, foodBase } from './foodLog';
 import { localDateKey, parseDateKey, shiftDateKey } from './localDate';
 import { parseServings } from './recipeScale';
+import { repairFood } from './sodiumSanity';
 
 export const MIN_PLAN_SERVINGS = 0.5;
 export const MAX_PLAN_SERVINGS = 20;
@@ -279,7 +280,7 @@ function cleanEntry(e) {
     updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : '',
   };
   if (typeof e.imageUrl === 'string' && e.imageUrl) clean.imageUrl = e.imageUrl;
-  if (e.kind === 'food') clean.food = e.food;
+  if (e.kind === 'food') clean.food = repairFood(e.food); // a sodium saved 1000 times too high is put right (lib/sodiumSanity.js)
   if (typeof e.loggedAt === 'string' && e.loggedAt) clean.loggedAt = e.loggedAt;
   return clean;
 }

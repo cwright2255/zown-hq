@@ -527,3 +527,43 @@ describe('the XP a logged food earns follows its stars', () => {
     expect(logged({ score: 'A', stars: 5 }, { calories: 0 })).toBeUndefined();
   });
 });
+
+// The Luna Lemon Zest bar was saved with its sodium 1000 times too high (229,000 mg for 229 mg in 100 g, two servings logged).
+describe('a diary saved with a sodium 1000 times too high', () => {
+  const bar = () => ({
+    id: '5001', logId: '5001-a', name: 'Lemon Zest bar', servingSize: '2x 100g', quantity: 2, calories: 750, protein: 38, carbs: 113, fat: 0, sodium: 458000,
+    base: { calories: 375, protein: 19, carbs: 56.5, fat: 0, sodium: 229000, servingSize: '100g' },
+  });
+  const saved = () => ({
+    meals: [{ id: 'snack', name: 'Snack', date: '2026-12-01', foods: [bar()] }],
+    recentFoods: [{ id: '5001', name: 'Lemon Zest bar', servingSize: '100g', calories: 375, sodium: 229000 }],
+    favoriteFood: [{ id: '5001', name: 'Lemon Zest bar', servingSize: '100g', calories: 375, sodium: 229000 }],
+  });
+
+  it('is put right when the cloud copy is loaded', async () => {
+    getDoc.mockResolvedValueOnce({ exists: () => true, data: () => saved() });
+    await store().loadNutritionData('u1');
+    expect(foodsOn('2026-12-01', 'snack')[0]).toMatchObject({ sodium: 458, base: { sodium: 229 } });
+    expect(store().recentFoods[0].sodium).toBe(229);
+    expect(store().favoriteFood[0].sodium).toBe(229);
+    expect(store().getDailyNutrition('2026-12-01').sodium).toBe(458);
+  });
+
+  it('is put right when the copy on the phone is read back', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.getItem.mockResolvedValueOnce(JSON.stringify({ state: saved(), version: 0 }));
+    await useNutritionStore.persist.rehydrate();
+    expect(foodsOn('2026-12-01', 'snack')[0]).toMatchObject({ sodium: 458, base: { sodium: 229 } });
+    expect(store().recentFoods[0].sodium).toBe(229);
+    expect(store().favoriteFood[0].sodium).toBe(229);
+  });
+
+  it('leaves a diary that is right as it is, and keeps what else is in the saved copy', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    const fine = { meals: [{ id: 'lunch', name: 'Lunch', date: '2026-12-01', foods: [apple({ sodium: 1 })] }], recentFoods: [], favoriteFood: [], dailyGoals: { calories: 2400, protein: 150, carbs: 200, fat: 65, water: 2000 } };
+    AsyncStorage.getItem.mockResolvedValueOnce(JSON.stringify({ state: fine, version: 0 }));
+    await useNutritionStore.persist.rehydrate();
+    expect(foodsOn('2026-12-01', 'lunch')[0].sodium).toBe(1);
+    expect(store().dailyGoals.calories).toBe(2400);
+  });
+});

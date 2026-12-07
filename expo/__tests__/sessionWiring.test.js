@@ -161,7 +161,8 @@ describe('the feedback loop on the workout screen', () => {
     expect(body).toMatch(/await logSet\(exercise\.name, weight, reps, rpe, workoutId, user\?\.uid\);/);
     expect(body.indexOf('await logSet(')).toBeLessThan(body.indexOf('useTrainingFeedbackStore.getState().recordSet(hit)'));
     expect(body).toMatch(/const typedWeight = parseFloat\(weightSource\);/);
-    expect(body).toMatch(/const hit = setHitTarget\(\{ weight: typedWeight, reps, prescription, bodyweight: isBodyweight \}\);/);
+    // against the day's target from the load rules, not the one the last set moved (lib/setAdjust.js)
+    expect(body).toMatch(/const hit = setHitTarget\(\{ weight: typedWeight, reps, prescription: prescriptions\[exercise\.id\], bodyweight: isBodyweight \}\);/);
     expect(body).toMatch(/if \(hit !== null\) useTrainingFeedbackStore\.getState\(\)\.recordSet\(hit\);/);
     // it sits inside the try, so a set that could not be saved is not counted
     expect(body.indexOf('try {')).toBeLessThan(body.indexOf('recordSet(hit)'));

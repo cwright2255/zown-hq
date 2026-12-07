@@ -6,7 +6,7 @@
 //
 // Nothing here moves the clock: the screen's own one-second timer is what redraws it during a real workout, and is not what is measured.
 import React, { Profiler } from 'react';
-import { FlatList, ScrollView } from 'react-native';
+import { FlatList, ScrollView, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('../src/config/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {} }));
@@ -169,11 +169,13 @@ describe('the active workout still updates for a change it does show', () => {
     expect(await drawsFrom(() => useWorkoutStore.setState({ workouts: [{ id: 'w1', name: 'Renamed', exercises: TWELVE_MOVES }] }))).toBeGreaterThan(0);
   });
 
-  it('shows the first exercise and its set rows', async () => {
+  it('shows the first exercise and only the first set of it: the workout is done in rounds', async () => {
     await drawWorkout();
     expect(screen.getByText('Move 1')).toBeTruthy();
-    expect(screen.getByText('Log Your Sets')).toBeTruthy();
-    expect(screen.getByText('Set 3')).toBeTruthy();
+    expect(screen.getByText('Round 1 of 3')).toBeTruthy();
+    expect(screen.queryByText('Set 3')).toBeNull();
+    // One row to log: a weight and the reps.
+    expect(screen.UNSAFE_getAllByType(TextInput)).toHaveLength(2);
   });
 });
 
@@ -193,7 +195,8 @@ describe('the exercises still to come are a list that draws what is near', () =>
     });
     // The list fills in a few cards at a time, a moment apart (less than the second the workout's own timer ticks on).
     for (let i = 0; i < 9; i += 1) await act(async () => { jest.advanceTimersByTime(100); });
-    expect(screen.getByText('Move 12')).toBeTruthy();
+    // (Each exercise comes up once a round, so its card is in the list for each set that is still to come.)
+    expect(screen.getAllByText('Move 12').length).toBeGreaterThan(0);
   });
 
   it('jumps to the exercise whose card is tapped', async () => {
@@ -208,9 +211,9 @@ describe('the exercises still to come are a list that draws what is near', () =>
   });
 
   it('says so when there is nothing left to come', async () => {
-    useWorkoutStore.setState({ workouts: [{ id: 'w1', name: 'Short', exercises: [exercise(1)] }] });
+    useWorkoutStore.setState({ workouts: [{ id: 'w1', name: 'Short', exercises: [{ ...exercise(1), sets: 1 }] }] });
     await drawWorkout();
-    expect(screen.getByText('Last exercise!')).toBeTruthy();
+    expect(screen.getByText('Last set!')).toBeTruthy();
     expect(screen.UNSAFE_queryByType(FlatList)).toBeNull();
   });
 });

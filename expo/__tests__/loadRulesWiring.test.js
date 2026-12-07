@@ -65,7 +65,7 @@ describe('the workout screen', () => {
   });
 
   it('imports what it uses from the rules and the profile', () => {
-    expect(active).toMatch(/import \{ goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, effortLegend, prescriptionText \} from '@\/lib\/loadRules';/);
+    expect(active).toMatch(/import \{ goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, prescriptionText \} from '@\/lib\/loadRules';/);
     expect(active).toMatch(/import \{ getGoalIds \} from '@\/lib\/userProfileData';/);
     expect(active).toMatch(/import \{ localDateKey, shiftDateKey \} from '@\/lib\/localDate';/);
   });
@@ -91,13 +91,12 @@ describe('the workout screen', () => {
     expect(active.indexOf('await logSet(exercise.name, weight, reps, rpe, workoutId, user?.uid);')).toBeLessThan(active.indexOf('isOutlierOneRepMax(oneRm'));
   });
 
-  it('shows the target, the detail and the reason from the rules, and the line about the three buttons', () => {
-    const card = active.slice(active.indexOf('{prescriptions[currentExercise.id] && (() => {'), active.indexOf('{(() => {\n              const isBodyweight'));
-    expect(card).toMatch(/prescriptionText\(prescriptions\[currentExercise\.id\], \{ bodyweight: isBodyweightExercise\(currentExercise\.name\), unit: weightUnit \}\)/);
+  it('shows only the target on the screen: the detail, the reason and the line about the three buttons are in the Help FAQ', () => {
+    const card = active.slice(active.indexOf('const text = target ? prescriptionText('), active.indexOf('{logged ? ('));
+    expect(card).toMatch(/prescriptionText\(target, \{ bodyweight: isBodyweight, unit: weightUnit \}\)/);
     expect(card).toMatch(/\{text\.target\}/);
-    expect(card).toMatch(/\{!!text\.detail && <Text style=\{styles\.prescriptionDetail\}>\{text\.detail\}<\/Text>\}/);
-    expect(card).toMatch(/\{text\.reason\}/);
-    expect(card).toMatch(/<Text style=\{styles\.effortLegend\}>\{effortLegend\(\)\}<\/Text>/);
+    expect(card).not.toMatch(/text\.detail|text\.reason|effortLegend|prescriptionDetail|prescriptionReason/);
+    expect(active).not.toMatch(/effortLegend/);
   });
 
   it('keeps the three buttons, and what they save', () => {

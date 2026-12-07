@@ -41,6 +41,26 @@ const FAQ_DATA = [
         answer: "Select any workout from your workout list and press 'Start'. The app will guide you through each exercise, complete with timers, rep targets, and rest intervals."
       },
       {
+        question: "How do rounds work in a workout?",
+        answer: "A workout is done in rounds. Round 1 is set 1 of every exercise in order, from the first exercise to the last. Round 2 is set 2 of each, in the same order, and so on until the last set of the last exercise. You log only the set you are on: the weight and the reps, then how it felt. The next card in the list shows what comes up after it, and you can tap any card to jump to it."
+      },
+      {
+        question: "What does \"Today's target\" mean?",
+        answer: "It is the weight and reps Zown suggests for the set you are on. It comes from the sets you have logged for that exercise before, your goal and your fitness level. On a Heavy day the reps are fewer and the weight heavier, on a Light day the reps are higher and the weight lighter, and on a Deload day the weight is cut back by about 10% and you do about half the usual sets. Each target sits inside a rep range for the goal, and says how close to the limit to go: stop with about 1 to 3 reps left, fewer as your level goes up. When there is no earlier session of the same kind to build on, the weight is set from your estimated 1-rep max. When every set of the last session reached the top of the range, the weight goes up a small step."
+      },
+      {
+        question: "What do Easy, OK and Hard mean?",
+        answer: "After each set, rate it by the reps you had left in the tank. Easy means you had 3 or more reps left. OK means you had 1 or 2 left. Hard means you had 0 or 1 left, so you were at your limit. Be honest: the rating is what Zown uses to set up your next set."
+      },
+      {
+        question: "How does the workout adjust to how a set went?",
+        answer: "Right after you log a set and rate it, the target for the next set of that exercise is recalculated from what you did. OK keeps the target as it is. Hard lowers the next set and Easy raises it. The weight moves in whole plate steps (5 lb or 2.5 kg) and never by more than about 10% at once. When the change is too small for a plate step, the weight stays and the reps change instead. For bodyweight exercises only the reps change. You can still type in any weight and reps you like."
+      },
+      {
+        question: "What is the timer in the video box?",
+        answer: "The box shows a looping, silent video of the movement so you can check your form, and a timer for the set. For a timed exercise the timer is the set's time. For a rep-based set it is about 3 seconds per rep, so it shows how long a controlled set should take. If there is no video for an exercise, a picture is shown instead."
+      },
+      {
         question: "How does GPS tracking work for runs?",
         answer: "When starting an outdoor run from the Active Run screen, the app will request location access. Our GPS service maps your path, calculates real-time pace, and logs the final distance."
       },

@@ -11,7 +11,6 @@ import {
   Platform,
   ActivityIndicator,
   TextInput,
-  Image,
   Alert,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -22,14 +21,17 @@ import { useUserStore } from '@/store/userStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTrainingFeedbackStore } from '@/store/trainingFeedbackStore';
 import { useActiveMusicPlayer } from '@/store/useActiveMusicPlayer';
-import { searchAscendExercise, extractExerciseMediaUrl } from '@/services/exerciseDbService';
+import { searchAscendExercise, extractExerciseMediaUrl, extractExerciseVideoUrl } from '@/services/exerciseDbService';
 import { getProgram, getProgramWeek } from '@/data/workoutPrograms';
 import { isBodyweightExercise } from '@/services/exerciseDbService';
 import { getNextPrescription, estimateOneRepMax } from '@/services/progressiveOverloadService';
 import { getCurrentReadiness } from '@/services/wearableService';
 import { localDateKey, shiftDateKey } from '@/lib/localDate';
 import { getGoalIds } from '@/lib/userProfileData';
-import { goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, effortLegend, prescriptionText } from '@/lib/loadRules';
+import { goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, prescriptionText } from '@/lib/loadRules';
+import { adjustNextSet, repRangeOf } from '@/lib/setAdjust';
+import { buildSteps, roundCount, finishedExercises, stepSeconds, isSetExercise } from '@/lib/workoutRounds';
+import ExerciseDemo from '@/components/ExerciseDemo';
 import { unitFromSetting, historyIn, targetIn, toPounds, fromPounds, weightText } from '@/lib/weightUnits';
 import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
 import { logWorkoutStarted, logWorkoutCompleted, logFirstWorkoutCompleted } from '@/src/services/analytics';
@@ -120,7 +122,8 @@ function formatTime(totalSeconds) {
 
 /* Ã¢ÂÂÃ¢ÂÂ Next-move card Ã¢ÂÂÃ¢ÂÂ */
 
-function NextMoveCard({ exercise, onPress }) {
+// One of the steps still to come: the exercise, and which set of it (or how long it takes, for an exercise that is only timed).
+function NextMoveCard({ exercise, step, seconds, onPress }) {
   return (
     <Pressable style={styles.nextCard} onPress={onPress}>
       <View style={styles.nextCardThumb}>
@@ -133,7 +136,7 @@ function NextMoveCard({ exercise, onPress }) {
         {exercise.name}
       </Text>
       <Text style={styles.nextCardDuration}>
-        {formatTime(exercise.seconds)}
+        {step.timed ? formatTime(seconds) : `Set ${step.setIndex + 1}`}
       </Text>
     </Pressable>
   );
@@ -254,21 +257,53 @@ export default function ActiveWorkoutScreen() {
   // back at exercise 1 with an empty progress bar. Read once via
   // getState() rather than the reactive hook, since this only needs to
   // run at mount time for these lazy initializers.
-  const savedIndices = useWorkoutStore.getState().inProgress?.[workoutId]?.completedIndices || [];
+  const savedProgress = useWorkoutStore.getState().inProgress?.[workoutId];
+  const savedIndices = savedProgress?.completedIndices || [];
+  // The sets already logged for each exercise when this screen opened (a workout saved part way and continued): { exerciseIndex: sets }.
+  const savedSets = savedProgress?.setsDone || {};
   // The exercises already done when this screen opened (a workout saved part way and continued): what was logged for them is in an earlier save, so
   // they are not read as skipped now.
   const restoredIndices = useRef(savedIndices);
-  const [currentIndex, setCurrentIndex] = useState(() => {
-    if (savedIndices.length === 0) return 0;
-    const firstIncomplete = exercises.findIndex((_, i) => !savedIndices.includes(i));
-    return firstIncomplete >= 0 ? firstIncomplete : Math.max(0, exercises.length - 1);
+
+  // The workout is done in rounds: set 1 of every exercise in order, then set 2 of every exercise, and so on to the last set (lib/workoutRounds.js).
+  // Each step is one set of one exercise. A workout picked up again leaves out what is already done; when that is everything, the whole workout is shown.
+  const [steps] = useState(() => {
+    const rest = buildSteps(exercises, { complete: new Set(savedIndices), sets: savedSets });
+    return rest.length ? rest : buildSteps(exercises);
   });
-  const [completedSet, setCompletedSet] = useState(() =>
-    new Set(savedIndices.map((i) => exercises[i]?.id).filter(Boolean))
-  );
+  const totalRounds = useMemo(() => roundCount(exercises), [exercises]);
+  // How many steps the whole workout has, and how many were done before this screen opened (for scaling a part-way save).
+  const allStepsCount = useMemo(() => buildSteps(exercises).length, [exercises]);
+  const [stepIndex, setStepIndex] = useState(0);
+  const stepIndexRef = useRef(0);
+  stepIndexRef.current = stepIndex;
+  // The steps gone past: a set logged, a timed exercise finished, or a step skipped over. An exercise is done once all its steps are.
+  const [passedSteps, setPassedSteps] = useState(() => new Set());
+  const markPassed = (idx) => setPassedSteps((prev) => (prev.has(idx) ? prev : new Set(prev).add(idx)));
+  const currentStep = steps[stepIndex];
+  const currentIndex = currentStep ? currentStep.exerciseIndex : 0;
+  const currentSetIndex = currentStep ? currentStep.setIndex : 0;
+  const completedSet = useMemo(() => {
+    const ids = new Set(restoredIndices.current.map((i) => exercises[i]?.id).filter(Boolean));
+    finishedExercises(steps, passedSteps).forEach((i) => {
+      const id = exercises[i]?.id;
+      if (id) ids.add(id);
+    });
+    return ids;
+  }, [steps, passedSteps, exercises]);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [timeLeft, setTimeLeft] = useState(() => exercises[currentIndex]?.seconds ?? 45);
-  const [exerciseComplete, setExerciseComplete] = useState(false);
+  // The timer in the video box counts down the set: how long the reps should take, at 3 seconds a rep (lib/workoutRounds.js's stepSeconds).
+  const planSeconds = (idx) => {
+    const st = steps[idx];
+    const ex = st && exercises[st.exerciseIndex];
+    if (!ex) return 45;
+    if (st.timed) return stepSeconds(ex, undefined);
+    return stepSeconds(ex, Math.round(parseNumericReps(ex.reps) || 0));
+  };
+  const [timeLeft, setTimeLeft] = useState(() => planSeconds(0));
+  const [stepTotal, setStepTotal] = useState(() => planSeconds(0));
+  // Whether the step on screen is over: its timer ran out, or its set was logged. On the last step that finishes the workout.
+  const [stepComplete, setStepComplete] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -293,6 +328,9 @@ export default function ActiveWorkoutScreen() {
   // rep/set target. Keyed by exercise id so switching exercises and
   // back doesn't lose what was already fetched.
   const [prescriptions, setPrescriptions] = useState({});
+  // The target for the next set of each exercise once a set of it has been rated (lib/setAdjust.js): what the Easy, OK or Hard says about how the
+  // set went, carried into the next round's set of that exercise. Keyed by exercise id; it takes the place of the day's prescription.
+  const [nextTargets, setNextTargets] = useState({});
 
   // Real, new: PR celebration. priorBests holds each exercise's real
   // best from BEFORE this session - best estimated 1RM
@@ -317,7 +355,8 @@ export default function ActiveWorkoutScreen() {
      upcoming list) to keep API calls to a minimum on a free-tier key.
      Cached by exercise id in a ref so skipping back to an exercise
      already checked this session doesn't refetch it. */
-  const [videoUrls, setVideoUrls] = useState({});
+  // What the lookup found for each exercise: { videoUrl, imageUrl } (a real video of the movement when there is one, otherwise the GIF or picture).
+  const [demoMedia, setDemoMedia] = useState({});
   const [videoLoadingId, setVideoLoadingId] = useState(null);
   const [showFullscreenVideo, setShowFullscreenVideo] = useState(false);
   const checkedVideoIdsRef = useRef(new Set());
@@ -329,15 +368,17 @@ export default function ActiveWorkoutScreen() {
     let cancelled = false;
     setVideoLoadingId(ex.id);
     (async () => {
-      let url = null;
+      let media = null;
       try {
         const record = await searchAscendExercise(ex.name);
-        url = extractExerciseMediaUrl(record);
+        const videoUrl = extractExerciseVideoUrl(record);
+        const imageUrl = extractExerciseMediaUrl(record);
+        if (videoUrl || imageUrl) media = { videoUrl: videoUrl || null, imageUrl: imageUrl || null };
       } catch (e) {
         console.warn('[ActiveWorkout] exercise video lookup failed:', ex.name, e?.message);
       }
       if (!cancelled) {
-        setVideoUrls((prev) => ({ ...prev, [ex.id]: url }));
+        setDemoMedia((prev) => ({ ...prev, [ex.id]: media }));
         setVideoLoadingId(null);
       }
     })();
@@ -346,7 +387,8 @@ export default function ActiveWorkoutScreen() {
     };
   }, [currentIndex, exercises]);
 
-  const currentVideoUrl = currentExercise ? videoUrls[currentExercise.id] : null;
+  const currentMedia = currentExercise ? demoMedia[currentExercise.id] : null;
+  const hasDemo = !!(currentMedia && (currentMedia.videoUrl || currentMedia.imageUrl));
   const isCurrentVideoLoading = currentExercise ? videoLoadingId === currentExercise.id : false;
 
   // Small helper so the two TextInputs in each unlogged set row don't
@@ -427,6 +469,11 @@ export default function ActiveWorkoutScreen() {
 
   /* Ã¢ÂÂÃ¢ÂÂ Progress tracking Ã¢ÂÂÃ¢ÂÂ */
   const completedCount = completedSet.size;
+  // Sets logged this session (a part-way save of a workout still in its first round has no finished exercise, but it has sets), and how much of the
+  // whole workout is done, counting what was done before this screen opened.
+  const loggedSetCount = Object.values(loggedSetsByExercise).reduce((n, list) => n + list.filter(Boolean).length, 0);
+  const doneBeforeCount = Math.max(0, allStepsCount - steps.length);
+  const workoutRatio = allStepsCount > 0 ? Math.min(1, (doneBeforeCount + passedSteps.size) / allStepsCount) : 1;
 
   // What is saved for each exercise of this workout: the plan (sets, reps, muscle tags) and what was actually done: whether the exercise
   // was finished and the sets that were logged (weight, reps and the Easy / Moderate / Hard button pressed). lib/muscleRecovery.js reads
@@ -437,7 +484,7 @@ export default function ActiveWorkoutScreen() {
     reps: e.reps,
     muscleGroups: e.muscleGroups || [],
     done: completedSet.has(e.id),
-    performed: (loggedSetsByExercise[e.id] || []).map(({ weight, reps, rpe }) => ({ weight, reps, rpe })),
+    performed: (loggedSetsByExercise[e.id] || []).filter(Boolean).map(({ weight, reps, rpe }) => ({ weight, reps, rpe })),
   }));
 
   // A workout the engine built (Today's Session) tells it, when it ends, which exercises were skipped (done with no set logged) and whether it was cut
@@ -464,86 +511,75 @@ export default function ActiveWorkoutScreen() {
     };
   }, [isPlaying, timeLeft]);
 
-  /* When timer hits 0: mark complete but do NOT auto-advance */
+  /* When the timer hits 0 the set is over, but do NOT auto-advance: the set is logged by rating it. A timed exercise is done. */
   useEffect(() => {
     if (timeLeft === 0 && isPlaying) {
       setIsPlaying(false);
-      setExerciseComplete(true);
-      setCompletedSet((prev) => new Set(prev).add(currentExercise.id));
+      setStepComplete(true);
+      if (currentStep?.timed) markPassed(stepIndex);
     }
   }, [timeLeft, isPlaying]);
 
-  const togglePlayPause = useCallback(() => {
-    if (exerciseComplete) return;
-    setIsPlaying((p) => !p);
-  }, [exerciseComplete]);
+  // The step to show: its timer starts again from the set it is for. `targets` is the targets of the next sets when they have just changed.
+  const secondsFor = (idx, targets = nextTargets) => {
+    const st = steps[idx];
+    const ex = st && exercises[st.exerciseIndex];
+    if (!ex) return 45;
+    if (st.timed) return stepSeconds(ex, undefined);
+    const known = (targets[ex.id] ?? prescriptions[ex.id])?.targetReps;
+    return stepSeconds(ex, known ?? Math.round(parseNumericReps(ex.reps) || 0));
+  };
+  const goToStep = (idx, targets = nextTargets) => {
+    if (idx < 0 || idx >= steps.length) return;
+    const seconds = secondsFor(idx, targets);
+    setStepIndex(idx);
+    setTimeLeft(seconds);
+    setStepTotal(seconds);
+    setStepComplete(false);
+    setIsPlaying(true);
+  };
 
-  /* Advance to next exercise */
-  const advanceToNext = useCallback(() => {
-    if (currentIndex < totalExercises - 1) {
-      const nextIdx = currentIndex + 1;
-      setCurrentIndex(nextIdx);
-      setTimeLeft(exercises[nextIdx].seconds);
-      setExerciseComplete(false);
-      setIsPlaying(true);
+  /* Advance to the next step (a set that was not logged is passed over) */
+  const advanceToNext = () => {
+    if (stepIndex < steps.length - 1) {
+      markPassed(stepIndex);
+      goToStep(stepIndex + 1);
     }
-  }, [currentIndex, totalExercises, exercises]);
+  };
 
   /* Skip back */
-  const skipBack = useCallback(() => {
-    if (currentIndex > 0) {
-      const prevIdx = currentIndex - 1;
-      setCurrentIndex(prevIdx);
-      setTimeLeft(exercises[prevIdx].seconds);
-      setExerciseComplete(false);
-      setIsPlaying(true);
-    }
-  }, [currentIndex, exercises]);
+  const skipBack = () => {
+    if (stepIndex > 0) goToStep(stepIndex - 1);
+  };
 
-  /* Skip forward (mark complete and advance) */
-  const skipForward = useCallback(() => {
-    setCompletedSet((prev) => new Set(prev).add(currentExercise.id));
-    if (currentIndex < totalExercises - 1) {
-      const nextIdx = currentIndex + 1;
-      setCurrentIndex(nextIdx);
-      setTimeLeft(exercises[nextIdx].seconds);
-      setExerciseComplete(false);
-      setIsPlaying(true);
+  /* Skip forward (pass over this step and go on) */
+  const skipForward = () => {
+    markPassed(stepIndex);
+    if (stepIndex < steps.length - 1) {
+      goToStep(stepIndex + 1);
     } else {
-      setExerciseComplete(true);
+      setStepComplete(true);
       setIsPlaying(false);
     }
-  }, [currentIndex, totalExercises, exercises, currentExercise]);
+  };
 
   /* Center button handler */
-  const handleCenterButton = useCallback(() => {
-    if (exerciseComplete) {
+  const handleCenterButton = () => {
+    if (stepComplete) {
       advanceToNext();
     } else {
       setIsPlaying((p) => !p);
     }
-  }, [exerciseComplete, advanceToNext]);
+  };
 
-  const jumpToExercise = useCallback(
-    (idx) => {
-      setCurrentIndex(idx);
-      setTimeLeft(exercises[idx].seconds);
-      setExerciseComplete(false);
-      setIsPlaying(true);
-    },
-    [exercises],
-  );
+  const jumpToStep = (idx) => goToStep(idx);
 
-  const progressPercent =
-    currentExercise && currentExercise.seconds > 0
-      ? ((currentExercise.seconds - timeLeft) / currentExercise.seconds) * 100
-      : 0;
+  const progressPercent = stepTotal > 0 ? ((stepTotal - timeLeft) / stepTotal) * 100 : 0;
 
-  const overallProgressPercent =
-    totalExercises > 0 ? (completedCount / totalExercises) * 100 : 0;
+  const overallProgressPercent = steps.length > 0 ? (passedSteps.size / steps.length) * 100 : 0;
 
   /* Ã¢ÂÂÃ¢ÂÂ Upcoming exercises Ã¢ÂÂÃ¢ÂÂ */
-  const upcomingExercises = exercises.slice(currentIndex + 1);
+  const upcomingSteps = steps.slice(stepIndex + 1);
 
   /* Ã¢ÂÂÃ¢ÂÂ Center button icon Ã¢ÂÂÃ¢ÂÂ */
   // Real, new: logs one set's real weight/reps/rpe, both to local state
@@ -565,9 +601,10 @@ export default function ActiveWorkoutScreen() {
     // string, still a real value) isn't silently overwritten by the
     // prescription - only a genuinely untouched field (undefined) falls
     // back.
-    const prescription = prescriptions[exercise.id];
+    const prescription = nextTargets[exercise.id] ?? prescriptions[exercise.id];
     const weightSource = input?.weight ?? (prescription ? String(prescription.weight) : undefined);
     const repsSource = input?.reps ?? (prescription ? String(prescription.targetReps) : undefined);
+    const logStep = stepIndex;
     // Typed (or pre-filled) in the unit on screen, saved and compared in pounds.
     const weight = isBodyweight ? 0 : toPounds(parseFloat(weightSource), weightUnit);
     const reps = parseInt(repsSource, 10);
@@ -576,15 +613,18 @@ export default function ActiveWorkoutScreen() {
     setLoggingSetKey(inputKey);
     try {
       await logSet(exercise.name, weight, reps, rpe, workoutId, user?.uid);
-      setLoggedSetsByExercise((prev) => ({
-        ...prev,
-        [exercise.id]: [...(prev[exercise.id] || []), { weight, reps, rpe, isBodyweight }],
-      }));
+      setLoggedSetsByExercise((prev) => {
+        const list = [...(prev[exercise.id] || [])];
+        list[setIndex] = { weight, reps, rpe, isBodyweight };
+        return { ...prev, [exercise.id]: list };
+      });
+      markPassed(logStep);
 
       // Counted for the training engine's measures: whether this set reached the target the load rules gave (the weight is compared in the unit on
       // screen, the one the target is in). A set with no target to reach is not counted.
       const typedWeight = parseFloat(weightSource);
-      const hit = setHitTarget({ weight: typedWeight, reps, prescription, bodyweight: isBodyweight });
+      // against the day's target from the load rules, not the one the last set moved (lib/setAdjust.js): what is measured is whether the rules' target can be reached.
+      const hit = setHitTarget({ weight: typedWeight, reps, prescription: prescriptions[exercise.id], bodyweight: isBodyweight });
       if (hit !== null) useTrainingFeedbackStore.getState().recordSet(hit);
 
       // Real, new: PR celebration - compares this just-logged set
@@ -620,16 +660,44 @@ export default function ActiveWorkoutScreen() {
           }
         }
       }
+
+      // The next set of this exercise is adjusted from how this one felt (lib/setAdjust.js): a Hard set makes the next one lighter or shorter,
+      // an Easy one heavier or longer, an OK one leaves it. A first session with no target to start from is adjusted from the set itself.
+      const planned = repRangeOf(exercise.reps);
+      const aimedAt = prescription
+        ?? (planned ? { weight: isBodyweight ? 0 : typedWeight, targetReps: planned.min, repRange: planned } : null);
+      const adjusted = adjustNextSet({
+        target: aimedAt ? { ...aimedAt, repRange: aimedAt.repRange ?? planned ?? undefined } : null,
+        done: { weight: typedWeight, reps },
+        rating: rpe,
+        level: user?.fitnessLevel,
+        unit: weightUnit,
+        bodyweight: isBodyweight,
+      });
+      const targets = adjusted
+        ? { ...nextTargets, [exercise.id]: { weight: adjusted.weight, targetReps: adjusted.targetReps, repRange: aimedAt.repRange ?? planned ?? undefined, repsLeft: aimedAt.repsLeft } }
+        : nextTargets;
+      if (adjusted) setNextTargets(targets);
+
+      // On to the next set of the round, unless the person has already moved on from this one while it was being saved.
+      if (stepIndexRef.current === logStep) {
+        if (logStep < steps.length - 1) {
+          goToStep(logStep + 1, targets);
+        } else {
+          setStepComplete(true);
+          setIsPlaying(false);
+        }
+      }
     } finally {
       setLoggingSetKey(null);
     }
   };
 
   const centerIcon = useMemo(() => {
-    if (exerciseComplete) return 'play-forward';
+    if (stepComplete) return 'play-forward';
     if (isPlaying) return 'pause';
     return 'play';
-  }, [exerciseComplete, isPlaying]);
+  }, [stepComplete, isPlaying]);
 
   /* Ã¢ÂÂÃ¢ÂÂ Exit handlers Ã¢ÂÂÃ¢ÂÂ */
   const handleSaveAndExit = async () => {
@@ -643,7 +711,7 @@ export default function ActiveWorkoutScreen() {
     // least one exercise was actually completed - a 0-exercise workout
     // entry isn't a meaningful history record worth cluttering the log
     // with, so an immediate exit behaves the same as Discard.
-    if (completedCount > 0) {
+    if (completedCount > 0 || loggedSetCount > 0) {
       // Real, new: persists which exercise indices are done, keyed by
       // this workout template's id, so app/workout/[id].jsx can show
       // real "X/4 moves" progress and a "Continue Workout" option
@@ -653,15 +721,21 @@ export default function ActiveWorkoutScreen() {
       const completedIndices = exercises
         .map((e, i) => (completedSet.has(e.id) ? i : null))
         .filter((i) => i !== null);
+      // And how many sets of each exercise are logged, so that continuing the workout picks up at the right set of the right round.
+      const setsDone = {};
+      exercises.forEach((e, i) => {
+        const count = Math.max(Number(savedSets[i]) || 0, (loggedSetsByExercise[e.id] || []).length);
+        if (count > 0) setsDone[i] = count;
+      });
       if (selectedWorkout?.id) {
-        await useWorkoutStore.getState().saveWorkoutProgress(selectedWorkout.id, completedIndices, user?.uid);
+        await useWorkoutStore.getState().saveWorkoutProgress(selectedWorkout.id, completedIndices, user?.uid, { setsDone });
       }
 
       const elapsedSeconds = Math.max(
         1,
         Math.round((Date.now() - new Date(workoutStartRef.current).getTime()) / 1000)
       );
-      const completionRatio = totalExercises > 0 ? completedCount / totalExercises : 1;
+      const completionRatio = workoutRatio;
       const caloriesBurned = Math.round(
         (selectedWorkout?.calories ?? Math.round(elapsedSeconds * 0.15)) * completionRatio
       );
@@ -733,8 +807,8 @@ export default function ActiveWorkoutScreen() {
     }
   };
 
-  const isLastExercise = currentIndex === totalExercises - 1;
-  const isWorkoutDone = isLastExercise && exerciseComplete;
+  const isLastStep = stepIndex === steps.length - 1;
+  const isWorkoutDone = isLastStep && stepComplete;
 
   if (totalExercises === 0) {
     return (
@@ -776,7 +850,7 @@ export default function ActiveWorkoutScreen() {
         </Pressable>
       </View>
 
-      <Text style={styles.exerciseTitle}>{currentExercise?.name || 'Exercise'}</Text>
+      <Text style={styles.exerciseTitle} testID="exercise-title">{currentExercise?.name || 'Exercise'}</Text>
 
       {formCheckExerciseId && (
         <Pressable
@@ -795,12 +869,13 @@ export default function ActiveWorkoutScreen() {
       >
         {/* Video / demo area */}
         <View style={styles.videoArea}>
-          {currentVideoUrl ? (
-            <Image
-              source={{ uri: currentVideoUrl }}
+          {hasDemo ? (
+            <ExerciseDemo
+              videoUrl={currentMedia.videoUrl}
+              imageUrl={currentMedia.imageUrl}
               style={StyleSheet.absoluteFillObject}
-              resizeMode="cover"
-              onError={(e) => console.warn('[ActiveWorkout] exercise image failed to load:', e?.nativeEvent)}
+              fit="cover"
+              onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
             />
           ) : (
             <Ionicons name="body-outline" size={80} color="#666" />
@@ -814,11 +889,11 @@ export default function ActiveWorkoutScreen() {
           <Pressable
             style={styles.fullscreenBtn}
             onPress={() => setShowFullscreenVideo(true)}
-            disabled={!currentVideoUrl}
+            disabled={!hasDemo}
             accessibilityRole="button"
             accessibilityLabel="Full screen demo"
           >
-            <Ionicons name="expand-outline" size={20} color={currentVideoUrl ? '#FFF' : 'rgba(255,255,255,0.4)'} />
+            <Ionicons name="expand-outline" size={20} color={hasDemo ? '#FFF' : 'rgba(255,255,255,0.4)'} />
           </Pressable>
 
           {/* Playback progress + timer overlay */}
@@ -836,66 +911,42 @@ export default function ActiveWorkoutScreen() {
         </View>
 
 
-        {/* Real, new: real weight/reps/rpe logging, strength exercises
-            only - same sets && reps check estimateExerciseSeconds
-            already uses to distinguish these from duration-based
-            exercises. Feeds services/progressiveOverloadService.js. */}
-        {currentExercise?.sets && currentExercise?.reps && (
-          <View style={styles.setLogSection}>
-            <Text style={styles.setLogTitle}>Log Your Sets</Text>
-            {prescriptions[currentExercise.id] && (() => {
-              const text = prescriptionText(prescriptions[currentExercise.id], { bodyweight: isBodyweightExercise(currentExercise.name), unit: weightUnit });
-              return (
+        {/* The set to log: weight, reps and how it felt, for the set the round is on, strength exercises only (the ones with sets and reps).
+            One set at a time: the next one comes up when this one is rated. What the target and the Easy / OK / Hard buttons mean is in the
+            Help screen's FAQ (app/profile/help.jsx), not here. Feeds services/progressiveOverloadService.js. */}
+        {currentStep && isSetExercise(currentExercise) && (() => {
+          const isBodyweight = isBodyweightExercise(currentExercise.name);
+          // The target for this set: what the last set of this exercise said about the next one (lib/setAdjust.js), or else the day's target
+          // from the load rules. Both fields start filled with it; typing over it works as usual. With no target yet (a first session) the
+          // reps show the bottom of the plan's range as a hint, and the weight is left for the person.
+          const target = nextTargets[currentExercise.id] ?? prescriptions[currentExercise.id];
+          const placeholderReps = target?.targetReps ?? parseRepsLowerBound(currentExercise.reps);
+          const setIndex = currentSetIndex;
+          const logged = loggedSetsByExercise[currentExercise.id]?.[setIndex];
+          const inputKey = `${currentExercise.id}-${setIndex}`;
+          const input = setInputs[inputKey] || {};
+          const isLogging = loggingSetKey === inputKey;
+          const text = target ? prescriptionText(target, { bodyweight: isBodyweight, unit: weightUnit }) : null;
+          return (
+            <View style={styles.setLogSection}>
+              <Text style={styles.setLogTitle}>{`Round ${currentStep.round} of ${totalRounds}`}</Text>
+              {text && (
                 <View style={styles.prescriptionCard}>
                   <Text style={styles.prescriptionTarget}>{text.target}</Text>
-                  {!!text.detail && <Text style={styles.prescriptionDetail}>{text.detail}</Text>}
-                  <Text style={styles.prescriptionReason}>{text.reason}</Text>
                 </View>
-              );
-            })()}
-            <Text style={styles.effortLegend}>{effortLegend()}</Text>
-            {(() => {
-              const isBodyweight = isBodyweightExercise(currentExercise.name);
-              // Real, new: the actual live pre-fill, not just a
-              // placeholder hint. Once a real, adaptive prescription
-              // exists (services/progressiveOverloadService.js's
-              // actual output for this exercise - the same one shown
-              // in the banner above), both fields start already filled
-              // with it, since the app has already told the user this
-              // exact number with confidence; retyping it would just be
-              // friction. Still fully editable - if what was actually
-              // done differs, typing over it works normally. Only when
-              // there's no prescription yet (first-ever session, no
-              // history to adapt from, no banner shown either) does
-              // this fall back to the original placeholder-only
-              // behavior - a hint, not a value, since there's nothing
-              // real to prefill from for weight and only a generic
-              // range for reps.
-              const prescription = prescriptions[currentExercise.id];
-              const fallbackReps = parseRepsLowerBound(currentExercise.reps);
-              const placeholderReps = prescription?.targetReps ?? fallbackReps;
-              return Array.from({ length: currentExercise.sets }).map((_, setIndex) => {
-              const logged = loggedSetsByExercise[currentExercise.id]?.[setIndex];
-              const inputKey = `${currentExercise.id}-${setIndex}`;
-              const input = setInputs[inputKey] || {};
-              const isLogging = loggingSetKey === inputKey;
-
-              if (logged) {
-                return (
-                  <View key={setIndex} style={styles.setRowDone}>
-                    <Ionicons name="checkmark-circle" size={18} color="#4CD964" />
-                    <Text style={styles.setRowDoneText}>
-                      {logged.isBodyweight
-                        ? `Set ${setIndex + 1}: ${logged.reps} reps`
-                        : `Set ${setIndex + 1}: ${weightText(logged.weight, weightUnit)} x ${logged.reps} reps`}
-                    </Text>
-                  </View>
-                );
-              }
-
-              return (
-                <View key={setIndex} style={styles.setRow}>
-                  <Text style={styles.setRowLabel}>Set {setIndex + 1}</Text>
+              )}
+              {logged ? (
+                <View style={styles.setRowDone}>
+                  <Ionicons name="checkmark-circle" size={18} color="#4CD964" />
+                  <Text style={styles.setRowDoneText}>
+                    {logged.isBodyweight
+                      ? `Set ${setIndex + 1}: ${logged.reps} reps`
+                      : `Set ${setIndex + 1}: ${weightText(logged.weight, weightUnit)} x ${logged.reps} reps`}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.setRow}>
+                  <Text style={styles.setRowLabel} testID="set-row-label">Set {setIndex + 1}</Text>
                   {!isBodyweight && (
                     <>
                       <TextInput
@@ -903,7 +954,7 @@ export default function ActiveWorkoutScreen() {
                         placeholder={weightUnit}
                         placeholderTextColor="#666"
                         keyboardType="numeric"
-                        value={input.weight ?? (prescription ? String(prescription.weight) : '')}
+                        value={input.weight ?? (target ? String(target.weight) : '')}
                         onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'weight', v)}
                       />
                       <Text style={styles.setInputX}>x</Text>
@@ -914,7 +965,7 @@ export default function ActiveWorkoutScreen() {
                     placeholder={placeholderReps != null ? String(placeholderReps) : ''}
                     placeholderTextColor="#666"
                     keyboardType="numeric"
-                    value={input.reps ?? (prescription ? String(prescription.targetReps) : '')}
+                    value={input.reps ?? (target ? String(target.targetReps) : '')}
                     onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'reps', v)}
                   />
                   {isLogging ? (
@@ -933,17 +984,16 @@ export default function ActiveWorkoutScreen() {
                     </View>
                   )}
                 </View>
-              );
-              });
-            })()}
-          </View>
-        )}
+              )}
+            </View>
+          );
+        })()}
         {/* Ã¢ÂÂÃ¢ÂÂ Exercise progress bar Ã¢ÂÂÃ¢ÂÂ */}
         <View style={styles.progressSection}>
           <View style={styles.progressRow}>
-            <Text style={styles.progressLabel}>Exercise Progress</Text>
+            <Text style={styles.progressLabel}>Workout Progress</Text>
             <Text style={styles.progressCount}>
-              {completedCount}/{totalExercises}
+              {passedSteps.size}/{steps.length}
             </Text>
           </View>
           <View style={styles.progressBarBg}>
@@ -960,20 +1010,22 @@ export default function ActiveWorkoutScreen() {
         <View style={styles.nextMovesHeader}>
           <Text style={styles.nextMovesTitle}>Next Moves</Text>
           <Text style={styles.nextMovesCount}>
-            {currentIndex + 1}/{totalExercises}
+            {stepIndex + 1}/{steps.length}
           </Text>
         </View>
 
-        {upcomingExercises.length > 0 ? (
-          // The cards of the exercises still to come, as a list that draws only the ones near the screen (a long workout has many).
+        {upcomingSteps.length > 0 ? (
+          // The cards of the steps still to come (a set of an exercise each, round by round), as a list that draws only the ones near the screen (a long workout has many).
           <FlatList
             horizontal
-            data={upcomingExercises}
-            keyExtractor={(ex) => String(ex.id)}
-            renderItem={({ item: ex, index: idx }) => (
+            data={upcomingSteps}
+            keyExtractor={(st) => `${st.exerciseIndex}-${st.setIndex}`}
+            renderItem={({ item: st, index: idx }) => (
               <NextMoveCard
-                exercise={ex}
-                onPress={() => jumpToExercise(currentIndex + 1 + idx)}
+                exercise={exercises[st.exerciseIndex]}
+                step={st}
+                seconds={stepSeconds(exercises[st.exerciseIndex], undefined)}
+                onPress={() => jumpToStep(stepIndex + 1 + idx)}
               />
             )}
             showsHorizontalScrollIndicator={false}
@@ -985,7 +1037,7 @@ export default function ActiveWorkoutScreen() {
         ) : (
           <View style={styles.allDoneRow}>
             <Ionicons name="checkmark-circle" size={24} color="#22C55E" />
-            <Text style={styles.allDoneText}>Last exercise!</Text>
+            <Text style={styles.allDoneText}>Last set!</Text>
           </View>
         )}
       </ScrollView>
@@ -997,14 +1049,14 @@ export default function ActiveWorkoutScreen() {
           <Pressable
             style={styles.skipBtn}
             onPress={skipBack}
-            disabled={currentIndex === 0}
+            disabled={stepIndex === 0}
             accessibilityRole="button"
             accessibilityLabel="Previous exercise"
           >
             <Ionicons
               name="play-back"
               size={20}
-              color={currentIndex === 0 ? 'rgba(255,255,255,0.3)' : '#FFF'}
+              color={stepIndex === 0 ? 'rgba(255,255,255,0.3)' : '#FFF'}
             />
           </Pressable>
 
@@ -1015,13 +1067,14 @@ export default function ActiveWorkoutScreen() {
               isWorkoutDone && { backgroundColor: '#22C55E' },
             ]}
             accessibilityRole="button"
-            accessibilityLabel={centerButtonLabel(isWorkoutDone, exerciseComplete, isPlaying)}
+            accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying)}
             onPress={isWorkoutDone ? async () => {
               const elapsedSeconds = Math.max(
                 1,
                 Math.round((Date.now() - new Date(workoutStartRef.current).getTime()) / 1000)
               );
-              const completionRatio = totalExercises > 0 ? completedCount / totalExercises : 1;
+              // The step on screen counts as done: finishing it is what ends the workout.
+              const completionRatio = allStepsCount > 0 ? Math.min(1, (doneBeforeCount + new Set([...passedSteps, stepIndex]).size) / allStepsCount) : 1;
               const caloriesBurned = Math.round(
                 (selectedWorkout?.calories ?? Math.round(elapsedSeconds * 0.15)) * completionRatio
               );
@@ -1112,11 +1165,12 @@ export default function ActiveWorkoutScreen() {
           >
             <Ionicons name="close" size={28} color="#FFF" />
           </Pressable>
-          {currentVideoUrl && (
-            <Image
-              source={{ uri: currentVideoUrl }}
+          {hasDemo && (
+            <ExerciseDemo
+              videoUrl={currentMedia.videoUrl}
+              imageUrl={currentMedia.imageUrl}
               style={styles.fullscreenVideo}
-              resizeMode="contain"
+              fit="contain"
             />
           )}
         </View>
@@ -1463,21 +1517,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#000',
-  },
-  prescriptionDetail: {
-    fontSize: 12,
-    color: '#333',
-    marginTop: 4,
-  },
-  prescriptionReason: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
-  },
-  effortLegend: {
-    fontSize: 11,
-    color: '#666',
-    marginBottom: 8,
   },
   setRow: {
     flexDirection: 'row',
