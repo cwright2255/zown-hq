@@ -2,6 +2,7 @@ import React, { useMemo, useCallback } from 'react';
 import { View, Pressable, Text, StyleSheet, Platform } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { navBottomOffset, NAV_BAR_HEIGHT } from '@/lib/bottomNavigationLayout';
 
 /* ââ Tab configurations ââ */
 
@@ -130,8 +131,8 @@ export default function BottomNavigation() {
   );
 
   return (
-    <View style={styles.wrapper}>
-      <View style={styles.bar}>
+    <View style={styles.wrapper} testID="bottom-navigation">
+      <View style={styles.bar} testID="bottom-navigation-bar">
         {tabs.map((tab, idx) => (
           <TabItem
             key={tab.key}
@@ -149,7 +150,7 @@ export default function BottomNavigation() {
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 28 : 16,
+    bottom: navBottomOffset(Platform.OS),
     left: 20,
     right: 20,
     alignItems: 'center',
@@ -158,6 +159,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#FFF',
     borderRadius: 32,
+    // lib/bottomNavigationLayout.js tells the screens with a bar of their own how much room this takes.
+    minHeight: NAV_BAR_HEIGHT,
     paddingVertical: 8,
     paddingHorizontal: 6,
     alignItems: 'flex-end',

@@ -18,6 +18,7 @@ import { dayLabel } from '@/lib/mealCopy';
 import { useUserStore } from '@/store/userStore';
 import { localDateKey } from '@/lib/localDate';
 import { MEAL_SLOTS, slotForHour } from '@/lib/foodLog';
+import { navClearance } from '@/lib/bottomNavigationLayout';
 import { tokens } from '../../../theme/tokens';
 
 // Ingredients are saved as objects ({id, name, amount, unit}, the shape
@@ -29,6 +30,11 @@ const UNIT_CHOICES = [
   { id: 'us', label: 'US' },
   { id: 'metric', label: 'Metric' },
 ];
+
+// The meal choice and Log This Meal are pinned to the bottom. The floating bottom navigation is on this screen, so they stand above it
+// (navClearance), not under it; and the scrolling content ends above them. The bar is the row of meal pills (about 34), 10, and the 56 button;
+// 104 leaves room for a larger text size.
+const ACTION_BAR_HEIGHT = 104;
 
 export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -137,7 +143,7 @@ export default function RecipeDetailScreen() {
   return (
     <View style={styles.container}>
       <ScreenHeader showBack rightAction={<GroceryListButton />} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 190 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: navClearance(Platform.OS) + ACTION_BAR_HEIGHT + 16 }}>
         {recipe.image ? (
           <Image source={{ uri: recipe.image }} style={styles.image} />
         ) : (
@@ -273,7 +279,7 @@ export default function RecipeDetailScreen() {
         </View>
       </ScrollView>
 
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, { bottom: navClearance(Platform.OS) }]} testID="recipe-action-bar">
         <View style={styles.slotRow}>
           {MEAL_SLOTS.map((slot) => {
             const active = slotId === slot.id;
@@ -378,7 +384,8 @@ const styles = StyleSheet.create({
   },
   stepText: { color: '#000000', fontSize: 14, flex: 1, lineHeight: 20 },
   noSteps: { color: '#999999', fontSize: 14, lineHeight: 20 },
-  bottomBar: { position: 'absolute', left: 16, right: 16, bottom: 24 },
+  // The distance from the bottom is set on the screen (navClearance): above the floating navigation.
+  bottomBar: { position: 'absolute', left: 16, right: 16 },
   slotRow: { flexDirection: 'row', gap: 8, marginBottom: 10, justifyContent: 'center' },
   slotPill: {
     paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999,

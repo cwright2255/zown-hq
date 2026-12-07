@@ -20,6 +20,10 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({ id: 'w1' }),
 }), { virtual: true });
+// The notch and the home indicator: an iPhone's (47 at the top, 34 at the bottom), so the layout's use of them is played too.
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}), { virtual: true });
 jest.mock('@expo/vector-icons', () => {
   const { Text } = require('react-native');
   return { Ionicons: () => <Text>icon</Text> };

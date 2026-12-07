@@ -2566,3 +2566,30 @@ Check on the phone:
 - **The fat of that bar still shows 0 g**, as its record lists no fat. That is a different thing from the sodium and is not changed here.
 - **If the video box stays empty** (the figure shows), the lookup found nothing for that exercise, or the exercise service did not answer. The timer works either way. That is not changed by this update.
 - **Going back.** `git revert` the commit and `eas update` again. Nothing is saved in a new place except the count of sets done in a workout left part way, which the old app ignores.
+
+## The workout screen's layout, and the recipe page's bottom bar (once, on the first update with it)
+
+The active workout screen is laid out on an 8-pt grid with every control at least 44 pt (lib/workoutLayout.js), and the recipe page's meal choice and Log This Meal stand above the floating navigation
+(lib/bottomNavigationLayout.js). `__tests__/activeWorkoutLayout.test.jsx` and `__tests__/recipeActionBar.test.jsx` check the numbers on the real screens; they cannot say how it looks.
+
+Check on the phone (an iPhone with a notch and no home button, and a small phone or an Android phone if you have one):
+
+- [ ] Active workout: the back arrow and the three dots are well below the clock and the notch, and both are easy to hit with a thumb, including a little to the side of the icon.
+- [ ] The demo box is about a third of the screen. Under it, without scrolling, you can see "Round 1 of 3", the target, the Set row with the two boxes, and the Easy / OK / Hard buttons.
+- [ ] A square demo clip (most GIFs) shows the whole movement, head to feet, with dark bars at the sides, not cropped. The timer and the full-screen button are still over the box.
+- [ ] The weight and reps boxes are big enough to tap and type in (48 high). Easy, OK and Hard are three equal buttons on a row of their own, with a small gap between them.
+- [ ] The left edge lines up all the way down: the demo box, the exercise name, "Round 1 of 3", the target, the inputs, Workout Progress, Next Moves and the first card.
+- [ ] The black control pill floats above the home-indicator line at the bottom (not touching it), and the three buttons on it are easy to hit.
+- [ ] Scroll to the bottom: the Next Moves cards come up clear above the pill, none of them hidden behind it.
+- [ ] On a small phone (iPhone SE), the set to log is still above the pill, or needs only a small scroll if the exercise has the Check my form link.
+- [ ] Tap the full-screen button: the close button is below the notch, easy to hit. Tap the three dots: the menu opens just under them.
+- [ ] Recipe page (open any saved recipe, scroll to the Instructions): the four meal pills (Breakfast, Lunch, Dinner, Snack) and Log This Meal are fully above the navigation bar, with a small gap, and the middle (Home)
+      button does not cover any of them. Tap each pill and Log This Meal: they work.
+- [ ] Scroll to the end of the recipe: the last instruction card is fully visible above the pills, not behind them.
+- [ ] Turn the phone's text size up to the largest: the pills and the button may be taller, but the last instruction card can still be scrolled clear of them.
+
+**Things this does not do**
+
+- **The other screens are not changed.** Only the active workout page and the recipe page. The other screens with a bar at the bottom either hide the navigation or already stand above it.
+- **The demo is a third of the screen, not a fixed size.** That is a choice (it keeps the set to log in view), not a rule from Apple or Google. If you want the demo bigger, the share is `DEMO.share` in lib/workoutLayout.js.
+- **Going back.** `git revert` the commit and `eas update` again. Nothing is saved.

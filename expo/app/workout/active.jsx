@@ -12,7 +12,9 @@ import {
   ActivityIndicator,
   TextInput,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useWorkoutStore } from '@/store/workoutStore';
@@ -37,6 +39,7 @@ import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
 import { logWorkoutStarted, logWorkoutCompleted, logFirstWorkoutCompleted } from '@/src/services/analytics';
 import { isFirstFinishedWorkout } from '@/lib/firstWorkout';
 import { centerButtonLabel } from '@/lib/centerButtonLabel';
+import { SPACE, SCREEN_MARGIN, MIN_TAP, ROW_HEIGHT, PILL, demoHeight, headerTop, pillBottom, scrollBottomPadding } from '@/lib/workoutLayout';
 
 // Real workouts don't always carry an explicit hold-time per exercise (strength
 // moves are sets x reps, performed at the user's own pace) — this estimates a
@@ -166,6 +169,9 @@ function MenuOption({ icon, label, onPress, danger }) {
 
 export default function ActiveWorkoutScreen() {
   const router = useRouter();
+  // The room the screen has: the notch and home indicator, and the height of the window (lib/workoutLayout.js has the rules).
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams();
   const workoutId = typeof params.id === 'string' ? params.id : '';
 
@@ -837,8 +843,10 @@ export default function ActiveWorkoutScreen() {
           button anywhere that ever called setShowMenu(true), same for
           the exit-confirm flow this back button now opens instead of
           leaving the workout with no confirmation. */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: headerTop(insets.top) }]} testID="workout-header">
         <Pressable
+          style={styles.headerBtn}
+          testID="workout-back"
           onPress={() => setShowExitConfirm(true)}
           accessibilityRole="button"
           accessibilityLabel="Back"
@@ -846,7 +854,7 @@ export default function ActiveWorkoutScreen() {
         >
           <Ionicons name="chevron-back" size={26} color="#000" />
         </Pressable>
-        <Pressable onPress={() => setShowMenu(true)} accessibilityRole="button" accessibilityLabel="Workout menu">
+        <Pressable style={styles.headerBtn} testID="workout-menu" onPress={() => setShowMenu(true)} accessibilityRole="button" accessibilityLabel="Workout menu">
           <Ionicons name="ellipsis-vertical" size={22} color="#000" />
         </Pressable>
       </View>
@@ -856,6 +864,9 @@ export default function ActiveWorkoutScreen() {
       {formCheckExerciseId && (
         <Pressable
           style={styles.formCheckLink}
+          testID="form-check-link"
+          hitSlop={SPACE.sm}
+          accessibilityRole="button"
           onPress={() => router.push(`/workout/form-check?exercise=${formCheckExerciseId}`)}
         >
           <Ionicons name="camera-outline" size={16} color="#FFF" />
@@ -865,17 +876,18 @@ export default function ActiveWorkoutScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPadding(insets.bottom) }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Video / demo area */}
-        <View style={styles.videoArea}>
+        {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The whole movement shows (a square
+            clip is not cropped to fit the shorter box); the box's dark background fills what is left. */}
+        <View style={[styles.videoArea, { height: demoHeight(windowHeight) }]} testID="video-area">
           {hasDemo ? (
             <ExerciseDemo
               videoUrl={currentMedia.videoUrl}
               imageUrl={currentMedia.imageUrl}
               style={StyleSheet.absoluteFillObject}
-              fit="cover"
+              fit="contain"
               onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
             />
           ) : (
@@ -889,6 +901,8 @@ export default function ActiveWorkoutScreen() {
           {/* Fullscreen button, only enabled once a real demo video is loaded */}
           <Pressable
             style={styles.fullscreenBtn}
+            testID="fullscreen-demo"
+            hitSlop={SPACE.sm}
             onPress={() => setShowFullscreenVideo(true)}
             disabled={!hasDemo}
             accessibilityRole="button"
@@ -929,7 +943,7 @@ export default function ActiveWorkoutScreen() {
           const isLogging = loggingSetKey === inputKey;
           const text = target ? prescriptionText(target, { bodyweight: isBodyweight, unit: weightUnit }) : null;
           return (
-            <View style={styles.setLogSection}>
+            <View style={styles.setLogSection} testID="set-log-section">
               <Text style={styles.setLogTitle}>{`Round ${currentStep.round} of ${totalRounds}`}</Text>
               {text && (
                 <View style={styles.prescriptionCard}>
@@ -946,51 +960,60 @@ export default function ActiveWorkoutScreen() {
                   </Text>
                 </View>
               ) : (
-                <View style={styles.setRow}>
-                  <Text style={styles.setRowLabel} testID="set-row-label">Set {setIndex + 1}</Text>
-                  {!isBodyweight && (
-                    <>
+                <>
+                  {/* Row one: the set, and the weight and reps to type. Row two: how it felt, three equal buttons across the width. */}
+                  <View style={styles.setRow}>
+                    <Text style={styles.setRowLabel} testID="set-row-label">Set {setIndex + 1}</Text>
+                    <View style={styles.setInputs}>
+                      {!isBodyweight && (
+                        <>
+                          <TextInput
+                            style={styles.setInput}
+                            testID="set-weight-input"
+                            placeholder={weightUnit}
+                            placeholderTextColor="#666"
+                            keyboardType="numeric"
+                            value={input.weight ?? (target ? String(target.weight) : '')}
+                            onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'weight', v)}
+                          />
+                          <Text style={styles.setInputX}>x</Text>
+                        </>
+                      )}
                       <TextInput
                         style={styles.setInput}
-                        placeholder={weightUnit}
+                        testID="set-reps-input"
+                        placeholder={placeholderReps != null ? String(placeholderReps) : ''}
                         placeholderTextColor="#666"
                         keyboardType="numeric"
-                        value={input.weight ?? (target ? String(target.weight) : '')}
-                        onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'weight', v)}
+                        value={input.reps ?? (target ? String(target.targetReps) : '')}
+                        onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'reps', v)}
                       />
-                      <Text style={styles.setInputX}>x</Text>
-                    </>
-                  )}
-                  <TextInput
-                    style={styles.setInput}
-                    placeholder={placeholderReps != null ? String(placeholderReps) : ''}
-                    placeholderTextColor="#666"
-                    keyboardType="numeric"
-                    value={input.reps ?? (target ? String(target.targetReps) : '')}
-                    onChangeText={(v) => updateSetInput(currentExercise.id, setIndex, 'reps', v)}
-                  />
+                    </View>
+                  </View>
                   {isLogging ? (
-                    <ActivityIndicator size="small" color="#000" style={{ marginLeft: 8 }} />
+                    <View style={styles.rpeButtons} testID="rate-row">
+                      <ActivityIndicator size="small" color="#000" />
+                    </View>
                   ) : (
-                    <View style={styles.rpeButtons}>
-                      <Pressable style={[styles.rpeBtn, styles.rpeBtnEasy]} onPress={() => handleLogSet(currentExercise, setIndex, 'easy')}>
+                    <View style={styles.rpeButtons} testID="rate-row">
+                      <Pressable testID="rate-easy" accessibilityRole="button" style={[styles.rpeBtn, styles.rpeBtnEasy]} onPress={() => handleLogSet(currentExercise, setIndex, 'easy')}>
                         <Text style={styles.rpeBtnText}>Easy</Text>
                       </Pressable>
-                      <Pressable style={[styles.rpeBtn, styles.rpeBtnModerate]} onPress={() => handleLogSet(currentExercise, setIndex, 'moderate')}>
+                      <Pressable testID="rate-ok" accessibilityRole="button" style={[styles.rpeBtn, styles.rpeBtnModerate]} onPress={() => handleLogSet(currentExercise, setIndex, 'moderate')}>
                         <Text style={styles.rpeBtnText}>OK</Text>
                       </Pressable>
-                      <Pressable style={[styles.rpeBtn, styles.rpeBtnHard]} onPress={() => handleLogSet(currentExercise, setIndex, 'hard')}>
+                      <Pressable testID="rate-hard" accessibilityRole="button" style={[styles.rpeBtn, styles.rpeBtnHard]} onPress={() => handleLogSet(currentExercise, setIndex, 'hard')}>
                         <Text style={styles.rpeBtnText}>Hard</Text>
                       </Pressable>
                     </View>
                   )}
-                </View>
+                </>
               )}
             </View>
           );
         })()}
         {/* Ã¢ÂÂÃ¢ÂÂ Exercise progress bar Ã¢ÂÂÃ¢ÂÂ */}
-        <View style={styles.progressSection}>
+        <View style={styles.progressSection} testID="progress-section">
           <View style={styles.progressRow}>
             <Text style={styles.progressLabel}>Workout Progress</Text>
             <Text style={styles.progressCount}>
@@ -1008,7 +1031,7 @@ export default function ActiveWorkoutScreen() {
         </View>
 
         {/* Ã¢ÂÂÃ¢ÂÂ Next moves Ã¢ÂÂÃ¢ÂÂ */}
-        <View style={styles.nextMovesHeader}>
+        <View style={styles.nextMovesHeader} testID="next-moves-header">
           <Text style={styles.nextMovesTitle}>Next Moves</Text>
           <Text style={styles.nextMovesCount}>
             {stepIndex + 1}/{steps.length}
@@ -1044,8 +1067,8 @@ export default function ActiveWorkoutScreen() {
       </ScrollView>
 
       {/* Ã¢ÂÂÃ¢ÂÂ Floating control pill Ã¢ÂÂÃ¢ÂÂ */}
-      <View style={styles.floatingControlsWrapper}>
-        <View style={styles.floatingPill}>
+      <View style={[styles.floatingControlsWrapper, { bottom: pillBottom(insets.bottom) }]} testID="floating-controls">
+        <View style={styles.floatingPill} testID="floating-pill">
           {/* Skip back */}
           <Pressable
             style={styles.skipBtn}
@@ -1159,7 +1182,7 @@ export default function ActiveWorkoutScreen() {
       >
         <View style={styles.fullscreenVideoContainer}>
           <Pressable
-            style={styles.fullscreenCloseBtn}
+            style={[styles.fullscreenCloseBtn, { top: headerTop(insets.top) }]}
             onPress={() => setShowFullscreenVideo(false)}
             accessibilityRole="button"
             accessibilityLabel="Close full screen demo"
@@ -1185,7 +1208,7 @@ export default function ActiveWorkoutScreen() {
         onRequestClose={() => setShowMenu(false)}
       >
         <Pressable
-          style={styles.menuBackdrop}
+          style={[styles.menuBackdrop, { paddingTop: headerTop(insets.top) + MIN_TAP }]}
           onPress={() => setShowMenu(false)}
         >
           <View style={styles.menuCard}>
@@ -1354,17 +1377,25 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 120,
+    // The screen sets this from the safe area (scrollBottomPadding); this is the value with no inset.
+    paddingBottom: scrollBottomPadding(0),
   },
 
   /* Header */
+  // The top padding is set from the safe area on the screen (headerTop). Each button is a 44 x 44 target; the icon sits in its middle, so with 8 of
+  // padding the arrow lines up with the 16 margin of the blocks below.
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 50 : 40,
-    marginBottom: 8,
+    paddingHorizontal: SPACE.sm,
+    marginBottom: SPACE.sm,
+  },
+  headerBtn: {
+    width: MIN_TAP,
+    height: MIN_TAP,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   /* Exercise title */
@@ -1372,22 +1403,24 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '800',
     color: '#000',
-    paddingHorizontal: 20,
-    marginBottom: 16,
+    paddingHorizontal: SCREEN_MARGIN,
+    marginBottom: SPACE.md,
   },
 
+  // A 32-high pill; the hitSlop on it makes the target 48.
   formCheckLink: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 6,
-    marginHorizontal: 20,
-    marginTop: -8,
-    marginBottom: 16,
+    gap: SPACE.sm,
+    marginHorizontal: SCREEN_MARGIN,
+    marginTop: -SPACE.sm,
+    marginBottom: SPACE.md,
     backgroundColor: '#000',
     borderRadius: 16,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    minHeight: 32,
+    paddingVertical: SPACE.xs,
+    paddingHorizontal: SPACE.md,
   },
   formCheckLinkText: {
     fontSize: 12,
@@ -1396,9 +1429,9 @@ const styles = StyleSheet.create({
   },
 
   /* Video area Ã¢ÂÂ CHANGE 1: taller */
+  // The height is set on the screen (demoHeight): about a third of the window.
   videoArea: {
-    marginHorizontal: 16,
-    height: 380,
+    marginHorizontal: SCREEN_MARGIN,
     borderRadius: 16,
     backgroundColor: '#1A1A1A',
     overflow: 'hidden',
@@ -1456,12 +1489,12 @@ const styles = StyleSheet.create({
   },
   fullscreenCloseBtn: {
     position: 'absolute',
-    top: 50,
-    right: 20,
+    // The top is set from the safe area on the screen (headerTop).
+    right: SPACE.md,
     zIndex: 10,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: MIN_TAP,
+    height: MIN_TAP,
+    borderRadius: MIN_TAP / 2,
     backgroundColor: 'rgba(255,255,255,0.2)',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1473,9 +1506,8 @@ const styles = StyleSheet.create({
 
   /* CHANGE 3: Progress bar */
   progressSection: {
-    paddingHorizontal: 20,
-    marginTop: 16,
-    marginBottom: 8,
+    paddingHorizontal: SCREEN_MARGIN,
+    marginTop: SPACE.lg,
   },
   progressRow: {
     flexDirection: 'row',
@@ -1496,78 +1528,88 @@ const styles = StyleSheet.create({
 
   /* Real, new: set logging */
   setLogSection: {
-    paddingHorizontal: 20,
-    marginTop: 8,
-    marginBottom: 8,
+    paddingHorizontal: SCREEN_MARGIN,
+    marginTop: SPACE.md,
   },
   setLogTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: '#000',
-    marginBottom: 10,
+    marginBottom: SPACE.sm,
   },
   prescriptionCard: {
     backgroundColor: '#F5F5F5',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#000',
     padding: 12,
-    marginBottom: 12,
+    marginBottom: SPACE.md,
   },
   prescriptionTarget: {
     fontSize: 14,
     fontWeight: '700',
     color: '#000',
   },
+  // Row one: the set's name on the left, the weight and reps to type on the right (48 high).
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
+    justifyContent: 'space-between',
+    marginBottom: SPACE.md,
   },
   setRowLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: '#000',
-    width: 48,
+  },
+  setInputs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACE.sm,
   },
   setInput: {
-    width: 56,
-    height: 36,
+    width: 80,
+    height: ROW_HEIGHT,
     borderWidth: 1,
     borderColor: '#DDD',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    fontSize: 14,
+    borderRadius: 12,
+    paddingHorizontal: SPACE.sm,
+    fontSize: 16,
+    textAlign: 'center',
     color: '#000',
   },
   setInputX: {
-    fontSize: 14,
+    fontSize: 16,
     color: '#666',
   },
+  // Row two: Easy, OK and Hard, three equal buttons across the width, 48 high with 8 between them.
   rpeButtons: {
     flexDirection: 'row',
-    gap: 6,
-    marginLeft: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACE.sm,
+    minHeight: ROW_HEIGHT,
   },
   rpeBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
+    flex: 1,
+    height: ROW_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
   },
   rpeBtnEasy: { backgroundColor: '#34C759' },
   rpeBtnModerate: { backgroundColor: '#8E8E93' },
   rpeBtnHard: { backgroundColor: '#FF3B30' },
   rpeBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: '#FFF',
   },
   setRowDone: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
+    gap: SPACE.sm,
+    minHeight: ROW_HEIGHT,
   },
   setRowDoneText: {
     fontSize: 13,
@@ -1591,8 +1633,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    marginTop: 20,
+    paddingHorizontal: SCREEN_MARGIN,
+    marginTop: SPACE.lg,
     marginBottom: 12,
   },
   nextMovesTitle: {
@@ -1605,16 +1647,15 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   nextMovesCarousel: {
-    paddingLeft: 20,
-    paddingRight: 6,
+    paddingLeft: SCREEN_MARGIN,
   },
   /* CHANGE 2: bigger cards */
   nextCard: {
-    width: 170,
-    marginRight: 14,
+    width: 168,
+    marginRight: SPACE.md,
   },
   nextCardThumb: {
-    height: 110,
+    height: 112,
     borderRadius: 12,
     backgroundColor: '#E8E8E8',
     justifyContent: 'center',
@@ -1634,19 +1675,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#000',
-    marginTop: 6,
+    marginTop: SPACE.sm,
   },
   nextCardDuration: {
     fontSize: 12,
     color: '#999',
-    marginTop: 2,
+    marginTop: SPACE.xs,
   },
   allDoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    marginTop: 4,
+    gap: SPACE.sm,
+    paddingHorizontal: SCREEN_MARGIN,
+    marginTop: SPACE.xs,
   },
   allDoneText: {
     fontSize: 15,
@@ -1655,9 +1696,9 @@ const styles = StyleSheet.create({
   },
 
   /* CHANGE 4: Floating control pill */
+  // The distance from the bottom is set on the screen (pillBottom): above the home indicator.
   floatingControlsWrapper: {
     position: 'absolute',
-    bottom: 30,
     left: 0,
     right: 0,
     alignItems: 'center',
@@ -1666,10 +1707,10 @@ const styles = StyleSheet.create({
   floatingPill: {
     flexDirection: 'row',
     backgroundColor: '#000',
-    borderRadius: 30,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    gap: 20,
+    borderRadius: PILL.height / 2,
+    paddingVertical: PILL.padding,
+    paddingHorizontal: SPACE.md,
+    gap: PILL.gap,
     alignItems: 'center',
     ...Platform.select({
       ios: {
@@ -1687,13 +1728,17 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  // The two skip buttons are 44 x 44 targets with a 20-pt icon in the middle.
   skipBtn: {
-    padding: 8,
+    width: PILL.sideSize,
+    height: PILL.sideSize,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   centerBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: PILL.centerSize,
+    height: PILL.centerSize,
+    borderRadius: PILL.centerSize / 2,
     backgroundColor: '#FFF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1705,8 +1750,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'flex-start',
     alignItems: 'flex-end',
-    paddingTop: Platform.OS === 'ios' ? 90 : 80,
-    paddingRight: 16,
+    // The top is set from the safe area on the screen: just under the menu button.
+    paddingRight: SPACE.md,
   },
   menuCard: {
     backgroundColor: '#FFF',
@@ -1732,8 +1777,9 @@ const styles = StyleSheet.create({
   menuOption: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: MIN_TAP,
     paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: SPACE.md,
     borderBottomWidth: 1,
     borderBottomColor: '#F0F0F0',
   },
