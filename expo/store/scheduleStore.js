@@ -17,6 +17,7 @@ import {
   MAX_EVENTS, buildEvent, mergeEvents, occursOn, pruneEvents, sanitizeEvents, withDone, withoutOccurrence,
 } from '@/lib/calendarEvents';
 import { localDateKey } from '@/lib/localDate';
+import { isProgramSessionId, planProgramEvents } from '@/lib/programSchedule';
 
 const stamp = () => new Date().toISOString();
 const failure = (error) => ({ ok: false, error });
@@ -87,6 +88,37 @@ export const useScheduleStore = create(
           set({ events: next });
           const kept = new Set(next.map((e) => e.id));
           return fresh.filter((e) => kept.has(e.id));
+        },
+
+        // A Training Program's sessions, put on the calendar by the AI coach (lib/programSchedule.js lays them out). A session that is already
+        // there is moved to its new day instead of being added a second time, one ticked off is left alone, and a later session the new
+        // schedule no longer has is taken off. Only this program's own sessions (by id) are ever touched.
+        setProgramEvents: (programId, incoming) => {
+          const now = stamp();
+          const fresh = sanitizeEvents(
+            (incoming || [])
+              .filter((e) => e && typeof e === 'object' && isProgramSessionId(programId, e.id))
+              .map((e) => ({ ...e, source: 'coach', updatedAt: now }))
+          );
+          const plan = planProgramEvents(get().events, programId, fresh, Date.now());
+          const gone = new Set(plan.removeIds);
+          const moved = new Map(plan.move.map((e) => [e.id, e]));
+          const next = pruneEvents([
+            ...get()
+              .events.filter((e) => !gone.has(e.id))
+              .map((e) => (moved.has(e.id) ? { ...moved.get(e.id), remindMinutes: e.remindMinutes } : e)),
+            ...plan.add,
+          ]);
+          if (plan.add.length > 0 || plan.move.length > 0 || gone.size > 0) set({ events: next });
+          const kept = new Set(next.map((e) => e.id));
+          const onCalendar = (list) => list.filter((e) => kept.has(e.id)).length;
+          return {
+            added: onCalendar(plan.add),
+            moved: onCalendar(plan.move),
+            same: plan.same.length,
+            removed: gone.size,
+            skippedDone: plan.skippedDone.length,
+          };
         },
 
         // A new event from the form.

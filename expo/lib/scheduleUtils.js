@@ -83,7 +83,8 @@ export function buildEventRecords(events, workoutIdsByName = {}, makeId = defaul
   return (events || []).map((e) => {
     const workoutId = e.workoutName ? workoutIdsByName[e.workoutName.toLowerCase()] : undefined;
     return {
-      id: makeId(),
+      // A coach event that comes with an id (a Training Program's session, lib/programSchedule.js) keeps it, so asking again moves it.
+      id: e.id || makeId(),
       title: e.title,
       kind: e.kind,
       start: e.start,

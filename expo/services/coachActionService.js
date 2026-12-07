@@ -8,6 +8,8 @@
 //   schedule       -> store/scheduleStore.js (shows on the Calendar); the phone's
 //                     reminders are then set from the calendar
 //                     (services/calendarReminders.js)
+//   schedule_program -> the same, for a Training Program's sessions on the days
+//                     the person chose; asking again moves them, not repeats them
 //   nutrition_plan -> store/nutritionStore.js daily targets, and each meal
 //                     as a Calendar event
 //   goal           -> store/goalsStore.js (shows on the Progress tab)
@@ -55,6 +57,22 @@ async function addToCalendar(events, workoutIdsByName) {
   return { count: kept.length, reminders: scheduled, remindersBlocked: blocked && wantsReminder };
 }
 
+// A Training Program's sessions go on the calendar with a fixed id each, so a program put there before is moved, not added twice.
+async function addProgramToCalendar(action) {
+  const records = buildEventRecords(action.events);
+  const wantsReminder = records.some(
+    (r) => r.remindMinutes !== null && new Date(r.start).getTime() - r.remindMinutes * 60 * 1000 > Date.now()
+  );
+  if (wantsReminder) await askForReminderPermission();
+
+  const result = useScheduleStore.getState().setProgramEvents(action.programId, records);
+  const count = result.added + result.moved + result.same;
+  if (count === 0 && result.skippedDone === 0) throw new Error('no session was added to the calendar');
+
+  const { scheduled, blocked } = await reconcileReminders();
+  return { ...result, count, reminders: scheduled, remindersBlocked: blocked && wantsReminder };
+}
+
 /**
  * @param {object[]} actions  output of normalizeActions().actions
  * @param {object} user       the signed-in user (uses user.uid)
@@ -89,6 +107,20 @@ export async function executeCoachActions(actions, user) {
         remindersBlocked = remindersBlocked || result.remindersBlocked;
         done.push(`added ${plural(result.count, 'event')} to your calendar`);
         links.push({ label: 'Open Calendar', route: '/calendar' });
+      } else if (action.type === 'schedule_program') {
+        if (!calendarOn) {
+          calendarSkipped = true;
+          continue;
+        }
+        const result = await addProgramToCalendar(action);
+        remindersBlocked = remindersBlocked || result.remindersBlocked;
+        let line = `put ${action.programTitle} on your calendar (${plural(result.count, 'session')})`;
+        const extras = [];
+        if (result.moved > 0) extras.push(`${result.moved} that ${result.moved === 1 ? 'was' : 'were'} already there ${result.moved === 1 ? 'was' : 'were'} moved to the new days`);
+        if (result.removed > 0) extras.push(`${plural(result.removed, 'later session')} it no longer needs ${result.removed === 1 ? 'was' : 'were'} taken off`);
+        if (extras.length > 0) line += `, and ${extras.join(' and ')}`;
+        done.push(line);
+        if (!links.some((l) => l.route === '/calendar')) links.push({ label: 'Open Calendar', route: '/calendar' });
       } else if (action.type === 'goal') {
         let saved = 0;
         for (const goal of action.goals) {

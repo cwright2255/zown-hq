@@ -14,12 +14,14 @@ import { useScheduleStore } from '../store/scheduleStore';
 import { useHealthStore } from '../store/healthStore';
 import { useWorkoutStore } from '../store/workoutStore';
 import { useRunningStore } from '../store/runningStore';
+import { useRecipeStore } from '../store/recipeStore';
 import { useHikingStore } from '../store/hikingStore';
 import { getActiveFast, getFastHistory } from './fastingService';
 import { upcomingOccurrences } from '../lib/calendarEvents';
 import { formatEventWhen } from '../lib/coachActions';
 import { buildProfile, buildSnapshotMessage, dayTotals } from '../lib/userProfileData';
 import { buildSignalLines } from '../lib/coachSignals';
+import { buildCatalogMessage } from '../lib/coachCatalog';
 import { computeCalorieMetrics, estimateCaloriesFromSteps } from '../lib/calorieMetrics';
 import { eatGoal, burnGoal } from '../lib/calorieGoals';
 import { localDateKey } from '../lib/localDate';
@@ -33,7 +35,32 @@ export function loadSnapshotSources(uid) {
     useWeightLogStore.getState().loadLogs(uid),
     useBodyCompositionStore.getState().loadScans(uid),
     useGoalsStore.getState().loadGoals(uid),
+    // The saved recipes the Coach is told about (buildCatalogFromStores); the store keeps them only for the screens that show them.
+    useRecipeStore.getState().loadRecipes(uid),
   ]);
+}
+
+/**
+ * The message that tells the Coach about the training programs and saved recipes (lib/coachCatalog.js), read fresh; null when there is
+ * nothing to tell or it could not be read.
+ */
+export function buildCatalogFromStores({ calendar = true } = {}) {
+  return safe(
+    () => buildCatalogMessage({
+      completedWorkouts: useWorkoutStore.getState().completedWorkouts,
+      recipes: useRecipeStore.getState().savedRecipes,
+      calendar,
+    }),
+    null
+  );
+}
+
+/** What normalizeActions needs to lay a program out on the person's calendar: the workouts they have finished and the events already there. */
+export function readPlanningContext() {
+  return {
+    completedWorkouts: safe(() => useWorkoutStore.getState().completedWorkouts, []),
+    calendarEvents: safe(() => useScheduleStore.getState().events, []),
+  };
 }
 
 // The fast that is running and the recent finished ones live in Firestore, not in a store, so they are read once when

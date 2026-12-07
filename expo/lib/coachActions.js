@@ -19,6 +19,10 @@
 // whole thing is unit tested.
 
 import { getDietProfile } from './dietProfile';
+import { WORKOUT_PROGRAMS } from '../data/workoutPrograms';
+import {
+  buildProgramSchedule, clockLabel, parseClock, parseWeekdays, planProgramEvents, programDaysPerWeek, shortDate, weekdayLabel,
+} from './programSchedule';
 
 export const ACTION_TAG = 'zown_action';
 
@@ -44,6 +48,8 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 const SCHEDULE_SHAPE =
   '{"type":"schedule","events":[{"title":string,"kind":"workout"|"run"|"nutrition"|"other","date":"YYYY-MM-DD","time":"HH:mm" in 24-hour time,"notes":string,"workout":the name of a workout from the same block, optional}]} - at most 30 events; write every repeat out as its own event.';
+const SCHEDULE_PROGRAM_SHAPE =
+  '{"type":"schedule_program","programId":the id of one of the app\'s training programs (you are told their ids),"weekdays":["Mon","Wed","Fri"],"startDate":"YYYY-MM-DD" optional,"time":"HH:mm" in 24-hour time, optional,"startWeek":number, optional} - puts one of those programs on their calendar: one session on each chosen weekday, every week until the program ends. Never write a program\'s sessions out yourself as "schedule" events. "weekdays" must name exactly as many days as the program trains in a week, so if they have not said which days, ask first. Leave out "startDate" to start now and "startWeek" to carry on from where they are in the program; send "startWeek":1 only when they want to start it over.';
 const NUTRITION_SHAPE =
   '{"type":"nutrition_plan","dailyGoals":{"calories":number,"protein":number,"carbs":number,"fat":number},"meals":[{"date":"YYYY-MM-DD","time":"HH:mm","mealType":"breakfast"|"lunch"|"dinner"|"snack","name":string,"description":string}]} - macros in grams, at most 28 meals, and dailyGoals and meals are each optional.';
 const NUTRITION_SHAPE_NO_MEALS =
@@ -78,7 +84,7 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
     ...(calendar ? [] : [CALENDAR_OFF_INSTRUCTION]),
     'The JSON is an array of actions, each one of these shapes:',
     '{"type":"workout_plan","workouts":[{"name":string,"description":string,"exercises":[{"name":string,"sets":number,"reps":number or a range string like "8-12","restSeconds":number}]}]} - one workout per training day, at most 7 workouts and 12 exercises each.',
-    ...(calendar ? [SCHEDULE_SHAPE] : []),
+    ...(calendar ? [SCHEDULE_SHAPE, SCHEDULE_PROGRAM_SHAPE] : []),
     calendar ? NUTRITION_SHAPE : NUTRITION_SHAPE_NO_MEALS,
     '{"type":"goal","goals":[{"title":string,"target":number,"unit":string,"current":number,"deadline":"YYYY-MM-DD"}]} - a measurable goal for the Progress tab (for example {"title":"Bench press 225 lb","target":225,"unit":"lb","current":185}); at most 5 goals, and current and deadline are optional.',
     'Use everything you know about this user when you build anything: their goals, injuries, weight and target weight, how many days a week and how long they like to train, their food rules, and what is already on their calendar. Set calorie and protein targets from their weight and goal, avoid exercises that stress a listed injury, and do not double-book calendar times. If they ask for a plan without saying what it is for, build it around their stated goals.',
@@ -379,13 +385,81 @@ function normalizeNutritionPlan(raw, now, user, calendar) {
   return { action: { type: 'nutrition_plan', dailyGoals, meals, blocked }, dropped, blocked, mealsLeftOut };
 }
 
+// ---- A training program on the calendar -------------------------------------
+// The model says which program, which weekdays and (optionally) when to start; lib/programSchedule.js works out every date. Anything that
+// cannot be done is left off the card and explained to the person in a note, so a reply that sounds like an offer is not read as one.
+const programName = (program) => program.title;
+
+// The program by its id, or by its name when the model wrote that where the id goes ("Push Pull Powerhouse"): any case.
+function findProgram(value) {
+  const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!key) return null;
+  return WORKOUT_PROGRAMS.find((p) => p.id === key || p.title.toLowerCase() === key) || null;
+}
+
+function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents }) {
+  const program = findProgram(raw.programId);
+  if (!program) {
+    return { note: "I couldn't tell which of your training programs you meant, so I haven't added anything to your calendar. Tell me which one and I'll try again." };
+  }
+  const perWeek = programDaysPerWeek(program);
+  const { days, invalid } = parseWeekdays(raw.weekdays);
+  if (days.length === 0 || invalid > 0) {
+    return { note: `Which days of the week do you want ${programName(program)} on? It trains ${perWeek} days a week.` };
+  }
+  if (days.length !== perWeek) {
+    return {
+      note: `${programName(program)} trains ${perWeek} days a week, so I need exactly ${perWeek} days to put it on your calendar (you picked ${days.length}). Which ${perWeek} days do you want?`,
+    };
+  }
+
+  const startWeek = raw.startWeek === undefined || raw.startWeek === null || raw.startWeek === '' ? undefined : Number(raw.startWeek);
+  const built = buildProgramSchedule({
+    program,
+    weekdays: days,
+    startDate: typeof raw.startDate === 'string' ? raw.startDate : undefined,
+    time: raw.time,
+    startWeek: Number.isInteger(startWeek) ? startWeek : undefined,
+    completedWorkouts,
+    now,
+  });
+  if (!built.ok) {
+    if (built.reason === 'finished') {
+      return { note: `You've finished every session of ${programName(program)}, so there is nothing left of it to schedule. Say "start it over" and I'll put it on your calendar from week 1.` };
+    }
+    return { note: `I couldn't use that start date, so I haven't added ${programName(program)} to your calendar. Tell me the day you want it to start.` };
+  }
+
+  const plan = planProgramEvents(calendarEvents, program.id, built.events, now.getTime());
+  return {
+    action: {
+      type: 'schedule_program',
+      programId: program.id,
+      programTitle: program.title,
+      weekdays: days,
+      time: built.time,
+      fromWeek: built.fromWeek,
+      sessions: built.sessions,
+      firstStart: built.firstStart,
+      lastStart: built.lastStart,
+      // Sessions of this program already on the calendar that this replaces or takes off (for the card; the calendar decides again when it is done).
+      replaces: plan.move.length + plan.removeIds.length,
+      events: built.events,
+    },
+  };
+}
+
 /**
  * Validates and cleans the raw actions from extractCoachAction.
  * @returns {{ actions: object[], dropped: number, blocked: object[], calendarBlocked: number }}
  *   actions         only well-formed, bounded actions the app knows how to run
  *   dropped         items discarded (malformed, or dated in the past)
  *   blocked         meals left out because of the user's allergies / avoid list
- *   calendarBlocked events and meals left out because `calendar` is false (Settings > "Let the coach add to my calendar" is off)
+ *   calendarBlocked events, meals and programs left out because `calendar` is false (Settings > "Let the coach add to my calendar" is off)
+ *   notes           what to tell the person about a program the coach asked for that could not be put on the calendar, and what is needed
+ *
+ * `completedWorkouts` (the finished workouts) lets a program carry on from where the person is; `calendarEvents` lets the card say how many
+ * sessions of a program already on the calendar it replaces.
  */
 function normalizeGoal(raw, now) {
   if (!raw || typeof raw !== 'object') return null;
@@ -403,9 +477,13 @@ function normalizeGoal(raw, now) {
   return { title, target, unit, current, deadline };
 }
 
-export function normalizeActions(rawActions, { now = new Date(), user = null, calendar = true } = {}) {
+export function normalizeActions(rawActions, {
+  now = new Date(), user = null, calendar = true, completedWorkouts = [], calendarEvents = [],
+} = {}) {
   const actions = [];
   const blocked = [];
+  const notes = [];
+  const programsSeen = new Set();
   let dropped = 0;
   let calendarBlocked = 0;
   const difficulty = ['beginner', 'intermediate', 'advanced'].includes(user?.fitnessLevel) ? user.fitnessLevel : 'intermediate';
@@ -420,6 +498,22 @@ export function normalizeActions(rawActions, { now = new Date(), user = null, ca
       const valid = workouts.filter(Boolean);
       dropped += workouts.length - valid.length;
       if (valid.length > 0) actions.push({ type: 'workout_plan', workouts: valid });
+      return;
+    }
+
+    if (raw.type === 'schedule_program' && !calendar) {
+      calendarBlocked += 1;
+      return;
+    }
+
+    if (raw.type === 'schedule_program') {
+      const result = normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents });
+      if (result.note) notes.push(result.note);
+      // One program is put on the calendar once, however many times the model sent it.
+      if (result.action && !programsSeen.has(result.action.programId)) {
+        programsSeen.add(result.action.programId);
+        actions.push(result.action);
+      }
       return;
     }
 
@@ -460,7 +554,7 @@ export function normalizeActions(rawActions, { now = new Date(), user = null, ca
     }
   });
 
-  return { actions, dropped, blocked, calendarBlocked };
+  return { actions, dropped, blocked, calendarBlocked, notes };
 }
 
 // ---------------------------------------------------------------------------
@@ -488,6 +582,12 @@ export function describeActions(actions) {
       const shown = a.events.slice(0, 3).map((e) => `${e.title}, ${formatEventWhen(e.start)}`).join('; ');
       const more = a.events.length > 3 ? `; +${a.events.length - 3} more` : '';
       lines.push(`Add ${plural(a.events.length, 'event')} to your calendar: ${shown}${more}`);
+    } else if (a.type === 'schedule_program') {
+      const from = a.fromWeek > 1 ? `, from week ${a.fromWeek}` : '';
+      lines.push(
+        `Put ${a.programTitle} on your calendar: ${plural(a.sessions, 'session')}, ${weekdayLabel(a.weekdays)} at ${clockLabel(parseClock(a.time))}, ${shortDate(a.firstStart)} to ${shortDate(a.lastStart)}${from}`
+      );
+      if (a.replaces > 0) lines.push(`Replaces the ${plural(a.replaces, 'session')} of it already on your calendar`);
     } else if (a.type === 'goal') {
       const names = a.goals.map((g) => `${g.title}${g.deadline ? ` (by ${g.deadline})` : ''}`).join('; ');
       lines.push(`Add ${plural(a.goals.length, 'goal')} to Progress: ${names}`);
@@ -514,6 +614,7 @@ export function buildQuestion(actions) {
   if (types.size > 1) return 'Want me to go ahead and create this?';
   if (types.has('workout_plan')) return 'Want me to save this to your workouts?';
   if (types.has('schedule')) return 'Want me to add this to your calendar?';
+  if (types.has('schedule_program')) return 'Want me to put this program on your calendar?';
   if (types.has('nutrition_plan')) return 'Want me to set up this nutrition plan?';
   if (types.has('goal')) return 'Want me to add this goal to your Progress tab?';
   return 'Want me to go ahead and create this?';

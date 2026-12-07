@@ -2593,3 +2593,31 @@ Check on the phone (an iPhone with a notch and no home button, and a small phone
 - **The other screens are not changed.** Only the active workout page and the recipe page. The other screens with a bar at the bottom either hide the navigation or already stand above it.
 - **The demo is a third of the screen, not a fixed size.** That is a choice (it keeps the set to log in view), not a rule from Apple or Google. If you want the demo bigger, the share is `DEMO.share` in lib/workoutLayout.js.
 - **Going back.** `git revert` the commit and `eas update` again. Nothing is saved.
+
+## The Coach puts a training program on your calendar, on the days you choose (once, on the first update with it)
+
+You can tell the Coach "put my Push Pull program on Monday, Wednesday and Friday" and, after you say yes, every session of the program goes on the calendar. The Coach now also knows what programs the app has (name, level, the days of a week and the exercises on each,
+the sets and reps by week, and which week you are in) and the names of your saved recipes with their calories and macros; it is not told your weights or reps, your heart rate, your notes, or anything inside a recipe other than its name, time, servings and nutrition.
+The dates are worked out by the app (lib/programSchedule.js), not written by the Coach. This is an app-only change: there are no functions to deploy. `__tests__/coachScheduleProgram.test.js`, `programSchedule.test.js`, `coachProgramCalendar.test.js`,
+`coachProgramScreen.test.jsx` and `coachCatalog*.test.js` check the rules; they cannot say how the Coach words things.
+
+Check on the phone (Settings > AI Coach > "Let the coach add to my calendar" on):
+
+- [ ] Open the Coach and say "put my push pull program on Monday, Wednesday and Friday". You get a Yes / No card that says "Put Push Pull Powerhouse on your calendar: 27 sessions, Mon/Wed/Fri at 7:00 AM" with the first and last dates.
+- [ ] Tap Yes. The Coach says it put the program on your calendar (27 sessions). Open the calendar: Push on a Monday, Pull on a Wednesday, Legs on a Friday, for nine weeks, each at 7:00 AM.
+- [ ] Tap a session. Its title says the day and the week ("Push Pull Powerhouse: Push, Week 1") and its notes list the exercises with sets x reps. (Tapping it does not open the workout; that is not part of this.)
+- [ ] Say "move it to Tuesday, Thursday and Saturday". The card says "Replaces the 27 sessions of it already on your calendar". After Yes the calendar has 27 sessions, not 54, all on the new days.
+- [ ] Say "put it on my calendar at 6 pm, starting next Monday". The card shows 6:00 PM and the right start date.
+- [ ] Say "put it on my calendar" without any days. The Coach asks which days (it should not guess).
+- [ ] Say "put it on Monday and Friday". There is no card; the chat says it trains 3 days a week and asks which 3 days.
+- [ ] Finish a program session in the app (a whole day), then say "put the rest of my program on Monday, Wednesday and Friday". The card does not include the day you finished and says which week it carries on from.
+- [ ] Ask "what recipes do I have saved?". It lists names. Ask "what's in my push pull program?". It lists the days and exercises. Neither answer should mention your weight, injuries or health readings unless you asked about them.
+- [ ] Turn "Let the coach add to my calendar" off and ask again: no card, and the chat says that setting is off.
+
+**Things this does not do**
+
+- **Tapping a calendar session does not open the program day.** The sessions are plain calendar workouts with the exercises in the notes. Linking them to the program's session screen would be a separate change.
+- **A program is put on exactly as many days as it trains.** Push Pull Powerhouse has three days a week (its tile says "6x/week", which does not match the three days in the program itself; that text is not changed here), so two or four days is refused with a question.
+- **The calendar does not follow what you finish.** Finishing a program day in the app counts toward the program, not toward the calendar session; when you ask the Coach again it leaves the finished days out, and a calendar session you tick off yourself is left where it is.
+- **The recipes are told to the Coach by name.** To put one on the calendar the Coach uses a meal in a nutrition plan, which is checked against your allergies and food rules.
+- **Going back.** `git revert` the commit and `eas update` again. The sessions already on the calendar stay (they are ordinary events you can delete).

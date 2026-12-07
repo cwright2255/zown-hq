@@ -14,7 +14,9 @@ import {
   extractCoachAction, normalizeActions, describeActions, buildQuestion, endsWithQuestion, classifyReply, CALENDAR_OFF_NOTE,
 } from '@/lib/coachActions';
 import { executeCoachActions } from '@/services/coachActionService';
-import { loadSnapshotSources, loadHabitSources, buildSnapshotFromStores } from '@/services/coachSnapshotService';
+import {
+  loadSnapshotSources, loadHabitSources, buildSnapshotFromStores, buildCatalogFromStores, readPlanningContext,
+} from '@/services/coachSnapshotService';
 import {
   buildCoachSystemPrompt, getCoachHistory, saveCoachMessage,
   summarizeLiftPRs, summarizeCardioVolume, buildUserDataContext,
@@ -283,8 +285,11 @@ export default function CoachScreen() {
       // Profile, weight trend, goals, nutrition and calendar, read fresh.
       let snapshotMsg = null;
       try { snapshotMsg = buildSnapshotFromStores(user); } catch (e) { console.warn('[Coach] snapshot skipped:', e?.message); }
+      // The training programs and saved recipes (names and numbers only), so the coach can talk about them and put a program on the calendar.
+      const catalogMsg = buildCatalogFromStores({ calendar });
       const messagesPayload = [systemMsg]
         .concat(snapshotMsg ? [snapshotMsg] : [])
+        .concat(catalogMsg ? [catalogMsg] : [])
         .concat(dataMsg ? [dataMsg] : [])
         .concat(historyForModel)
         .concat(userMsg)
@@ -299,10 +304,12 @@ export default function CoachScreen() {
       const { text: replyText, actions: rawActions } = extractCoachAction(response);
       let proposal = null;
       let calendarBlocked = 0;
+      let notes = [];
       if (rawActions) {
-        const normalized = normalizeActions(rawActions, { user, calendar });
+        const normalized = normalizeActions(rawActions, { user, calendar, ...readPlanningContext() });
         const { actions } = normalized;
         calendarBlocked = normalized.calendarBlocked;
+        notes = normalized.notes || [];
         const lines = describeActions(actions);
         if (actions.length > 0 && lines.length > 0) proposal = { status: 'pending', actions, lines, links: [] };
       }
@@ -314,11 +321,13 @@ export default function CoachScreen() {
       if (proposal) {
         if (!content) content = "Here's what I put together.";
         if (!endsWithQuestion(content)) content = `${content}\n\n${buildQuestion(proposal.actions)}`;
-      } else if (!content && calendarBlocked === 0) {
+      } else if (!content && calendarBlocked === 0 && notes.length === 0) {
         content = "I couldn't put that together cleanly. Tell me the days and times you'd like and I'll try again.";
       }
       // Calendar items the coach sent anyway are left off the card; say so, so the answer above is not read as an offer to add them.
       if (calendarBlocked > 0) content = content ? `${content}\n\n${CALENDAR_OFF_NOTE}` : CALENDAR_OFF_NOTE;
+      // A program the coach asked to put on the calendar that could not be (the wrong number of days, a bad date): say what is needed.
+      if (notes.length > 0) content = content ? `${content}\n\n${notes.join(' ')}` : notes.join(' ');
 
       const assistantMsg = {
         id: (Date.now() + 1).toString(),

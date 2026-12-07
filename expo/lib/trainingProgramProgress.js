@@ -11,13 +11,12 @@
 // not hold the week back: someone who misses Day B in week 1 and trains in week 2 is in week 2.
 
 /**
- * { started, finished, week, weeks, done, total } for one program. `week` is 0 until a day has been finished; `finished` is every
- * day of every week done.
+ * The days of a program the person has finished all the way, as a Set of "week:dayIndex" (for example "2:0" for the first day of week 2). A
+ * workout saved part-way, or for a week or day the program does not have, does not count.
  */
-export function programProgress(program, completedWorkouts) {
+export function completedProgramDays(program, completedWorkouts) {
   const weeks = Array.isArray(program?.weeks) ? program.weeks : [];
   const dayCount = new Map(weeks.map((w) => [w.week, Array.isArray(w.days) ? w.days.length : 0]));
-  const total = [...dayCount.values()].reduce((a, b) => a + b, 0);
 
   const done = new Set();
   for (const w of completedWorkouts || []) {
@@ -28,6 +27,19 @@ export function programProgress(program, completedWorkouts) {
     if (day < 0 || day >= (dayCount.get(week) || 0)) continue; // a week or day the program does not have
     done.add(`${week}:${day}`);
   }
+  return done;
+}
+
+/**
+ * { started, finished, week, weeks, done, total } for one program. `week` is 0 until a day has been finished; `finished` is every
+ * day of every week done.
+ */
+export function programProgress(program, completedWorkouts) {
+  const weeks = Array.isArray(program?.weeks) ? program.weeks : [];
+  const dayCount = new Map(weeks.map((w) => [w.week, Array.isArray(w.days) ? w.days.length : 0]));
+  const total = [...dayCount.values()].reduce((a, b) => a + b, 0);
+
+  const done = completedProgramDays(program, completedWorkouts);
 
   const started = done.size > 0;
   const finished = total > 0 && done.size === total;

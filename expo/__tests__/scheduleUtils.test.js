@@ -51,4 +51,15 @@ describe('scheduleUtils', () => {
     expect(records[0]).toMatchObject({ id: 'id1', workoutId: 'coach-1-0', source: 'coach', notificationId: null });
     expect(records[1]).toMatchObject({ id: 'id2', workoutId: null, notes: 'bowl' });
   });
+
+  it('keeps the id an event comes with (a training program\'s session), and makes one for the rest', () => {
+    let n = 0;
+    const records = buildEventRecords(
+      [{ id: 'prog-push-pull-legs-w1-d0', title: 'Push', kind: 'workout', start: at(2026, 9, 8), notes: '', workoutName: '' },
+       { title: 'Run', kind: 'run', start: at(2026, 9, 9), notes: '', workoutName: '' }],
+      {},
+      () => `id${++n}`
+    );
+    expect(records.map((r) => r.id)).toEqual(['prog-push-pull-legs-w1-d0', 'id1']);
+  });
 });
