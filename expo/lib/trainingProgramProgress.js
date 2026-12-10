@@ -54,6 +54,24 @@ export function programProgress(program, completedWorkouts) {
   return { started, finished, week, weeks: weeks.length, done: done.size, total };
 }
 
+/**
+ * The next session to do in a program: { week, dayIndex } of the first day not finished, starting from the week the person is in (week 1 before
+ * anything is finished). A day skipped in an earlier week is only offered once everything from this week on is done. null when every day is finished.
+ */
+export function nextProgramSession(program, completedWorkouts) {
+  const weeks = Array.isArray(program?.weeks) ? program.weeks : [];
+  const progress = programProgress(program, completedWorkouts);
+  if (weeks.length === 0 || progress.finished) return null;
+  const done = completedProgramDays(program, completedWorkouts);
+  const first = progress.started ? Math.max(0, weeks.findIndex((w) => w.week === progress.week)) : 0;
+  const order = [...weeks.slice(first), ...weeks.slice(0, first)];
+  for (const w of order) {
+    const index = (w.days || []).findIndex((_, dayIndex) => !done.has(`${w.week}:${dayIndex}`));
+    if (index >= 0) return { week: w.week, dayIndex: index };
+  }
+  return null;
+}
+
 /** The line for the program's tile: "Week 2 of 9", "Completed", or nothing at all before the first day is finished. */
 export function progressLabel(progress) {
   if (!progress || !progress.started) return null;

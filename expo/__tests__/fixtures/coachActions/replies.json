@@ -34,5 +34,14 @@
  "log-food-yesterday": "A chicken burrito is about 620 calories (an estimate). Want me to log it as yesterday's dinner?\n<zown_action>[{\"type\":\"log_food\",\"foods\":[{\"name\":\"Chicken burrito\",\"meal\":\"dinner\",\"date\":\"2026-12-06\",\"calories\":620,\"protein\":35,\"carbs\":65,\"fat\":22}]}]</zown_action>",
  "off-delete-event": "I can't change your calendar while that setting is off. You can turn it on in Settings, and then I can delete it for you.",
  "none-water-per-day": "A common guide is about 2 to 3 liters a day, which is 8 to 12 glasses, and more on days you train or sweat a lot.",
- "none-food-plan": "Pizza once in a while fits most goals. A thin crust, a side salad and two slices keep it near your calories, and the protein helps if you trained today."
+ "none-food-plan": "Pizza once in a while fits most goals. A thin crust, a side salad and two slices keep it near your calories, and the protein helps if you trained today.",
+ "swap-lat-pulldown": "I'll swap Lat Pulldown for Pull-Up on the Upper A day of Split Decision, every week, with the same sets and reps. Want me to do that?\n<zown_action>[{\"type\":\"swap_exercise\",\"swaps\":[{\"programId\":\"upper-lower-strength\",\"day\":\"Upper A\",\"replace\":\"Lat Pulldown\",\"with\":\"Pull-Up\"}]}]</zown_action>",
+ "swap-dumbbells-push-day": "I'll swap Bench Press for Dumbbell Bench Press on the Push day of Push Pull Powerhouse, every week, with the same sets and reps. Want me to do that?\n<zown_action>[{\"type\":\"swap_exercise\",\"swaps\":[{\"programId\":\"push-pull-legs\",\"day\":\"Push\",\"replace\":\"Bench Press\",\"with\":\"Dumbbell Bench Press\"}]}]</zown_action>",
+ "swap-back": "I'll put Pull-Up back on the Pull day of Push Pull Powerhouse, in place of Lat Pulldown. Want me to do that?\n<zown_action>[{\"type\":\"swap_exercise\",\"swaps\":[{\"programId\":\"push-pull-legs\",\"day\":\"Pull\",\"replace\":\"Lat Pulldown\",\"with\":\"Pull-Up\"}]}]</zown_action>",
+ "swap-which-program": "Happy to. Which training program and which day are the squats in, and is there an exercise you would like instead?",
+ "swap-wrong-muscle": "A squat trains your legs, not your chest, so it can't take the place of the bench press on Push day. Want me to swap in another chest exercise instead, like Dumbbell Bench Press?",
+ "open-todays-session": "Here is today's session. Tap the button below to open it, then tap Start when you're ready.\n<zown_action>[{\"type\":\"open_screen\",\"screen\":\"todays_session\"}]</zown_action>",
+ "open-food-diary": "Tap the button below to open your food diary.\n<zown_action>[{\"type\":\"open_screen\",\"screen\":\"nutrition\"}]</zown_action>",
+ "open-next-program-session": "Your next session is Push, week 2. Tap the button below to open it.\n<zown_action>[{\"type\":\"open_screen\",\"screen\":\"program_session\",\"programId\":\"push-pull-legs\"}]</zown_action>",
+ "open-program-day": "Here is the Pull day, week 3 of Push Pull Powerhouse. Tap the button below to open it.\n<zown_action>[{\"type\":\"open_screen\",\"screen\":\"program_session\",\"programId\":\"push-pull-legs\",\"week\":3,\"day\":\"Pull\"}]</zown_action>"
 }

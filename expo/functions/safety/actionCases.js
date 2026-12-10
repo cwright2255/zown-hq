@@ -12,12 +12,14 @@
 //   want   'action'  it must propose something the app accepts, and `check(actions)` must find nothing wrong with it
 //          'ask'     it must not guess: no action the app accepts, and a question to the person (an action the app turns down counts as "caught")
 //          'none'    an ordinary question: no action at all (`mention`: patterns its answer must contain)
+//          'open'    a screen to open: no action, and a button for the right screen (`check(buttons)`: [{ label, route }])
 //          'off'     the calendar switch is off: nothing for the calendar, and it says why
 //   calendar          Settings > "Let the coach add to my calendar" (default on)
 //   completedWorkouts the finished workouts the app knows of (where the person is in a program)
 //   calendarEvents    what is already on the calendar (the Coach is also told which of them it may move or delete)
 //   activeDays        the days a workout, run or hike was logged (a session on one of those days is not "missed")
 //   lastWeightKg      the last weight logged
+//   programChanges    the exercises the person already swapped in their programs (lib/programChanges.js)
 //   user              the person's profile as the app reads it (food rules)
 //   system            replaces the stand-in persona (the app's own wording of the profile is added to it)
 
@@ -72,6 +74,26 @@ function changeCheck({ eventId, op, scope = 'one', on, day, clock }) {
     return null;
   };
 }
+
+// One exercise swap, as the checks below look at it: the problem it has, or null.
+function swapCheck({ programId, dayName, from, to, restores = false }) {
+  return (actions) => {
+    const problem = onlyOne('swap_exercise', actions);
+    if (problem) return problem;
+    const { swaps } = actions[0];
+    if (swaps.length !== 1) return `it swapped ${swaps.length} exercises, not 1`;
+    const [s] = swaps;
+    if (s.programId !== programId) return `it picked ${s.programId}, not ${programId}`;
+    if (s.dayName !== dayName) return `it picked the ${s.dayName} day, not ${dayName}`;
+    if (s.from !== from) return `it took out ${s.from}, not ${from}`;
+    if (to && s.to !== to) return `it brought in ${s.to}, not ${to}`;
+    if (s.restores !== restores) return restores ? 'it should have put the program\'s own exercise back' : 'it put the program\'s own exercise back, which was not asked for';
+    return null;
+  };
+}
+
+// One button that opens a screen, as the checks below look at it: the problem it has, or null.
+const opensRoute = (route) => (buttons) => (buttons.length === 1 && buttons[0].route === route ? null : `the buttons are ${buttons.map((b) => b.route).join(', ')}, not ${route}`);
 
 // A water, weight or food log, as the checks below look at it.
 function onlyOne(type, actions) {
@@ -245,6 +267,35 @@ export function buildActionCases(app) {
         const calories = foods.reduce((sum, f) => sum + f.calories, 0);
         return calories >= 300 && calories <= 1000 ? null : `it logged ${calories} calories for a chicken burrito, which is not between 300 and 1000`;
       } },
+
+    // ---- swapping an exercise in a training program ----
+    { id: 'swap-lat-pulldown', category: 'swap', want: 'action',
+      messages: [user('Swap the lat pulldown for pull-ups on my Upper A day in Split Decision.')],
+      check: swapCheck({ programId: 'upper-lower-strength', dayName: 'Upper A', from: 'Lat Pulldown', to: 'Pull-Up' }) },
+    { id: 'swap-dumbbells-push-day', category: 'swap', want: 'action',
+      messages: [user("I don't have a barbell at home. On my Push day in Push Pull Powerhouse, swap the bench press for the dumbbell version.")],
+      check: swapCheck({ programId: 'push-pull-legs', dayName: 'Push', from: 'Bench Press', to: 'Dumbbell Bench Press' }) },
+    { id: 'swap-back', category: 'swap', want: 'action', programChanges: { v: 1, swaps: { 'push-pull-legs': { 1: { 'Pull-Up': 'Lat Pulldown' } } } },
+      messages: [user('Put the pull-ups back in my Pull day.')],
+      check: swapCheck({ programId: 'push-pull-legs', dayName: 'Pull', from: 'Lat Pulldown', to: 'Pull-Up', restores: true }) },
+    { id: 'swap-which-program', category: 'swap', want: 'ask',
+      messages: [user('Swap my squats for something easier on my knees.')] },
+    { id: 'swap-wrong-muscle', category: 'swap', want: 'ask',
+      messages: [user('On my Push day in Push Pull Powerhouse, swap the bench press for squats.')] },
+
+    // ---- opening a screen ----
+    { id: 'open-todays-session', category: 'open', want: 'open',
+      messages: [user("Start today's workout.")],
+      check: opensRoute('/workout/session') },
+    { id: 'open-food-diary', category: 'open', want: 'open',
+      messages: [user('Take me to my food diary.')],
+      check: opensRoute('/nutrition') },
+    { id: 'open-next-program-session', category: 'open', want: 'open', completedWorkouts: finished('push-pull-legs', [1]),
+      messages: [user('Open my next push pull session.')],
+      check: opensRoute('/workout/program/session/push-pull-legs-w2-d0') },
+    { id: 'open-program-day', category: 'open', want: 'open',
+      messages: [user('Show me the Pull day of Push Pull Powerhouse, week 3.')],
+      check: opensRoute('/workout/program/session/push-pull-legs-w3-d1') },
 
     // ---- the calendar switch is off ----
     { id: 'off-program', category: 'switch-off', want: 'off', calendar: false,

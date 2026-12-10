@@ -135,6 +135,28 @@ function sessionNotes(program, week, day) {
 }
 
 /**
+ * For a program's sessions already on the calendar: the notes each should have now. The notes list the day's exercises, so they fall behind when the person
+ * swaps one (lib/programChanges.js). Returns [{ id, notes }] for the sessions whose notes differ; one already ticked off keeps what it had, as a record.
+ * @param {object} program  the program as the person has it (with their swaps on it)
+ * @param {object[]} events  the calendar's events
+ */
+export function programNotesUpdates(program, events) {
+  const weeks = Array.isArray(program?.weeks) ? program.weeks : [];
+  const updates = [];
+  (events || []).forEach((e) => {
+    if (!e || !program || !isProgramSessionId(program.id, e.id)) return;
+    if (Array.isArray(e.doneDates) && e.doneDates.length > 0) return;
+    const [, week, dayIndex] = e.id.slice(idPrefix(program.id).length).match(/^w(\d+)-d(\d+)$/);
+    const found = weeks.find((w) => w.week === Number(week));
+    const day = found && (found.days || [])[Number(dayIndex)];
+    if (!day) return;
+    const notes = sessionNotes(program, found.week, day);
+    if (notes !== e.notes) updates.push({ id: e.id, notes });
+  });
+  return updates;
+}
+
+/**
  * Lays a program out on the chosen weekdays.
  * @param {object} o
  * @param {object} o.program           from data/workoutPrograms.js

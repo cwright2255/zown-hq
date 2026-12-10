@@ -24,7 +24,9 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useTrainingFeedbackStore } from '@/store/trainingFeedbackStore';
 import { useActiveMusicPlayer } from '@/store/useActiveMusicPlayer';
 import { searchAscendExercise, extractExerciseMediaUrl, extractExerciseVideoUrl } from '@/services/exerciseDbService';
-import { getProgram, getProgramWeek } from '@/data/workoutPrograms';
+import { getProgram } from '@/data/workoutPrograms';
+import { personalWeek } from '@/lib/programChanges';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 import { isBodyweightExercise } from '@/services/exerciseDbService';
 import { getNextPrescription, estimateOneRepMax } from '@/services/progressiveOverloadService';
 import { getCurrentReadiness } from '@/services/wearableService';
@@ -186,7 +188,11 @@ export default function ActiveWorkoutScreen() {
   const programDayIndexParam = typeof params.dayIndex === 'string' ? parseInt(params.dayIndex, 10) : null;
   const isProgramSession = !!programId && programWeekParam != null && programDayIndexParam != null;
   const program = isProgramSession ? getProgram(programId) : null;
-  const programDay = isProgramSession ? getProgramWeek(programId, programWeekParam)?.days[programDayIndexParam] : null;
+  // The day as the person has it when the workout opens: the exercises they swapped (lib/programChanges.js) are the ones it holds.
+  const programDay = useMemo(
+    () => (isProgramSession ? personalWeek(programId, programWeekParam, useProgramChangesStore.getState().changes)?.days[programDayIndexParam] : null),
+    [isProgramSession, programId, programWeekParam, programDayIndexParam]
+  );
 
   // Each store is asked for just what this screen uses (a selector), not handed whole: while a workout is on, a change somewhere else in a
   // store (a saved set landing in the history, XP being added, a profile loading) no longer draws the whole screen again.

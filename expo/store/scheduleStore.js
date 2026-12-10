@@ -121,6 +121,24 @@ export const useScheduleStore = create(
           };
         },
 
+        // New notes for events: a program session's notes list the day's exercises, and are kept in step when the person swaps one
+        // (lib/programSchedule.js programNotesUpdates). Only the notes change. Returns how many events changed.
+        setEventNotes: (updates) => {
+          const wanted = new Map(
+            (Array.isArray(updates) ? updates : []).filter((u) => u && typeof u.id === 'string' && typeof u.notes === 'string').map((u) => [u.id, u.notes])
+          );
+          if (wanted.size === 0) return 0;
+          const now = stamp();
+          let changed = 0;
+          const next = get().events.map((e) => {
+            if (!wanted.has(e.id) || e.notes === wanted.get(e.id)) return e;
+            changed += 1;
+            return { ...e, notes: wanted.get(e.id), updatedAt: now };
+          });
+          if (changed > 0) set({ events: next });
+          return changed;
+        },
+
         // A new event from the form.
         addEvent: (form) => {
           if (get().events.length >= MAX_EVENTS) return failure('Your calendar is full. Remove some events to add more.');

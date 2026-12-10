@@ -7,7 +7,9 @@
 //
 // Pure functions: no store, no screen.
 
-const ACTION_TYPES = ['workout_plan', 'schedule', 'schedule_program', 'nutrition_plan', 'goal', 'calendar_change', 'log_water', 'log_weight', 'log_food'];
+const ACTION_TYPES = [
+  'workout_plan', 'schedule', 'schedule_program', 'nutrition_plan', 'goal', 'calendar_change', 'swap_exercise', 'open_screen', 'log_water', 'log_weight', 'log_food',
+];
 
 /**
  * The kinds of action in a list, each once and in a fixed order, as one value for an event ("schedule,workout_plan" is "workout_plan,schedule"). What the
@@ -47,6 +49,9 @@ export function pressThumb(current, pressed) {
  *   program_*         a training program it could not put on the calendar (lib/coachActions.js noteCodes)
  *   change_*          a move or delete it could not do: an id that is not on the calendar, a day a repeat is not on, a time in the past
  *   weight_*          a weight it could not log: no unit, or not a body weight
+ *   swap_*            an exercise swap it could not make: no such program or day, the exercise is not on that day, the new one is not in the library or does not train
+ *                     the same muscle, is already on the day, or is ruled out by an injury or by the person's own exclusions
+ *   open_*            a screen it could not open: not one the app lets it open, or a program, week or day that is not there
  * @param {{ hadBlock: boolean, rawActions: object[]|null, normalized: object|null }} o  normalized is the result of normalizeActions
  */
 export function replyProblems({ hadBlock, rawActions, normalized }) {
@@ -57,7 +62,8 @@ export function replyProblems({ hadBlock, rawActions, normalized }) {
     if (normalized.calendarBlocked > 0) out.push('calendar_off');
     if (Array.isArray(normalized.blocked) && normalized.blocked.length > 0) out.push('food_conflict');
     if (normalized.dropped > 0) out.push('items_dropped');
-    if (rawActions && normalized.actions.length === 0 && out.length === 0) out.push('nothing_valid');
+    // A screen to open is something usable too: it is shown as a button, not as a Yes / No card.
+    if (rawActions && normalized.actions.length === 0 && !(normalized.opens && normalized.opens.length > 0) && out.length === 0) out.push('nothing_valid');
   }
   return [...new Set(out)];
 }

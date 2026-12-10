@@ -31,6 +31,7 @@ import { useHikingStore } from '@/store/hikingStore';
 import '@/services/runTracking';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useScheduleStore } from '@/store/scheduleStore';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 import { useCalendarInviteStore } from '@/store/calendarInviteStore';
 import { useEntitlementStore } from '@/store/entitlementStore';
 import { reconcileReminders } from '@/services/calendarReminders';
@@ -132,6 +133,8 @@ function RootLayoutInner() {
         // The lifetime workout totals, the achievements and badges earned and the Battle Pass tiers claimed are the server's too: follow them.
         startProgressSync(uid);
         publishMyProfile({ user: useUserStore.getState().user });
+        // What the person changed in their Training Programs (the exercises they swapped) is merged with its cloud copy; the app does not wait for it.
+        useProgramChangesStore.getState().startSync(uid).catch(() => undefined);
         // The calendar is merged with its cloud copy, then the phone's reminders are set from it (the next ones come due as
         // days pass, so this is done each time the app opens). The app does not wait for either.
         useScheduleStore.getState().startSync(uid).then(() => reconcileReminders()).catch(() => undefined);

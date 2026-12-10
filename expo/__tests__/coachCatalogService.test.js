@@ -23,6 +23,10 @@ import { useHealthStore } from '../store/healthStore';
 import { useBodyCompositionStore } from '../store/bodyCompositionStore';
 import { useRunningStore } from '../store/runningStore';
 import { useHikingStore } from '../store/hikingStore';
+import { useProgramChangesStore } from '../store/programChangesStore';
+import { useTrainingFeedbackStore } from '../store/trainingFeedbackStore';
+import { emptyChanges, setSwap } from '../lib/programChanges';
+import { emptyFeedback, excludeExercise } from '../lib/trainingFeedback';
 
 const SECRET = 'PRIVATE-91c2';
 
@@ -32,6 +36,8 @@ beforeEach(() => {
   useRecipeStore.setState({ savedRecipes: [] });
   useWorkoutStore.setState({ completedWorkouts: [] });
   useScheduleStore.setState({ events: [] });
+  useProgramChangesStore.setState({ changes: emptyChanges(), updatedAt: '', syncUid: null });
+  useTrainingFeedbackStore.setState({ feedback: emptyFeedback() });
 });
 
 describe('what it is read from', () => {
@@ -69,6 +75,14 @@ describe('what it is read from', () => {
     warn.mockRestore();
   });
 
+  it('tells the coach the exercises the person swapped, so it talks about the program they have', () => {
+    useProgramChangesStore.setState({ changes: setSwap(emptyChanges(), 'push-pull-legs', 1, 'Pull-Up', 'Lat Pulldown') });
+    const text = buildCatalogFromStores().content;
+    expect(text).toContain('Pull (Deadlift, Lat Pulldown (swapped from Pull-Up), Bent-Over Row');
+    useProgramChangesStore.setState({ changes: emptyChanges() });
+    expect(buildCatalogFromStores().content).toContain('Pull (Deadlift, Pull-Up, Bent-Over Row');
+  });
+
   it('follows the calendar switch it is given', () => {
     expect(buildCatalogFromStores({ calendar: false }).content).not.toContain('schedule_program');
     expect(buildCatalogFromStores({ calendar: true }).content).toContain('schedule_program');
@@ -98,9 +112,32 @@ describe('the planning context', () => {
     const events = [{ id: 'e1', title: 'Dentist', start: new Date(2026, 11, 9, 9, 0).toISOString() }];
     useWorkoutStore.setState({ completedWorkouts: workouts });
     useScheduleStore.setState({ events });
-    expect(readPlanningContext()).toEqual({ completedWorkouts: workouts, calendarEvents: events, lastWeightKg: null });
+    expect(readPlanningContext()).toEqual({
+      completedWorkouts: workouts, calendarEvents: events, lastWeightKg: null, programChanges: emptyChanges(), excluded: [],
+    });
     useScheduleStore.setState({ events: [] });
     expect(readPlanningContext().calendarEvents).toEqual([]);
+  });
+
+  it('has the exercises already swapped in the programs and the exercises ruled out, so a new swap is checked against them', () => {
+    const changes = setSwap(emptyChanges(), 'push-pull-legs', 1, 'Pull-Up', 'Lat Pulldown');
+    useProgramChangesStore.setState({ changes });
+    useTrainingFeedbackStore.setState({ feedback: excludeExercise(emptyFeedback(), 'barbell-bench-press', { name: 'Barbell Bench Press' }, new Date(2026, 11, 7)) });
+    const context = readPlanningContext();
+    expect(context.programChanges).toEqual(changes);
+    expect(context.excluded).toEqual(['barbell-bench-press']);
+  });
+
+  it('has none of them when those stores cannot be read', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const a = jest.spyOn(useProgramChangesStore, 'getState').mockImplementation(() => { throw new Error('broken'); });
+    const b = jest.spyOn(useTrainingFeedbackStore, 'getState').mockImplementation(() => { throw new Error('broken'); });
+    const context = readPlanningContext();
+    expect(context.programChanges).toBeNull();
+    expect(context.excluded).toEqual([]);
+    a.mockRestore();
+    b.mockRestore();
+    warn.mockRestore();
   });
 
   it('has the last weight that was logged, so a new one can be compared with it', () => {

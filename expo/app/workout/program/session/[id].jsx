@@ -13,12 +13,14 @@
 // instead of a saved workout template.
 
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
-import { getProgram, getProgramWeek } from '@/data/workoutPrograms';
+import { getProgram } from '@/data/workoutPrograms';
+import { personalWeek } from '@/lib/programChanges';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 
 export default function WorkoutProgramSessionDetailScreen() {
   const params = useLocalSearchParams();
@@ -30,7 +32,9 @@ export default function WorkoutProgramSessionDetailScreen() {
   const dayIndex = match?.[3] ? parseInt(match[3], 10) : null;
 
   const program = getProgram(programId);
-  const week = weekNumber != null ? getProgramWeek(programId, weekNumber) : null;
+  // The day as the person has it: an exercise they swapped (lib/programChanges.js) is shown in its place, with a way to put the program's own back.
+  const changes = useProgramChangesStore((s) => s.changes);
+  const week = weekNumber != null ? personalWeek(programId, weekNumber, changes) : null;
   const day = dayIndex != null ? week?.days[dayIndex] : null;
 
   const handleStart = () => {
@@ -67,7 +71,22 @@ export default function WorkoutProgramSessionDetailScreen() {
           <Text style={styles.cardLabel}>Exercise Plan</Text>
           {day.exercises.map((ex, i) => (
             <View key={i} style={styles.exerciseRow}>
-              <Text style={styles.exerciseText}>{ex.name}</Text>
+              <View style={styles.exerciseName}>
+                <Text style={styles.exerciseText}>{ex.name}</Text>
+                {ex.swappedFrom ? (
+                  <View style={styles.swapRow}>
+                    <Text style={styles.swapText}>{`Swapped from ${ex.swappedFrom}`}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Put ${ex.swappedFrom} back`}
+                      hitSlop={8}
+                      onPress={() => useProgramChangesStore.getState().restore(programId, dayIndex, ex.swappedFrom)}
+                    >
+                      <Text style={styles.swapBack}>Put back</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.exerciseSets}>{ex.sets} x {ex.reps}</Text>
             </View>
           ))}
@@ -101,7 +120,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingVertical: 8,
   },
-  exerciseText: { flex: 1, color: '#000', fontSize: 14, fontWeight: '600' },
+  exerciseName: { flex: 1 },
+  exerciseText: { color: '#000', fontSize: 14, fontWeight: '600' },
+  swapRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
+  swapText: { color: '#999', fontSize: 12 },
+  swapBack: { color: '#000', fontSize: 12, fontWeight: '600', textDecorationLine: 'underline', marginLeft: 8 },
   exerciseSets: { color: '#999', fontSize: 13 },
   // Real, checked: app/_layout.jsx's nav-bar visibility check excludes
   // EVERY path under /workout/ (unlike /running/, which only excludes

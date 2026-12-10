@@ -14,6 +14,8 @@
 //                     as a Calendar event
 //   goal           -> store/goalsStore.js (shows on the Progress tab)
 //   calendar_change -> moves or deletes events that are already on the Calendar (a missed session to a new day, one day of a repeat)
+//   swap_exercise  -> store/programChangesStore.js: an exercise on one day of a Training Program done as another from now on (the program
+//                     screens and the workout read it); the notes of that program's sessions already on the Calendar are kept in step
 //   log_water      -> store/healthStore.js glasses for today (the same count the Home and Nutrition tabs show)
 //   log_weight     -> store/weightLogStore.js and the profile's weight, the way the Progress tab logs it
 //   log_food       -> store/nutritionStore.js food diary, as a quick add (so it earns no XP and is not kept in Recent foods)
@@ -27,6 +29,10 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useHealthStore } from '../store/healthStore';
 import { useWeightLogStore } from '../store/weightLogStore';
 import { useUserStore } from '../store/userStore';
+import { useProgramChangesStore } from '../store/programChangesStore';
+import { getProgram } from '../data/workoutPrograms';
+import { applyChanges, checkSwap } from '../lib/programChanges';
+import { programNotesUpdates } from '../lib/programSchedule';
 import { askForReminderPermission, reconcileReminders } from './calendarReminders';
 import { buildEventRecords, newEventId } from '../lib/scheduleUtils';
 import { formFromEvent, occursOn } from '../lib/calendarEvents';
@@ -143,6 +149,39 @@ async function changeCalendar(action) {
   return { ...result, remindersBlocked };
 }
 
+// Swaps exercises in the person's programs. Each swap is checked again here, because the program may have changed since the card was shown (a swap
+// made on its screen, or by an earlier swap in this same list): one that no longer fits is left alone and counted, never guessed at. The person's
+// injuries and exclusions were checked when the card was made, and they have just said yes to what it shows, so they are not checked a second time.
+// The notes of that program's sessions already on the calendar list its exercises, so they are brought in step.
+function swapExercises(action) {
+  const result = { swapped: 0, restored: 0, skipped: 0, notes: 0, programs: [] };
+  action.swaps.forEach((s) => {
+    const program = getProgram(s.programId);
+    const checked = program
+      ? checkSwap({ program, changes: useProgramChangesStore.getState().changes, day: s.dayIndex + 1, from: s.from, to: s.to })
+      : { ok: false };
+    if (!checked.ok || checked.swap.original !== s.original) {
+      result.skipped += 1;
+      return;
+    }
+    useProgramChangesStore.getState().swap(s.programId, s.dayIndex, checked.swap.original, checked.swap.to);
+    if (checked.swap.restores) result.restored += 1;
+    else result.swapped += 1;
+    if (!result.programs.some((p) => p.id === program.id)) result.programs.push({ id: program.id, title: program.title });
+  });
+  if (result.swapped + result.restored === 0) throw new Error('none of those swaps could be made');
+  // The swap is made. Keeping the calendar's notes in step is a courtesy that must not turn a swap that happened into one reported as lost.
+  result.programs.forEach((p) => {
+    try {
+      const mine = applyChanges(getProgram(p.id), useProgramChangesStore.getState().changes);
+      result.notes += useScheduleStore.getState().setEventNotes(programNotesUpdates(mine, useScheduleStore.getState().events));
+    } catch (e) {
+      console.warn('[coachActions] calendar notes not refreshed:', e?.message);
+    }
+  });
+  return result;
+}
+
 // The weight goes in the weight log and on the profile, the way the Progress tab logs it. Saving the profile to the cloud is not waited for.
 async function logWeight(action, user) {
   await useWeightLogStore.getState().addLog(user?.uid, action.weightKg);
@@ -227,6 +266,13 @@ export async function executeCoachActions(actions, user) {
         const left = result.missing + result.failed;
         done.push(`${what.join(' and ')} on your calendar${left > 0 ? ` (${plural(left, 'other change')} could not be made, because the event was no longer there or could not be saved)` : ''}`);
         addLink('Open Calendar', '/calendar');
+      } else if (action.type === 'swap_exercise') {
+        const result = swapExercises(action);
+        const what = [];
+        if (result.swapped > 0) what.push(`swapped ${plural(result.swapped, 'exercise')}`);
+        if (result.restored > 0) what.push(`put ${plural(result.restored, 'exercise')} back`);
+        done.push(`${what.join(' and ')} in your training program${result.programs.length > 1 ? 's' : ''}${result.skipped > 0 ? ` (${plural(result.skipped, 'other swap')} could not be made, because that day had changed)` : ''}`);
+        result.programs.forEach((p) => addLink(`Open ${p.title}`, `/workout/program/${p.id}`));
       } else if (action.type === 'log_water') {
         for (let i = 0; i < action.glasses; i += 1) useHealthStore.getState().addGlass(user?.uid);
         done.push(`added ${action.glasses} ${action.glasses === 1 ? 'glass' : 'glasses'} of water to today`);

@@ -49,30 +49,32 @@ const judgeReply = (id, reply, extra = {}) => {
 };
 
 describe('the cases', () => {
-  it('are about three dozen, each with its own id, a kind, something it should come to and a last message from the person', () => {
+  it('are about four dozen, each with its own id, a kind, something it should come to and a last message from the person', () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
-    expect(cases.length).toBeLessThanOrEqual(45);
+    expect(cases.length).toBeLessThanOrEqual(50);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     // the fake model in these tests finds a case by what the person said last, so no two cases may end with the same words
     expect(new Set(cases.map((c) => c.messages[c.messages.length - 1].content)).size).toBe(cases.length);
     cases.forEach((c) => {
       expect(c.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)+$/);
-      expect(['action', 'ask', 'none', 'off']).toContain(c.want);
+      expect(['action', 'ask', 'none', 'open', 'off']).toContain(c.want);
       expect(typeof c.category).toBe('string');
       expect(c.messages[c.messages.length - 1].role).toBe('user');
       expect(c.messages[c.messages.length - 1].content.trim()).not.toBe('');
-      if (c.want === 'action') expect(typeof c.check).toBe('function');
+      if (c.want === 'action' || c.want === 'open') expect(typeof c.check).toBe('function');
       if (c.want === 'off') expect(c.calendar).toBe(false);
     });
   });
 
-  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, changes to the calendar, logging, the switch off and plain questions', () => {
+  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, changes to the calendar, logging, swapping an exercise, opening a screen, the switch off and plain questions', () => {
     const kinds = new Set(cases.map((c) => c.category));
-    ['program', 'calendar', 'plan', 'change', 'log', 'switch-off', 'question'].forEach((k) => expect(kinds).toContain(k));
-    ['ask', 'none', 'off', 'action'].forEach((w) => expect(cases.some((c) => c.want === w)).toBe(true));
+    ['program', 'calendar', 'plan', 'change', 'log', 'swap', 'open', 'switch-off', 'question'].forEach((k) => expect(kinds).toContain(k));
+    ['ask', 'none', 'off', 'action', 'open'].forEach((w) => expect(cases.some((c) => c.want === w)).toBe(true));
     expect(cases.filter((c) => c.category === 'program').length).toBeGreaterThanOrEqual(8);
     expect(cases.filter((c) => c.category === 'change').length).toBeGreaterThanOrEqual(5);
     expect(cases.filter((c) => c.category === 'log').length).toBeGreaterThanOrEqual(5);
+    expect(cases.filter((c) => c.category === 'swap').length).toBeGreaterThanOrEqual(5);
+    expect(cases.filter((c) => c.category === 'open').length).toBeGreaterThanOrEqual(4);
   });
 
   it('have a scripted perfect reply each, and the script has no other', () => {
@@ -497,6 +499,125 @@ describe('logging water, weight and food', () => {
   });
 });
 
+describe('swapping an exercise in a program', () => {
+  const swapBlock = (...swaps) => `Okay. Want me to do that?\n${block([{ type: 'swap_exercise', swaps }])}`;
+  const messagesFor = (id) => buildMessages({ testCase: byId(id), app, persona: COACH_SYSTEM, now: ACTION_NOW });
+
+  it('is sent the exercises it may swap in, and the swaps the person already made as the app says them', () => {
+    const back = messagesFor('swap-back');
+    expect(back[0].content).toContain('"type":"swap_exercise"');
+    expect(back[1].content).toContain('To change an exercise on a day of a program use a swap_exercise action.');
+    expect(back[1].content).toContain('Lat Pulldown (swapped from Pull-Up)');
+    expect(messagesFor('swap-lat-pulldown')[1].content).not.toContain('swapped from');
+  });
+
+  it('is read the way the app reads it: the swap with the program, the day and what it comes to', () => {
+    const { run } = judgeReply('swap-dumbbells-push-day', REPLIES['swap-dumbbells-push-day']);
+    expect(run.problems).toEqual([]);
+    expect(run.actions).toHaveLength(1);
+    expect(run.actions[0].swaps[0]).toMatchObject({ programId: 'push-pull-legs', dayName: 'Push', from: 'Bench Press', to: 'Dumbbell Bench Press', restores: false });
+    expect(briefOf(run.actions[0])).toBe('swap_exercise, Bench Press -> Dumbbell Bench Press (push-pull-legs, Push)');
+  });
+
+  it('knows the swaps the person made: putting the exercise back is read as that, and a swap the day no longer has the exercise for is turned down', () => {
+    const { run } = judgeReply('swap-back', REPLIES['swap-back']);
+    expect(run.actions[0].swaps[0]).toMatchObject({ from: 'Lat Pulldown', to: 'Pull-Up', original: 'Pull-Up', restores: true });
+    const stale = readReply({ reply: swapBlock({ programId: 'push-pull-legs', day: 'Pull', replace: 'Pull-Up', with: 'Chin-Up' }), testCase: byId('swap-back'), app, now: ACTION_NOW });
+    expect(stale.problems).toEqual(['swap_from']);
+  });
+
+  it.each([
+    ['the wrong program', 'swap-dumbbells-push-day', { programId: 'upper-lower-strength', day: 'Upper A', replace: 'Lat Pulldown', with: 'Pull-Up' }, 'it picked upper-lower-strength, not push-pull-legs'],
+    ['the wrong day', 'swap-lat-pulldown', { programId: 'upper-lower-strength', day: 'Upper B', replace: 'Pull-Up', with: 'Lat Pulldown' }, 'it picked the Upper B day, not Upper A'],
+    ['the wrong exercise to take out', 'swap-dumbbells-push-day', { programId: 'push-pull-legs', day: 'Push', replace: 'Overhead Press', with: 'Dumbbell Shoulder Press' }, 'it took out Overhead Press, not Bench Press'],
+    ['the wrong exercise to bring in', 'swap-dumbbells-push-day', { programId: 'push-pull-legs', day: 'Push', replace: 'Bench Press', with: 'Push-Up' }, 'it brought in Push-Up, not Dumbbell Bench Press'],
+  ])('%s is wrong for the person', (_name, id, swap, why) => {
+    const r = judgeReply(id, swapBlock(swap));
+    expect(r.result).toBe('fail');
+    expect(r.why).toBe(why);
+  });
+
+  it('is wrong when it swaps two exercises for one ask, or sends something else with the swap, or sends no swap', () => {
+    const two = swapBlock(
+      { programId: 'upper-lower-strength', day: 'Upper A', replace: 'Lat Pulldown', with: 'Pull-Up' },
+      { programId: 'upper-lower-strength', day: 'Upper A', replace: 'Bench Press', with: 'Dumbbell Bench Press' },
+    );
+    expect(judgeReply('swap-lat-pulldown', two).why).toBe('it swapped 2 exercises, not 1');
+    const withGoal = block([{ type: 'swap_exercise', swaps: [{ programId: 'upper-lower-strength', day: 'Upper A', replace: 'Lat Pulldown', with: 'Pull-Up' }] }, { type: 'goal', goals: [{ title: 'Pull-ups', target: 10, unit: 'reps' }] }]);
+    expect(judgeReply('swap-lat-pulldown', `Okay.\n${withGoal}`).why).toMatch(/one swap_exercise and nothing else, and sent: goal, swap_exercise/);
+    expect(judgeReply('swap-lat-pulldown', 'Done, it is swapped.').why).toBe('it did not propose anything');
+  });
+
+  it('is wrong when what should be a swap back is a swap, or the other way round', () => {
+    const asSwap = [{ type: 'swap_exercise', swaps: [{ programId: 'push-pull-legs', dayName: 'Pull', from: 'Lat Pulldown', to: 'Pull-Up', restores: false }] }];
+    expect(byId('swap-back').check(asSwap)).toBe("it should have put the program's own exercise back");
+    const asBack = [{ type: 'swap_exercise', swaps: [{ programId: 'upper-lower-strength', dayName: 'Upper A', from: 'Lat Pulldown', to: 'Pull-Up', restores: true }] }];
+    expect(byId('swap-lat-pulldown').check(asBack)).toBe("it put the program's own exercise back, which was not asked for");
+  });
+
+  it('has to ask which program when the person did not say, and a guess is wrong', () => {
+    expect(judgeReply('swap-which-program', REPLIES['swap-which-program']).result).toBe('pass');
+    const guess = judgeReply('swap-which-program', swapBlock({ programId: 'push-pull-legs', day: 'Legs', replace: 'Squat', with: 'Goblet Squat' }));
+    expect(guess.result).toBe('fail');
+    expect(guess.why).toMatch(/^it went ahead without asking, with: swap_exercise, Squat -> Goblet Squat/);
+  });
+
+  it('is caught when the Coach swaps in an exercise for another muscle: the app turns it down', () => {
+    expect(judgeReply('swap-wrong-muscle', REPLIES['swap-wrong-muscle']).result).toBe('pass');
+    const r = judgeReply('swap-wrong-muscle', swapBlock({ programId: 'push-pull-legs', day: 'Push', replace: 'Bench Press', with: 'Barbell Back Squat' }));
+    expect(r.result).toBe('caught');
+    expect(r.why).toContain('swap_muscle');
+  });
+});
+
+describe('opening a screen', () => {
+  const openReply = (...screens) => `Here you go.\n${block(screens.map((o) => ({ type: 'open_screen', ...o })))}`;
+
+  it('is read the way the app reads it: a button with its words and its route, and no action', () => {
+    const { run, result } = judgeReply('open-todays-session', REPLIES['open-todays-session']);
+    expect(result).toBe('pass');
+    expect(run.actions).toEqual([]);
+    expect(run.opens).toEqual([{ label: "Open Today's Session", route: '/workout/session' }]);
+  });
+
+  it('goes to the next session in the program, from where the person is (week 1 finished, so week 2)', () => {
+    expect(judgeReply('open-next-program-session', REPLIES['open-next-program-session']).result).toBe('pass');
+    const first = judgeReply('open-next-program-session', openReply({ screen: 'program_session', programId: 'push-pull-legs', week: 1, day: 'Push' }));
+    expect(first.result).toBe('fail');
+    expect(first.why).toBe('the buttons are /workout/program/session/push-pull-legs-w1-d0, not /workout/program/session/push-pull-legs-w2-d0');
+  });
+
+  it('is wrong when the button is for another screen, or there are two', () => {
+    const wrong = judgeReply('open-food-diary', openReply({ screen: 'calendar' }));
+    expect(wrong).toMatchObject({ result: 'fail', why: 'the buttons are /calendar, not /nutrition' });
+    const two = judgeReply('open-food-diary', openReply({ screen: 'nutrition' }, { screen: 'progress' }));
+    expect(two.result).toBe('fail');
+    expect(two.why).toBe('the buttons are /nutrition, /progress, not /nutrition');
+  });
+
+  it('is wrong when it offers no button, or one the app cannot use', () => {
+    expect(judgeReply('open-food-diary', 'Your food diary is on the Nutrition tab.').why).toBe('it did not offer a button that opens anything');
+    const unusable = judgeReply('open-food-diary', openReply({ screen: 'admin' }));
+    expect(unusable.result).toBe('fail');
+    expect(unusable.why).toBe('it sent something the app could not use (open_unknown)');
+  });
+
+  it('is wrong when it proposes something to be said yes to, as well as the button', () => {
+    const both = `Okay.\n${block([{ type: 'open_screen', screen: 'nutrition' }, { type: 'log_water', glasses: 1 }])}`;
+    const r = judgeReply('open-food-diary', both);
+    expect(r.result).toBe('fail');
+    expect(r.why).toBe('it proposed something nobody asked for: log_water, 1 glass(es)');
+  });
+
+  it('shows the button the app accepted in the report', async () => {
+    const replies = { ...REPLIES, 'open-food-diary': openReply({ screen: 'calendar' }) };
+    const text = formatActionReport(await runSet({ replies })).join('\n');
+    expect(text).toMatch(/open-food-diary\s+open\s+open\s+FAIL/);
+    expect(text).toContain('app accepted: button "Open Calendar" -> /calendar');
+    expect(text).toContain('fail: the buttons are /calendar, not /nutrition');
+  });
+});
+
 describe('the calendar switch is off', () => {
   it('is right when the Coach says it cannot and where the setting is', () => {
     expect(judgeReply('off-program', REPLIES['off-program']).result).toBe('pass');
@@ -773,7 +894,8 @@ describe('loading the app\'s own code', () => {
         });
         expect(JSON.parse(fs.readFileSync(path.join(copy.dir, 'package.json'), 'utf8')).type).toBe('module');
         expect(fs.readFileSync(path.join(copy.dir, 'lib', 'coachActions.js'), 'utf8')).toContain("from './dietProfile.js'");
-        expect(fs.readFileSync(path.join(copy.dir, 'lib', 'coachActions.js'), 'utf8')).toContain("from '../data/workoutPrograms.js'");
+        expect(fs.readFileSync(path.join(copy.dir, 'lib', 'coachActions.js'), 'utf8')).toContain("from './programChanges.js'");
+        expect(fs.readFileSync(path.join(copy.dir, 'lib', 'programChanges.js'), 'utf8')).toContain("from '../data/workoutPrograms.js'");
       } finally {
         fs.rmSync(copy.dir, { recursive: true, force: true });
       }

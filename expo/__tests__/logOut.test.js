@@ -94,6 +94,7 @@ const { useNutritionStore } = require('../store/nutritionStore');
 const { useMealPlanStore } = require('../store/mealPlanStore');
 const { useScheduleStore } = require('../store/scheduleStore');
 const { useTrainingFeedbackStore } = require('../store/trainingFeedbackStore');
+const { useProgramChangesStore } = require('../store/programChangesStore');
 const { useExpStore } = require('../store/expStore');
 const { useCommunityStore } = require('../store/communityStore');
 const { useRunTrackerStore } = require('../store/runTrackerStore');
@@ -181,7 +182,7 @@ const EVERY_KEY_THE_APP_SAVES = [
   'running-storage', 'health-storage', 'workout-storage', 'hiking-storage', 'settings-storage', 'apple-music-storage', 'spotify-storage',
   'offline-trails', 'zown-user-storage', 'zown-achievement-storage', 'zown-badge-storage', 'zown-battlepass-storage',
   'zown-entitlement-storage', 'zown-exp-storage', 'zown-lifetime-storage', 'zown-meal-plan-storage', 'zown-nutrition-storage',
-  'zown-recent-exercises', 'zown-run-tracker', 'zown-schedule-storage', 'zown-shop-storage', 'zown-social-graph', 'zown-training-feedback-storage',
+  'zown-program-changes-storage', 'zown-recent-exercises', 'zown-run-tracker', 'zown-schedule-storage', 'zown-shop-storage', 'zown-social-graph', 'zown-training-feedback-storage',
   'zown-virtual-journeys', 'zown-virtual-races',
   '@recipes_saved', '@grocery_list',
   'spotify_access_token', 'spotify_refresh_token', 'spotify_token_expires_at', 'spotify_is_client_credentials', 'spotify_last_device_id',
@@ -370,6 +371,7 @@ describe('logging out sends nothing to the cloud', () => {
       useMealPlanStore.setState({ syncUid: 'uidA', entries: [{ id: 'e1', date: '2026-10-28', slot: 'dinner', recipeId: 'x' }] });
       useScheduleStore.setState({ syncUid: 'uidA', ownerUid: 'uidA', events: [] });
       useTrainingFeedbackStore.setState({ syncUid: 'uidA' });
+      useProgramChangesStore.setState({ syncUid: 'uidA', changes: { v: 1, swaps: { 'push-pull-legs': { 1: { 'Pull-Up': 'Lat Pulldown' } } } }, updatedAt: '2026-10-28T10:00:00.000Z' });
       useExpStore.setState({ syncUid: 'uidA' });
       useRunningStore.setState({ runs: [{ id: 'r1', uid: 'uidA', distance: 5 }] });
       await jest.advanceTimersByTimeAsync(60000);
@@ -404,11 +406,22 @@ describe('logging out sends nothing to the cloud', () => {
     useMealPlanStore.setState({ syncUid: 'uidA' });
     useScheduleStore.setState({ syncUid: 'uidA', ownerUid: 'uidA' });
     useTrainingFeedbackStore.setState({ syncUid: 'uidA' });
+    useProgramChangesStore.setState({ syncUid: 'uidA' });
     await logOut();
     expect(useNutritionStore.getState().syncUid).toBeNull();
     expect(useMealPlanStore.getState().syncUid).toBeNull();
     expect(useScheduleStore.getState().syncUid).toBeNull();
     expect(useTrainingFeedbackStore.getState().syncUid).toBeNull();
+    expect(useProgramChangesStore.getState().syncUid).toBeNull();
+  });
+
+  it('takes the swaps made in the training programs off the phone, so the next person starts from the programs as they are', async () => {
+    useProgramChangesStore.setState({ syncUid: 'uidA', changes: { v: 1, swaps: { 'push-pull-legs': { 1: { 'Pull-Up': 'Lat Pulldown' } } } }, updatedAt: '2026-10-28T10:00:00.000Z' });
+    mockStorage['zown-program-changes-storage'] = '{"state":{"changes":{"v":1,"swaps":{}}},"version":0}';
+    await logOut();
+    expect(useProgramChangesStore.getState().changes).toEqual({ v: 1, swaps: {} });
+    expect(useProgramChangesStore.getState().updatedAt).toBe('');
+    expect('zown-program-changes-storage' in mockStorage).toBe(false);
   });
 });
 

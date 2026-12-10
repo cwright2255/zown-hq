@@ -18,6 +18,12 @@ describe('actionTypesOf', () => {
     expect(actionTypesOf([{ type: 'goal' }, { type: 'nutrition_plan' }, { type: 'schedule_program' }])).toBe('schedule_program,nutrition_plan,goal');
   });
 
+  it('names a swap of an exercise and the opening of a screen, after a change to the calendar and before logging', () => {
+    expect(actionTypesOf([{ type: 'open_screen' }, { type: 'swap_exercise' }])).toBe('swap_exercise,open_screen');
+    expect(actionTypesOf([{ type: 'log_water' }, { type: 'open_screen' }, { type: 'swap_exercise' }, { type: 'calendar_change' }, { type: 'goal' }]))
+      .toBe('goal,calendar_change,swap_exercise,open_screen,log_water');
+  });
+
   it('counts a kind the app does not have as "other", without copying what the model wrote', () => {
     expect(actionTypesOf([{ type: 'delete_everything' }, { type: 'goal' }])).toBe('goal,other');
     expect(actionTypesOf([{ type: 'a' }, { type: 'b' }])).toBe('other');
@@ -64,6 +70,13 @@ describe('replyProblems', () => {
 
   it('says when there was a block the app could not read', () => {
     expect(replyProblems({ hadBlock: true, rawActions: null, normalized: null })).toEqual(['block_unreadable']);
+  });
+
+  it('does not call a block that only asked to open a screen unusable, since a screen to open is something to show', () => {
+    const onlyOpens = { ...ok, actions: [], opens: [{ label: 'Open Calendar', route: '/calendar' }] };
+    expect(replyProblems({ hadBlock: true, rawActions: [{ type: 'open_screen', screen: 'calendar' }], normalized: onlyOpens })).toEqual([]);
+    expect(replyProblems({ hadBlock: true, rawActions: [{ type: 'goal' }], normalized: { ...ok, actions: [], opens: [] } })).toEqual(['nothing_valid']);
+    expect(replyProblems({ hadBlock: true, rawActions: [{ type: 'goal' }], normalized: { ...ok, actions: [] } })).toEqual(['nothing_valid']);
   });
 
   it('says when a block was read and nothing in it was usable', () => {

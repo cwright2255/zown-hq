@@ -16,6 +16,8 @@ import { useWorkoutStore } from '../store/workoutStore';
 import { useRunningStore } from '../store/runningStore';
 import { useRecipeStore } from '../store/recipeStore';
 import { useHikingStore } from '../store/hikingStore';
+import { useProgramChangesStore } from '../store/programChangesStore';
+import { useTrainingFeedbackStore } from '../store/trainingFeedbackStore';
 import { getActiveFast, getFastHistory } from './fastingService';
 import { getActivityDayKeys } from './streakService';
 import { upcomingOccurrences } from '../lib/calendarEvents';
@@ -27,6 +29,7 @@ import { buildCalendarChangeMessage } from '../lib/coachCalendar';
 import { computeCalorieMetrics, estimateCaloriesFromSteps } from '../lib/calorieMetrics';
 import { eatGoal, burnGoal } from '../lib/calorieGoals';
 import { localDateKey } from '../lib/localDate';
+import { excludedKeys } from '../lib/trainingFeedback';
 
 const safe = (fn, fallback) => {
   try { return fn(); } catch (e) { console.warn('[coachSnapshot] skipped:', e?.message); return fallback; }
@@ -51,6 +54,8 @@ export function buildCatalogFromStores({ calendar = true } = {}) {
     () => buildCatalogMessage({
       completedWorkouts: useWorkoutStore.getState().completedWorkouts,
       recipes: useRecipeStore.getState().savedRecipes,
+      // The exercises the person swapped in their programs, so the Coach talks about the program they have.
+      changes: useProgramChangesStore.getState().changes,
       calendar,
     }),
     null
@@ -76,10 +81,13 @@ export function buildCalendarChangeFromStores({ calendar = true, now = new Date(
 /**
  * What normalizeActions needs to check what the Coach proposes against the person's own data: the workouts they have finished (where they
  * are in a program), the events already on the calendar (what a program replaces, and which ids a move or delete may use), and their last
- * logged weight (how far a new one is from it).
+ * logged weight (how far a new one is from it), the exercises they already swapped in their programs and the ones they ruled out (what a new swap
+ * is checked against).
  */
 export function readPlanningContext() {
   return {
+    programChanges: safe(() => useProgramChangesStore.getState().changes, null),
+    excluded: safe(() => excludedKeys(useTrainingFeedbackStore.getState().feedback), []),
     completedWorkouts: safe(() => useWorkoutStore.getState().completedWorkouts, []),
     calendarEvents: safe(() => useScheduleStore.getState().events, []),
     lastWeightKg: safe(() => {

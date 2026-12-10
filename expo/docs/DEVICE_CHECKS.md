@@ -2652,7 +2652,7 @@ Check on the phone:
 The Coach can now do four more things, each only after you say yes on the card: move or delete something that is already on your calendar (including a session you missed, or one day of a repeating event), add glasses of water to today, log your weight, and log what you ate in the food diary.
 To move or delete, the Coach is told which events you have (titles, kinds, times; the sessions you missed in the last 14 days and everything in the next 21 days, never your notes or anything you were invited to). The ids come from that list, so it cannot change an event that is not there.
 Moving and deleting use the same switch as adding: Settings > AI Coach > "Let the coach add to my calendar", whose line now says it also covers moving or deleting. Logging water, weight and food does not depend on that switch. This is an app-only change: there are no functions to deploy.
-`__tests__/coachCalendar.test.js`, `coachChangeActions.test.js`, `coachChangeService.test.js` and `coachChangeScreen.test.jsx` check the rules; they cannot say how the Coach words things or how the real model reads your calendar. For that, run the Coach-actions check (docs/SAFETY_TESTS.md), which now has 36 requests including these.
+`__tests__/coachCalendar.test.js`, `coachChangeActions.test.js`, `coachChangeService.test.js` and `coachChangeScreen.test.jsx` check the rules; they cannot say how the Coach words things or how the real model reads your calendar. For that, run the Coach-actions check (docs/SAFETY_TESTS.md), which has requests for these.
 
 Check on the phone (with "Let the coach add to my calendar" on, and a few things on your calendar, including a session of a program you did not do):
 
@@ -2679,5 +2679,45 @@ Check on the phone (with "Let the coach add to my calendar" on, and a few things
 - **The Coach does not decide the weight is right.** A weight far from your last entry is shown with the difference on the card, and one that cannot be a body weight (under about 66 lb or over about 660 lb) is not logged; it asks again.
 - **Water is counted in glasses (about 8 oz / 250 ml each), at most 12 at a time,** on today only; there is no way to log water for another day.
 - **A change that fails on one event does not undo the others.** The chat says how many were changed and how many could not be (the event was no longer there or could not be saved).
-- **Swapping an exercise in a program day, opening a screen and starting today's session are not part of this.**
+- **Swapping an exercise in a program day and opening a screen are not part of this;** they come in the next section.
 - **Going back.** `git revert` the commit and `eas update` again. Anything already moved, deleted or logged stays as it is; delete or edit it in the app.
+
+## The Coach swaps an exercise in your training programs, and opens a screen for you (once, on the first update with it)
+
+The Coach can now do two more things. It can swap one exercise in a day of one of the Training Programs for another that trains the same muscle, only after you say yes on the card, and it can show a button that opens a screen of the app, which asks nothing and changes nothing.
+A swap is for that day of the program in every week, and the sets and reps stay the program's own. It is kept on your phone and on your account, so a new phone has your programs the way you left them. The program screen of that day, the week, the program's muscle map, Start Session, and the sessions of that program that are already on your calendar (their notes list the day's exercises) all show your exercise. A session you already ticked off keeps the notes it had.
+The Coach is told the exercises it may swap in, by muscle (names only), so each message to it is about 900 tokens longer. It only swaps an exercise that trains the same muscle as the one the program has, and not one you have excluded (the Exclude button on Today's Session) or one your injuries rule out. It does not check your equipment: that is chosen per session on Today's Session, not kept on your profile, so it is for you to choose.
+The screens it can open are Calendar, Nutrition, Progress, Health, My Workouts, Recipes, Today's Session, a program, and a day of a program. It never starts a workout: Today's Session and a program day open on their own screens, where you tap Start. This is an app-only change: there are no functions to deploy and no rules to publish (your swaps are stored in `users/<uid>/data/programChanges`, which you can already write).
+`__tests__/programChanges.test.js`, `programChangesStore.test.js`, `coachSwapActions.test.js`, `coachSwapService.test.js`, `coachSwapScreen.test.jsx`, `programSwapScreens.test.jsx` and `activeWorkoutProgramSwaps.test.jsx` check the rules and the screens; they cannot say how the Coach words things, whether the real model picks the right exercise or screen, or how it looks on a phone. For the model, run the Coach-actions check (docs/SAFETY_TESTS.md), which has requests for swaps and for opening screens.
+
+Check on the phone:
+
+- [ ] Say "swap the pull-ups on my pull day for lat pulldowns" (with Push Pull Powerhouse among the programs). The card says "Swap Pull-Up for Lat Pulldown on Pull of Push Pull Powerhouse, every week (sets and reps stay)" and asks "Want me to make this swap in your program?". Nothing has changed yet: open the program and the day still has Pull-Up.
+- [ ] Tap Yes. The chat says it swapped 1 exercise in your training program, with a button to open the program. Open Workouts > Push Pull Powerhouse > any week > Pull. It shows Lat Pulldown in the place of Pull-Up with the same sets and reps, and under it "Swapped from Pull-Up" and "Put back". Look at Week 1 and Week 9: both have it.
+- [ ] Tap Start Session on that day. The workout has Lat Pulldown and no Pull-Up.
+- [ ] If you put that program on your calendar earlier: its Pull sessions that are still ahead have Lat Pulldown in their notes. One you already ticked off still says Pull-Up.
+- [ ] On that day, tap "Put back". Pull-Up is back, in that week and every other, and the calendar notes go back too.
+- [ ] Swap it again, then say "put the pull-ups back". The card says "Put Pull-Up back on Pull of Push Pull Powerhouse, in place of Lat Pulldown, every week". Yes puts it back.
+- [ ] Say "swap squats for lat pulldowns on my pull day". There is no card and the chat says Lat Pulldown does not train the same muscle as the exercise it would replace.
+- [ ] Say "swap the pull-ups on my legs day" (that day has no pull-ups). The chat names what that day has and asks which to swap; there is no card.
+- [ ] Say "swap bench press for dumbbell press" without saying which program, when you have more than one with a Bench Press. The Coach asks which program; it does not choose.
+- [ ] On Today's Session tap Exclude on an exercise, then ask the Coach to swap that exercise into a program day. There is no card and the chat says you excluded it. Restore it from "Show excluded exercises" and ask again: now there is a card.
+- [ ] Sign in on a second phone (or sign out and in again): the swap is still on your programs.
+- [ ] Log out and sign in as someone else: the programs are as the app has them, without your swaps.
+- [ ] Say "show me my food diary". The Coach answers and a button "Open Nutrition ›" is under the answer. Nothing opens until you tap it; the button takes you to Nutrition.
+- [ ] Say "take me to today's workout". The button says "Open Today's Session ›" and opens that screen, where you tap Start. The workout does not start by itself.
+- [ ] Say "open my next program session" when you are partway through a program. The button names the next day not done, for example "Open Push Pull Powerhouse: Pull, Week 1 ›", and opens that day.
+- [ ] Say "open the admin screen". There is no button and the chat says it cannot open that screen from here.
+- [ ] Turn "Let the coach add to my calendar" off and ask for a swap and for a button. Both still work: they are not about the calendar.
+
+**Things this does not do**
+
+- **A swap is for the whole program,** every week of that day. It cannot swap one exercise in one week only; to do that, change it when you start the session.
+- **It does not change the sets or reps,** or add or remove an exercise. The swapped exercise takes the sets and reps of the one it replaces.
+- **It does not check your equipment.** It checks the muscle, your injuries and the exercises you excluded. Nothing stops it offering an exercise you cannot do where you train; you say yes only to the ones you can.
+- **Cardio, carries and conditioning are not swapped in or out;** only strength lifts, by the muscle they train.
+- **Calendar notes are brought in step for sessions not yet ticked off.** A session you ticked off keeps the notes it had, as a record of what you did.
+- **A button to open a screen is only in that chat.** It is not kept when you leave the Coach and come back; ask again.
+- **It cannot start a workout.** It opens the screen; you tap Start.
+- **A swap follows the program's id, the day's place in it and the program's own exercise name.** If a later update changes the exercises of a day, a swap whose exercise is no longer there does nothing; if an update reorders the days, the swap stays with the day now in that place.
+- **Going back.** `git revert` the commit and `eas update` again. Swaps already saved stay in your account's `users/<uid>/data/programChanges` document and are not shown by the older version; delete that document in the console to clear them.

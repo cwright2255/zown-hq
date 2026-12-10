@@ -50,6 +50,7 @@ import { useMessagingStore } from '@/store/messagingStore';
 import { useNutritionStore } from '@/store/nutritionStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { usePremiumStore } from '@/store/premiumStore';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 import { useRecentExercisesStore } from '@/store/recentExercisesStore';
 import { useRecipeStore, STORAGE_KEYS as RECIPE_KEYS } from '@/store/recipeStore';
 import { useRunTrackerStore, flushRunTracker } from '@/store/runTrackerStore';
@@ -98,6 +99,7 @@ export const LOG_OUT_STORES = {
   nutritionStore: useNutritionStore,
   offlineTrailStore: useOfflineTrailStore,
   premiumStore: usePremiumStore,
+  programChangesStore: useProgramChangesStore,
   recentExercisesStore: useRecentExercisesStore,
   recipeStore: useRecipeStore,
   runTrackerStore: useRunTrackerStore,
@@ -142,6 +144,7 @@ export const LOG_OUT_KEYS = [
   'zown-lifetime-storage',
   'zown-meal-plan-storage',
   'zown-nutrition-storage',
+  'zown-program-changes-storage',
   'zown-recent-exercises',
   'zown-run-tracker',
   'zown-schedule-storage',

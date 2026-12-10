@@ -326,12 +326,14 @@ export default function CoachScreen() {
       let proposal = null;
       let calendarBlocked = 0;
       let notes = [];
+      let opens = [];
       let normalized = null;
       if (rawActions) {
         normalized = normalizeActions(rawActions, { user, calendar, ...readPlanningContext() });
         const { actions } = normalized;
         calendarBlocked = normalized.calendarBlocked;
         notes = normalized.notes || [];
+        opens = normalized.opens || [];
         const lines = describeActions(actions);
         if (actions.length > 0 && lines.length > 0) proposal = { status: 'pending', actions, lines, links: [] };
       }
@@ -347,6 +349,8 @@ export default function CoachScreen() {
       if (proposal) {
         if (!content) content = "Here's what I put together.";
         if (!endsWithQuestion(content)) content = `${content}\n\n${buildQuestion(proposal.actions)}`;
+      } else if (!content && opens.length > 0) {
+        content = 'Tap below to open it.';
       } else if (!content && calendarBlocked === 0 && notes.length === 0) {
         content = "I couldn't put that together cleanly. Tell me the days and times you'd like and I'll try again.";
       }
@@ -364,6 +368,8 @@ export default function CoachScreen() {
         feedbackKind: proposal ? 'proposal' : 'chat',
         actionTypes: proposal ? actionTypesOf(proposal.actions) : 'none',
         ...(proposal ? { action: proposal } : {}),
+        // Screens the coach was asked to open: a button each, shown with the answer (nothing opens until it is tapped).
+        ...(opens.length > 0 ? { opens } : {}),
       };
       setChatHistory((prev) => [...prev, assistantMsg]);
 
@@ -438,6 +444,12 @@ export default function CoachScreen() {
                   <Text style={[s.chatText, msg.role === 'user' ? s.chatTextUser : s.chatTextAssistant]}>
                     {msg.content}
                   </Text>
+
+                  {(msg.opens || []).map((link) => (
+                    <Pressable key={link.route} testID="coach-open-link" accessibilityRole="button" onPress={() => router.push(link.route)} style={s.actionLinkRow}>
+                      <Text style={s.actionLink}>{`${link.label} ›`}</Text>
+                    </Pressable>
+                  ))}
 
                   {msg.upgrade && (
                     <Pressable testID="coach-see-plans" accessibilityRole="button" style={s.upgradeButton} onPress={() => router.push('/paywall')}>

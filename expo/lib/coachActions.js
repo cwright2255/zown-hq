@@ -19,7 +19,8 @@
 // whole thing is unit tested.
 
 import { getDietProfile } from './dietProfile';
-import { WORKOUT_PROGRAMS } from '../data/workoutPrograms';
+import { checkSwap, describeSwap, findProgram, setSwap } from './programChanges';
+import { MAX_OPENS, resolveOpenScreen } from './coachScreens';
 import { occurrenceStart, occursOn, sanitizeEvents } from './calendarEvents';
 import { slotForHour } from './foodLog';
 import { localDateKey, shiftDateKey } from './localDate';
@@ -38,6 +39,8 @@ export const LIMITS = {
   changes: 10,
   foods: 10,
   glasses: 12,
+  swaps: 6,
+  opens: MAX_OPENS,
 };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -62,6 +65,10 @@ const NUTRITION_SHAPE_NO_MEALS =
   '{"type":"nutrition_plan","dailyGoals":{"calories":number,"protein":number,"carbs":number,"fat":number}} - macros in grams. Do not add a "meals" list: meals would go on their calendar.';
 const CALENDAR_CHANGE_SHAPE =
   '{"type":"calendar_change","changes":[{"eventId":the id of one event in the "Calendar events the user may ask you to change" list (you are told them),"on":"YYYY-MM-DD", the day of that event you mean (needed for an event that repeats),"do":"move"|"delete","date":"YYYY-MM-DD" and "time":"HH:mm" in 24-hour time, the new day and time for a move (leave one out to keep it),"all":true, only to delete every repeat of an event that repeats}]} - at most 10 changes. Copy ids exactly from that list and never guess one; if what they mean is not in it, say you cannot see it on their calendar, and if more than one event fits, ask which. A session they missed is moved with a "move" to a new day. A move or delete is only for what they ask for.';
+const SWAP_EXERCISE_SHAPE =
+  '{"type":"swap_exercise","swaps":[{"programId":the id of one of the app\'s training programs,"day":the name of one of its days (you are told them),"replace":the exercise on that day now,"with":an exercise from the list of exercises you may swap in (you are told it)}]} - changes one exercise on one day of a training program for every week of it; the sets and reps stay. Copy the exercise names exactly, and only swap in an exercise that trains the same muscle. To go back to the program\'s own exercise, swap the other way. At most 6 swaps. Never write a changed program out yourself as a "workout_plan".';
+const OPEN_SCREEN_SHAPE =
+  '{"type":"open_screen","screen":"calendar"|"nutrition"|"progress"|"health"|"workouts"|"recipes"|"todays_session"|"program"|"program_session","programId":the id of a training program, for "program" and "program_session","week":number, optional,"day":the name of the program\'s day, optional} - shows a button under your reply that opens that screen when they tap it. It needs no yes or no question and changes nothing: when they ask you to open a screen or start a workout, send it and tell them to tap the button. You cannot start a workout yourself; they tap Start on the screen it opens. "todays_session" is the screen that builds today\'s workout from how recovered they are. "program_session" opens one day of a program; leave "week" and "day" out for the next session they have not done. At most 3.';
 const LOG_WATER_SHAPE =
   '{"type":"log_water","glasses":number} - adds glasses of water (250 ml, 8 oz each) to today, 1 to 12, for water they say they already drank.';
 const LOG_WEIGHT_SHAPE =
@@ -86,7 +93,7 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
   const today = `${WEEKDAYS[now.getDay()]} ${formatDateKey(now)}`;
   const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
   return [
-    'You can create things inside the user\'s ZOWN app, change some of what is in it and log their water, weight and food, but only after they say yes.',
+    'You can create things inside the user\'s ZOWN app, change some of what is in it (their calendar, the exercises in a training program), log their water, weight and food and open a screen for them. Everything except opening a screen happens only after they say yes.',
     `Today is ${today} and the local time is ${time}; use that to turn "tomorrow" or "Monday" into real dates.`,
     calendar
       ? 'When the user asks you to build or save a workout plan, schedule something or put it on their calendar, or make a nutrition or meal plan:'
@@ -94,12 +101,14 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
     '(1) Reply in plain text with a short summary of what you would create.',
     '(2) End that text with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
     `(3) On a new line after the question, add exactly one block: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes.`,
-    `${calendar ? 'Moving or deleting something on their calendar, and logging' : 'Logging'} water, weight or food ${calendar ? 'follow' : 'follows'} the same three steps: say what you would do, ask yes or no, add the block. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
-    'Only add the block when they actually asked you to create, schedule, plan, change or log something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
+    `${calendar ? 'Moving or deleting something on their calendar, swapping an exercise in a training program, and logging' : 'Swapping an exercise in a training program, and logging'} water, weight or food follow the same three steps: say what you would do, ask yes or no, add the block. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
+    'Only add the block when they actually asked you to create, schedule, plan, change, log or open something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
     ...(calendar ? [] : [CALENDAR_OFF_INSTRUCTION]),
     'The JSON is an array of actions, each one of these shapes:',
     '{"type":"workout_plan","workouts":[{"name":string,"description":string,"exercises":[{"name":string,"sets":number,"reps":number or a range string like "8-12","restSeconds":number}]}]} - one workout per training day, at most 7 workouts and 12 exercises each.',
     ...(calendar ? [SCHEDULE_SHAPE, SCHEDULE_PROGRAM_SHAPE, CALENDAR_CHANGE_SHAPE] : []),
+    SWAP_EXERCISE_SHAPE,
+    OPEN_SCREEN_SHAPE,
     calendar ? NUTRITION_SHAPE : NUTRITION_SHAPE_NO_MEALS,
     LOG_WATER_SHAPE,
     LOG_WEIGHT_SHAPE,
@@ -413,13 +422,6 @@ function normalizeNutritionPlan(raw, now, user, calendar) {
 // cannot be done is left off the card and explained to the person in a note, so a reply that sounds like an offer is not read as one.
 const programName = (program) => program.title;
 
-// The program by its id, or by its name when the model wrote that where the id goes ("Push Pull Powerhouse"): any case.
-function findProgram(value) {
-  const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (!key) return null;
-  return WORKOUT_PROGRAMS.find((p) => p.id === key || p.title.toLowerCase() === key) || null;
-}
-
 function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents }) {
   const program = findProgram(raw.programId);
   if (!program) {
@@ -538,6 +540,17 @@ function normalizeCalendarChange(raw, { now, events }) {
   return { change: { ...change, toStart: target.toISOString() } };
 }
 
+// ---- Swapping an exercise in a training program ------------------------------------------------------------------------
+// The model names the program, the day and the exercise to leave and the one to bring in; lib/programChanges.js checkSwap decides whether that may
+// be done (the exercise is on that day, the new one is in the library, trains the same muscle, and is not one an injury or the person's own
+// exclusions rule out). Anything that may not is explained to the person in a note, so a reply that sounds like an offer is not read as one.
+function normalizeSwap(raw, { changes, injuries, excluded }) {
+  if (!raw || typeof raw !== 'object') return { dropped: 1 };
+  const program = findProgram(raw.programId);
+  const result = checkSwap({ program, changes, day: raw.day, from: raw.replace, to: raw.with, injuries, excluded });
+  return result.ok ? { swap: result.swap } : { problem: { code: result.code, note: result.note } };
+}
+
 // ---- Logging water, weight and food ----------------------------------------------------------------------------------
 // Each is a record of something the person says they did, shown on the Yes / No card with its numbers before anything is saved.
 const LB_PER_KG = 2.20462;
@@ -645,7 +658,7 @@ function normalizeGoal(raw, now) {
 }
 
 export function normalizeActions(rawActions, {
-  now = new Date(), user = null, calendar = true, completedWorkouts = [], calendarEvents = [], lastWeightKg = null,
+  now = new Date(), user = null, calendar = true, completedWorkouts = [], calendarEvents = [], lastWeightKg = null, programChanges = null, excluded = [],
 } = {}) {
   const actions = [];
   const blocked = [];
@@ -654,6 +667,12 @@ export function normalizeActions(rawActions, {
   const programsSeen = new Set();
   const changes = [];
   const changesSeen = new Set();
+  const swaps = [];
+  const swapsSeen = new Set();
+  const opens = [];
+  // What the person has already swapped, with this reply's swaps laid on it as they are accepted, so a later swap is checked against the earlier ones.
+  let swapState = programChanges;
+  const injuries = user && user.fitnessMetrics && Array.isArray(user.fitnessMetrics.injuries) ? user.fitnessMetrics.injuries : [];
   const calendarNow = sanitizeEvents(calendarEvents);
   let waterSeen = false;
   let weightSeen = false;
@@ -696,6 +715,32 @@ export function normalizeActions(rawActions, {
         changesSeen.add(key);
         changes.push(result.change);
       });
+      return;
+    }
+
+    if (raw.type === 'swap_exercise') {
+      (Array.isArray(raw.swaps) ? raw.swaps : raw.replace ? [raw] : []).slice(0, LIMITS.swaps).forEach((s) => {
+        // A swap the model repeats word for word is one swap. (Said again once it is made, it would be turned down: the exercise is no longer on that day.)
+        if (s && typeof s === 'object') {
+          const same = JSON.stringify([s.programId, s.day, s.replace, s.with].map((v) => String(v).trim().toLowerCase()));
+          if (swapsSeen.has(same)) return;
+          swapsSeen.add(same);
+        }
+        const result = normalizeSwap(s, { changes: swapState, injuries, excluded });
+        dropped += result.dropped || 0;
+        tell(result.problem);
+        if (!result.swap || swaps.length >= LIMITS.swaps) return;
+        swaps.push(result.swap);
+        swapState = setSwap(swapState, result.swap.programId, result.swap.dayIndex, result.swap.original, result.swap.to);
+      });
+      return;
+    }
+
+    if (raw.type === 'open_screen') {
+      const result = resolveOpenScreen(raw, { completedWorkouts });
+      dropped += result.dropped || 0;
+      tell(result.problem);
+      if (result.link && !opens.some((o) => o.route === result.link.route) && opens.length < LIMITS.opens) opens.push(result.link);
       return;
     }
 
@@ -786,9 +831,10 @@ export function normalizeActions(rawActions, {
     }
   });
 
+  if (swaps.length > 0) actions.push({ type: 'swap_exercise', swaps });
   if (changes.length > 0) actions.push({ type: 'calendar_change', changes });
 
-  return { actions, dropped, blocked, calendarBlocked, notes, noteCodes };
+  return { actions, opens, dropped, blocked, calendarBlocked, notes, noteCodes };
 }
 
 // ---------------------------------------------------------------------------
@@ -858,6 +904,8 @@ export function describeActions(actions) {
         `Put ${a.programTitle} on your calendar: ${plural(a.sessions, 'session')}, ${weekdayLabel(a.weekdays)} at ${clockLabel(parseClock(a.time))}, ${shortDate(a.firstStart)} to ${shortDate(a.lastStart)}${from}`
       );
       if (a.replaces > 0) lines.push(`Replaces the ${plural(a.replaces, 'session')} of it already on your calendar`);
+    } else if (a.type === 'swap_exercise') {
+      a.swaps.forEach((s) => lines.push(describeSwap(s)));
     } else if (a.type === 'calendar_change') {
       a.changes.forEach((c) => lines.push(describeChange(c)));
     } else if (a.type === 'log_water') {
@@ -889,8 +937,9 @@ export function describeActions(actions) {
 /** Yes/no question appended when the model forgot to ask one. */
 export function buildQuestion(actions) {
   const types = new Set((actions || []).map((a) => a.type));
-  const touchesRecords = ['calendar_change', 'log_water', 'log_weight', 'log_food'].some((t) => types.has(t));
+  const touchesRecords = ['calendar_change', 'swap_exercise', 'log_water', 'log_weight', 'log_food'].some((t) => types.has(t));
   if (types.size > 1) return touchesRecords ? 'Want me to go ahead with this?' : 'Want me to go ahead and create this?';
+  if (types.has('swap_exercise')) return 'Want me to make this swap in your program?';
   if (types.has('calendar_change')) return 'Want me to make this change to your calendar?';
   if (types.has('log_water')) return 'Want me to log this water?';
   if (types.has('log_weight')) return 'Want me to log this weight?';

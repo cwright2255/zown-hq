@@ -14,7 +14,9 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
-import { getProgram, getProgramWeek } from '@/data/workoutPrograms';
+import { getProgram } from '@/data/workoutPrograms';
+import { personalWeek } from '@/lib/programChanges';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 import { weekExercises } from '@/lib/workoutMuscleHeat';
 
 function WeekRow({ item, onPress }) {
@@ -38,6 +40,8 @@ export default function WorkoutProgramOverviewScreen() {
   const router = useRouter();
 
   const program = getProgram(programId);
+  // The exercises the person swapped (lib/programChanges.js) are what the muscle map below shows.
+  const changes = useProgramChangesStore((s) => s.changes);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -106,7 +110,7 @@ export default function WorkoutProgramOverviewScreen() {
         </View>
 
         <View style={styles.section}>
-          <PreviewMuscleHeat exercises={weekExercises(getProgramWeek(programId, 1))} />
+          <PreviewMuscleHeat exercises={weekExercises(personalWeek(programId, 1, changes))} />
         </View>
       </ScrollView>
     </View>

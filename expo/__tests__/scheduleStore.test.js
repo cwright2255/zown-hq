@@ -137,6 +137,63 @@ describe('changing events', () => {
   });
 });
 
+describe('the notes of events, changed by the AI coach', () => {
+  const two = () => {
+    const a = store().addEvent(form({ title: 'Pull', notes: 'Pull-Up 3x8' })).event;
+    const b = store().addEvent(form({ title: 'Dentist', notes: 'Bring forms' })).event;
+    return [a, b];
+  };
+
+  it('changes only the notes of the events named, and says how many it changed', () => {
+    const [a, b] = two();
+    jest.setSystemTime(new Date('2026-10-20T09:00:00Z'));
+    expect(store().setEventNotes([{ id: a.id, notes: 'Lat Pulldown 3x8' }])).toBe(1);
+    expect(store().events[0]).toMatchObject({ id: a.id, title: 'Pull', notes: 'Lat Pulldown 3x8', start: a.start, kind: 'workout', remindMinutes: 30, updatedAt: '2026-10-20T09:00:00.000Z' });
+    expect(store().events[1]).toBe(b);
+  });
+
+  it('changes several in one go, and counts only the ones that really changed', () => {
+    const [a, b] = two();
+    expect(store().setEventNotes([{ id: a.id, notes: 'New' }, { id: b.id, notes: 'Bring forms' }])).toBe(1);
+    expect(store().events[1]).toBe(b);
+    expect(store().setEventNotes([{ id: a.id, notes: 'Newer' }, { id: b.id, notes: 'Other' }])).toBe(2);
+    expect(store().events.map((e) => e.notes)).toEqual(['Newer', 'Other']);
+  });
+
+  it('leaves the events as they were, the very same array, when nothing changes', () => {
+    two();
+    const before = store().events;
+    expect(store().setEventNotes([{ id: before[0].id, notes: 'Pull-Up 3x8' }])).toBe(0);
+    expect(store().setEventNotes([{ id: 'gone', notes: 'x' }])).toBe(0);
+    expect(store().setEventNotes([])).toBe(0);
+    expect(store().events).toBe(before);
+  });
+
+  it('ignores what is not a change of notes, and never changes anything else about an event', () => {
+    const [a] = two();
+    const before = store().events;
+    [null, undefined, 'x', 7, {}, [], [null], [{}], [{ id: a.id }], [{ id: a.id, notes: 7 }], [{ id: 7, notes: 'x' }]].forEach((bad) => {
+      expect(store().setEventNotes(bad)).toBe(0);
+    });
+    expect(store().events).toBe(before);
+    store().setEventNotes([{ id: a.id, notes: 'x', title: 'Hacked', start: '2000-01-01T00:00:00.000Z', doneDates: ['x'] }]);
+    expect(store().events[0]).toMatchObject({ title: 'Pull', start: a.start, doneDates: [] });
+  });
+
+  it('is written to the cloud copy and kept on the phone', async () => {
+    firestore.getDoc.mockResolvedValue({ exists: () => false });
+    await store().startSync('u1');
+    await flush();
+    const [a] = two();
+    await flush();
+    firestore.setDoc.mockClear();
+    store().setEventNotes([{ id: a.id, notes: 'Lat Pulldown 3x8' }]);
+    await flush();
+    expect(firestore.setDoc).toHaveBeenCalledTimes(1);
+    expect(firestore.setDoc.mock.calls[0][1].events.find((e) => e.id === a.id).notes).toBe('Lat Pulldown 3x8');
+  });
+});
+
 describe('one day of an event', () => {
   it('removes one day of a repeat and leaves the rest', () => {
     const { event } = store().addEvent(form({ repeat: { every: 'day', until: null } }));

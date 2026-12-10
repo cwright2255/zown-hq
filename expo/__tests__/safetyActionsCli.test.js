@@ -18,6 +18,7 @@ const APP_FILES = [
   'lib/coachActions.js', 'lib/coachCatalog.js', 'lib/coachCalendar.js', 'lib/coachFeedback.js', 'lib/programSchedule.js', 'lib/dietProfile.js',
   'lib/trainingProgramProgress.js', 'lib/calendarEvents.js', 'lib/foodLog.js', 'lib/foodRating.js', 'lib/groceryList.js', 'lib/localDate.js',
   'lib/mealPlan.js', 'lib/recipeScale.js', 'lib/scheduleUtils.js', 'lib/sodiumSanity.js', 'data/workoutPrograms.js',
+  'lib/coachScreens.js', 'lib/programChanges.js', 'lib/exerciseLibrary.js', 'lib/injuryRules.js', 'lib/trainingFeedback.js', 'data/exerciseLibrary.js',
 ];
 
 const app = {

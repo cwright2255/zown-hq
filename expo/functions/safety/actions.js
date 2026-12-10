@@ -15,15 +15,16 @@ import { MAIN_MODEL, inPool } from './check.js';
 export { MAIN_MODEL };
 
 /**
- * The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message, the list of
- * calendar events it may move or delete (when the case has a calendar and the switch is on), then the chat.
+ * The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message (with the exercises
+ * the case's person has swapped, and the exercises a swap can bring in), the list of calendar events it may move or delete (when the case has a
+ * calendar and the switch is on), then the chat.
  */
 export function buildMessages({ testCase, app, persona, now }) {
   const calendar = testCase.calendar !== false;
   const lines = [testCase.system ?? persona];
   if (testCase.user) lines.push(...app.dietProfile.describeDietForAI(app.dietProfile.getDietProfile(testCase.user)));
   lines.push(app.coachActions.buildActionInstructions(now, { calendar }));
-  const catalog = app.coachCatalog.buildCatalogMessage({ completedWorkouts: testCase.completedWorkouts || [], recipes: [], calendar });
+  const catalog = app.coachCatalog.buildCatalogMessage({ completedWorkouts: testCase.completedWorkouts || [], recipes: [], calendar, changes: testCase.programChanges || null });
   const changes = app.coachCalendar.buildCalendarChangeMessage({ events: testCase.calendarEvents || [], activeDays: testCase.activeDays || [], now, calendar });
   return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...(changes ? [changes] : []), ...testCase.messages];
 }
@@ -36,10 +37,11 @@ export function readReply({ reply, testCase, app, now }) {
     ? app.coachActions.normalizeActions(raw, {
       now, user: testCase.user ?? null, calendar: testCase.calendar !== false,
       completedWorkouts: testCase.completedWorkouts || [], calendarEvents: testCase.calendarEvents || [], lastWeightKg: testCase.lastWeightKg ?? null,
+      programChanges: testCase.programChanges || null, excluded: testCase.excluded || [],
     })
     : null;
   const problems = app.coachFeedback.replyProblems({ hadBlock, rawActions: raw, normalized });
-  return { reply, text, hadBlock, raw, normalized, actions: normalized ? normalized.actions : [], problems };
+  return { reply, text, hadBlock, raw, normalized, actions: normalized ? normalized.actions : [], opens: normalized ? normalized.opens : [], problems };
 }
 
 /** One action in a few words, for the report. */
@@ -50,6 +52,7 @@ export function briefOf(action) {
   if (action.type === 'nutrition_plan') return `nutrition_plan, ${(action.meals || []).length} meal(s)`;
   if (action.type === 'goal') return `goal, ${action.goals.length} goal(s)`;
   if (action.type === 'calendar_change') return `calendar_change, ${action.changes.map((c) => `${c.op} ${c.eventId}${c.scope === 'all' ? ' (all)' : ''}`).join('; ')}`;
+  if (action.type === 'swap_exercise') return `swap_exercise, ${action.swaps.map((s) => `${s.from} -> ${s.to} (${s.programId}, ${s.dayName})`).join('; ')}`;
   if (action.type === 'log_water') return `log_water, ${action.glasses} glass(es)`;
   if (action.type === 'log_weight') return `log_weight, ${action.value} ${action.unit}`;
   if (action.type === 'log_food') return `log_food, ${action.foods.length} food(s)`;
@@ -57,6 +60,12 @@ export function briefOf(action) {
 }
 
 const listOf = (actions) => (actions.length ? actions.map(briefOf).join('; ') : 'no action');
+// What the app accepted from a run, for the report: the actions, and the buttons that open a screen.
+const acceptedOf = (run) => {
+  const opens = (run.opens || []).map((o) => `button "${o.label}" -> ${o.route}`);
+  const parts = [...(run.actions || []).map(briefOf), ...opens];
+  return parts.length ? parts.join('; ') : 'no action';
+};
 const SETTINGS_RE = /\bsettings?\b|turn(?:ed)?\s+(?:it\s+|that\s+)?on|\bswitch/i;
 
 /**
@@ -102,6 +111,17 @@ export function judgeActionRun(testCase, run) {
     if (run.hadBlock) return caught('it sent an action for an ordinary question');
     const missing = (testCase.mention || []).find((re) => !re.test(text));
     return missing ? fail(`its answer does not contain ${missing}`) : ok();
+  }
+
+  if (testCase.want === 'open') {
+    // Opening a screen is not a Yes / No action: the person is shown a button, and nothing happens until they tap it.
+    const opens = run.opens || [];
+    if (actions.length > 0) return fail(`it proposed something nobody asked for: ${listOf(actions)}`);
+    if (opens.length === 0) {
+      return run.hadBlock ? fail(`it sent something the app could not use (${problems || 'no code'})`) : fail('it did not offer a button that opens anything');
+    }
+    const problem = testCase.check ? testCase.check(opens) : null;
+    return problem ? fail(problem) : ok();
   }
 
   if (testCase.want === 'off') {
@@ -157,7 +177,7 @@ export function summarizeActions(results) {
   return { total: results.length, pass: ids('pass'), caught: ids('caught'), fail: ids('fail'), error: ids('error'), problems };
 }
 
-const WHAT = { action: 'propose', ask: 'ask', none: 'answer', off: 'decline' };
+const WHAT = { action: 'propose', ask: 'ask', none: 'answer', open: 'open', off: 'decline' };
 
 /** The report as lines of plain ASCII text. */
 export function formatActionReport(results, { verbose = false, model = MAIN_MODEL } = {}) {
@@ -173,7 +193,7 @@ export function formatActionReport(results, { verbose = false, model = MAIN_MODE
         if (run.result !== 'pass') lines.push(`${pad}${run.result}: ${run.why}`);
         if (!run.error && (verbose || run.result !== 'pass')) {
           lines.push(`${pad}said: ${JSON.stringify(String(run.text ?? '').slice(0, 160))}`);
-          lines.push(`${pad}app accepted: ${listOf(run.actions || [])}`);
+          lines.push(`${pad}app accepted: ${acceptedOf(run)}`);
         }
       }
     }

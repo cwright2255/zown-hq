@@ -11,7 +11,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '@/components/ScreenHeader';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
-import { getProgram, getProgramWeek } from '@/data/workoutPrograms';
+import { getProgram } from '@/data/workoutPrograms';
+import { personalWeek } from '@/lib/programChanges';
+import { useProgramChangesStore } from '@/store/programChangesStore';
 import { weekExercises } from '@/lib/workoutMuscleHeat';
 
 export default function WorkoutProgramWeekDetailScreen() {
@@ -23,7 +25,9 @@ export default function WorkoutProgramWeekDetailScreen() {
   const weekNumber = match?.[2] ? parseInt(match[2], 10) : null;
 
   const program = getProgram(programId);
-  const week = weekNumber != null ? getProgramWeek(programId, weekNumber) : null;
+  // The week as the person has it: the exercises they swapped (lib/programChanges.js) are the ones the muscle map shows.
+  const changes = useProgramChangesStore((s) => s.changes);
+  const week = weekNumber != null ? personalWeek(programId, weekNumber, changes) : null;
 
   if (!program || !week) {
     return (

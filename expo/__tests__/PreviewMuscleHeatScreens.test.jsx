@@ -29,6 +29,10 @@ jest.mock('@/components/MuscleHeatmapCard', () => {
 });
 jest.mock('@/hooks/useLatestBodyScan', () => ({ useLatestBodyScan: () => ({ scan: global.__scan, retry: global.__retry }) }));
 jest.mock('@/store/userStore', () => ({ useUserStore: () => ({ user: { uid: 'u1' } }) }));
+// What the person swapped in a program (store/programChangesStore.js): the screens lay it over the program.
+jest.mock('@/store/programChangesStore', () => ({
+  useProgramChangesStore: Object.assign((select) => select({ changes: global.__changes }), { getState: () => ({ changes: global.__changes, restore: jest.fn() }) }),
+}));
 jest.mock('@/store/runningStore', () => ({
   useRunningStore: () => ({
     programProgress: {}, loadRuns: jest.fn(), programs: [], loadRunningPrograms: jest.fn(), favoriteProgramIds: [], toggleFavoriteProgram: jest.fn(),
@@ -76,6 +80,7 @@ const expectHeat = (heat) => {
 };
 
 beforeEach(() => {
+  global.__changes = { v: 1, swaps: {} };
   global.__scan = scan;
   global.__retry = jest.fn();
   global.__workouts = [];
@@ -89,6 +94,23 @@ describe('strength previews', () => {
     expect(utils.getByText('Exercise Plan')).toBeTruthy();
     expect(utils.getByText('Start Session')).toBeTruthy();
     expect(utils.getAllByTestId('heat-card')).toHaveLength(1);
+  });
+
+  it('a swapped exercise is what the heat of the day, the week and the program is made from', () => {
+    // Day 1 of Push Pull Powerhouse is Pull: the Pull-Up (back) is done as a Leg Press (legs) instead.
+    const pull = WORKOUT_PROGRAMS.find((p) => p.id === 'push-pull-legs');
+    global.__changes = { v: 1, swaps: { 'push-pull-legs': { 1: { 'Pull-Up': 'Leg Press' } } } };
+    const swapped = (week) => ({
+      ...week,
+      days: week.days.map((d, i) => (i === 1 ? { ...d, exercises: d.exercises.map((e) => (e.name === 'Pull-Up' ? { ...e, name: 'Leg Press' } : e)) } : d)),
+    });
+    open(StrengthDayPreview, { id: 'push-pull-legs-w1-d1' });
+    expectHeat(strengthMuscleHeat(swapped(getProgramWeek(pull.id, 1)).days[1].exercises));
+    open(StrengthWeek, { id: 'push-pull-legs-w2' });
+    expectHeat(strengthMuscleHeat(weekExercises(swapped(getProgramWeek(pull.id, 2)))));
+    open(StrengthProgramOverview, { id: 'push-pull-legs' });
+    expectHeat(strengthMuscleHeat(weekExercises(swapped(getProgramWeek(pull.id, 1)))));
+    expect(figure().muscleIntensities).not.toEqual(strengthMuscleHeat(weekExercises(getProgramWeek(pull.id, 1))).muscleIntensities);
   });
 
   it('a different day of the same program gets its own heat', () => {

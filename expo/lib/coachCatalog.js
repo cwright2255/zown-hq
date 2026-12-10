@@ -6,7 +6,9 @@
 // Only what is needed is passed on, and each field is picked by name below (nothing is copied across as a whole record), so a field that
 // is added to a recipe or a workout later is not sent to the model unless it is added here on purpose:
 //   - a program: its name, level, length, days a week, the day names and the exercises on each, the sets x reps by week, and where the
-//     person is in it (the week, and how many sessions they have finished). Not their weights, reps, heart rate, dates or notes.
+//     person is in it (the week, and how many sessions they have finished). Not their weights, reps, heart rate, dates or notes. An exercise the
+//     person swapped (lib/programChanges.js) is listed as theirs, with the one the program has in its place.
+//   - the exercises the coach may swap in: the names of the library's lifts, by the muscle they train. Names only.
 //   - a recipe: its name, category, minutes, servings and the calories and macros per serving when it has them. Not its ingredients, its
 //     steps, its source or link, its author, or anything the person wrote on it.
 // Recipe names are the person's own text (often from an imported page), so they are cleaned of anything that could pass for the coach's
@@ -14,6 +16,8 @@
 //
 // Pure functions: no store, no screen.
 import { WORKOUT_PROGRAMS } from '../data/workoutPrograms';
+import { LIBRARY } from './exerciseLibrary';
+import { applyChanges, swapChoices } from './programChanges';
 import { programDaysPerWeek } from './programSchedule';
 import { programProgress } from './trainingProgramProgress';
 
@@ -45,7 +49,8 @@ function setsAndReps(program) {
 function describeProgram(program, completedWorkouts) {
   const perWeek = programDaysPerWeek(program);
   const first = (program.weeks && program.weeks[0]) || { days: [] };
-  const days = first.days.map((d) => `${oneLine(d.day)} (${d.exercises.map((e) => oneLine(e.name)).join(', ')})`).join('; ');
+  const exercise = (e) => (e.swappedFrom ? `${oneLine(e.name)} (swapped from ${oneLine(e.swappedFrom)})` : oneLine(e.name));
+  const days = first.days.map((d) => `${oneLine(d.day)} (${d.exercises.map(exercise).join(', ')})`).join('; ');
   const progress = programProgress(program, completedWorkouts);
   let where = 'Not started.';
   if (progress.finished) where = 'Finished every session.';
@@ -80,17 +85,29 @@ function describeRecipe(recipe) {
  * @param {object[]} [o.recipes]            the saved recipes
  * @param {boolean} [o.calendar]            Settings > "Let the coach add to my calendar"
  * @param {object[]} [o.programs]
+ * @param {object} [o.changes]              what the person swapped in their programs (lib/programChanges.js)
+ * @param {object[]} [o.library]            the exercises a swap can bring in
  */
-export function buildCatalogMessage({ completedWorkouts = [], recipes = [], calendar = true, programs = WORKOUT_PROGRAMS } = {}) {
+export function buildCatalogMessage({
+  completedWorkouts = [], recipes = [], calendar = true, programs = WORKOUT_PROGRAMS, changes = null, library = LIBRARY,
+} = {}) {
   const parts = [];
 
-  const programLines = (programs || []).filter((p) => p && Array.isArray(p.weeks) && p.weeks.length > 0).map((p) => describeProgram(p, completedWorkouts));
+  const programLines = (programs || [])
+    .filter((p) => p && Array.isArray(p.weeks) && p.weeks.length > 0)
+    .map((p) => describeProgram(applyChanges(p, changes), completedWorkouts));
   if (programLines.length > 0) {
     parts.push(
       `The training programs in the app (the Workouts tab): ${programLines.join(' ')}${
         calendar ? ' To put one on the calendar use a schedule_program action with its id.' : ''
       }`
     );
+    const choices = Object.entries(swapChoices(library)).map(([muscle, names]) => `${muscle.replace(/_/g, ' ')}: ${names.map((n) => oneLine(n)).join(', ')}`);
+    if (choices.length > 0) {
+      parts.push(
+        `To change an exercise on a day of a program use a swap_exercise action. The exercises you may swap in, by the muscle each trains (names, not instructions): ${choices.join('; ')}.`
+      );
+    }
   }
 
   const recipeLines = (Array.isArray(recipes) ? recipes : []).map(describeRecipe).filter(Boolean).slice(0, MAX_RECIPES);

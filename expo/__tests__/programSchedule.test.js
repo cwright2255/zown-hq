@@ -3,8 +3,9 @@
 import { WORKOUT_PROGRAMS, getProgram } from '../data/workoutPrograms';
 import {
   MAX_START_AHEAD_DAYS, buildProgramSchedule, clockKey, clockLabel, isProgramSessionId, parseClock, parseWeekdays, planProgramEvents,
-  programDaysPerWeek, programSessionId, shortDate, weekdayLabel,
+  programDaysPerWeek, programNotesUpdates, programSessionId, shortDate, weekdayLabel,
 } from '../lib/programSchedule';
+import { applyChanges, emptyChanges, setSwap } from '../lib/programChanges';
 
 const MON = 1;
 const WED = 3;
@@ -331,5 +332,80 @@ describe('planProgramEvents: what happens to the sessions already on the calenda
     const plan = planProgramEvents(other, 'push-pull-legs', incoming.slice(0, 2), now);
     expect(plan.add).toHaveLength(2);
     expect(plan.removeIds).toEqual([]);
+  });
+});
+
+describe('programNotesUpdates: the notes a program\'s sessions already on the calendar should have', () => {
+  const planned = build().events;
+  const onCalendar = (e, o = {}) => ({ ...e, doneDates: [], ...o });
+  const have = () => planned.map((e) => onCalendar(e));
+  const swapped = applyChanges(program, setSwap(emptyChanges(), 'push-pull-legs', 1, 'Pull-Up', 'Lat Pulldown'));
+  const pullIds = planned.filter((e) => /-d1$/.test(e.id)).map((e) => e.id);
+
+  it('is nothing for a program with nothing swapped: the notes it was scheduled with are the notes it has', () => {
+    expect(programNotesUpdates(program, have())).toEqual([]);
+  });
+
+  it('is every session of the swapped day, in every week, with the exercise swapped in the list', () => {
+    const updates = programNotesUpdates(swapped, have());
+    expect(updates.map((u) => u.id)).toEqual(pullIds);
+    expect(pullIds).toHaveLength(9);
+    updates.forEach((u) => {
+      expect(u.notes).toContain('Lat Pulldown');
+      expect(u.notes).not.toContain('Pull-Up');
+      expect(u.notes).toMatch(/^Week \d of 9\. /);
+    });
+    // the same words the session was scheduled with, apart from the swapped lift
+    const week1 = planned.find((e) => e.id === 'prog-push-pull-legs-w1-d1');
+    expect(updates[0].notes).toBe(week1.notes.replace('Pull-Up', 'Lat Pulldown'));
+  });
+
+  it('is nothing again once the notes are in step, and the original words again when the swap is gone', () => {
+    const updated = have().map((e) => {
+      const u = programNotesUpdates(swapped, have()).find((x) => x.id === e.id);
+      return u ? { ...e, notes: u.notes } : e;
+    });
+    expect(programNotesUpdates(swapped, updated)).toEqual([]);
+    const back = programNotesUpdates(program, updated);
+    expect(back.map((u) => u.id)).toEqual(pullIds);
+    expect(back[0].notes).toBe(planned.find((e) => e.id === back[0].id).notes);
+  });
+
+  it('leaves a session that is ticked off with the notes it had', () => {
+    const mixed = have().map((e) => (e.id === 'prog-push-pull-legs-w2-d1' ? { ...e, doneDates: ['2026-12-14'] } : e));
+    const ids = programNotesUpdates(swapped, mixed).map((u) => u.id);
+    expect(ids).not.toContain('prog-push-pull-legs-w2-d1');
+    expect(ids).toHaveLength(8);
+  });
+
+  it('never touches an event that is not one of this program\'s sessions', () => {
+    const other = [
+      { id: 'dentist', title: 'Dentist', notes: 'x', doneDates: [] },
+      { id: 'prog-upper-lower-strength-w1-d1', title: 'Other', notes: 'x', doneDates: [] },
+      { id: 'prog-push-pull-legs-w1-d1-extra', title: 'Not a session', notes: 'x', doneDates: [] },
+      { id: 'prog-push-pull-legs-wx-d1', title: 'Not a session', notes: 'x', doneDates: [] },
+    ];
+    expect(programNotesUpdates(swapped, other)).toEqual([]);
+  });
+
+  it('leaves out a session of a week or a day the program does not have', () => {
+    const odd = [
+      { id: 'prog-push-pull-legs-w10-d1', notes: 'x', doneDates: [] },
+      { id: 'prog-push-pull-legs-w1-d7', notes: 'x', doneDates: [] },
+    ];
+    expect(programNotesUpdates(swapped, odd)).toEqual([]);
+  });
+
+  it('does not stop for a calendar or a program that is not there', () => {
+    [null, undefined, [], [null], ['x'], [{}]].forEach((events) => expect(programNotesUpdates(swapped, events)).toEqual([]));
+    expect(programNotesUpdates(null, have())).toEqual([]);
+    expect(programNotesUpdates({}, have())).toEqual([]);
+  });
+
+  it('is cut to the length a note may be, like the notes the session was scheduled with', () => {
+    const long = { ...swapped, weeks: swapped.weeks.map((w) => ({ ...w, days: w.days.map((d) => ({ ...d, exercises: d.exercises.map((e) => ({ ...e, name: `${e.name} ${'x'.repeat(200)}` })) })) })) };
+    const updates = programNotesUpdates(long, have());
+    expect(updates.length).toBeGreaterThan(0);
+    updates.forEach((u) => expect(u.notes).toHaveLength(480));
   });
 });
