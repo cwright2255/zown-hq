@@ -17,11 +17,13 @@ import { useRunningStore } from '../store/runningStore';
 import { useRecipeStore } from '../store/recipeStore';
 import { useHikingStore } from '../store/hikingStore';
 import { getActiveFast, getFastHistory } from './fastingService';
+import { getActivityDayKeys } from './streakService';
 import { upcomingOccurrences } from '../lib/calendarEvents';
 import { formatEventWhen } from '../lib/coachActions';
 import { buildProfile, buildSnapshotMessage, dayTotals } from '../lib/userProfileData';
 import { buildSignalLines } from '../lib/coachSignals';
 import { buildCatalogMessage } from '../lib/coachCatalog';
+import { buildCalendarChangeMessage } from '../lib/coachCalendar';
 import { computeCalorieMetrics, estimateCaloriesFromSteps } from '../lib/calorieMetrics';
 import { eatGoal, burnGoal } from '../lib/calorieGoals';
 import { localDateKey } from '../lib/localDate';
@@ -55,11 +57,35 @@ export function buildCatalogFromStores({ calendar = true } = {}) {
   );
 }
 
-/** What normalizeActions needs to lay a program out on the person's calendar: the workouts they have finished and the events already there. */
+/**
+ * The message that lists the calendar events the Coach may move or delete (lib/coachCalendar.js), read fresh; null when the calendar switch
+ * is off, when there is nothing to list, or when it could not be read.
+ */
+export function buildCalendarChangeFromStores({ calendar = true, now = new Date() } = {}) {
+  return safe(
+    () => buildCalendarChangeMessage({
+      events: useScheduleStore.getState().events,
+      activeDays: getActivityDayKeys(),
+      now,
+      calendar,
+    }),
+    null
+  );
+}
+
+/**
+ * What normalizeActions needs to check what the Coach proposes against the person's own data: the workouts they have finished (where they
+ * are in a program), the events already on the calendar (what a program replaces, and which ids a move or delete may use), and their last
+ * logged weight (how far a new one is from it).
+ */
 export function readPlanningContext() {
   return {
     completedWorkouts: safe(() => useWorkoutStore.getState().completedWorkouts, []),
     calendarEvents: safe(() => useScheduleStore.getState().events, []),
+    lastWeightKg: safe(() => {
+      const logs = useWeightLogStore.getState().logs;
+      return logs.length > 0 ? logs[logs.length - 1].weightKg ?? null : null;
+    }, null),
   };
 }
 

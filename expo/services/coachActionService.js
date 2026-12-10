@@ -13,6 +13,10 @@
 //   nutrition_plan -> store/nutritionStore.js daily targets, and each meal
 //                     as a Calendar event
 //   goal           -> store/goalsStore.js (shows on the Progress tab)
+//   calendar_change -> moves or deletes events that are already on the Calendar (a missed session to a new day, one day of a repeat)
+//   log_water      -> store/healthStore.js glasses for today (the same count the Home and Nutrition tabs show)
+//   log_weight     -> store/weightLogStore.js and the profile's weight, the way the Progress tab logs it
+//   log_food       -> store/nutritionStore.js food diary, as a quick add (so it earns no XP and is not kept in Recent foods)
 // Each action runs on its own, so one failing does not undo or block the
 // others, and the result reports exactly what did and did not happen.
 import { useWorkoutStore } from '../store/workoutStore';
@@ -20,8 +24,13 @@ import { useNutritionStore } from '../store/nutritionStore';
 import { useScheduleStore } from '../store/scheduleStore';
 import { useGoalsStore } from '../store/goalsStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useHealthStore } from '../store/healthStore';
+import { useWeightLogStore } from '../store/weightLogStore';
+import { useUserStore } from '../store/userStore';
 import { askForReminderPermission, reconcileReminders } from './calendarReminders';
-import { buildEventRecords } from '../lib/scheduleUtils';
+import { buildEventRecords, newEventId } from '../lib/scheduleUtils';
+import { formFromEvent, occursOn } from '../lib/calendarEvents';
+import { localDateKey } from '../lib/localDate';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const CALENDAR_LEFT_ALONE = 'I left your calendar alone because "Let the coach add to my calendar" is off in Settings.';
@@ -73,6 +82,87 @@ async function addProgramToCalendar(action) {
   return { ...result, count, reminders: scheduled, remindersBlocked: blocked && wantsReminder };
 }
 
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Moves and deletes events the person already has. Each change is looked up again here, because the calendar may have changed since the
+// card was shown: an event that is no longer there is left alone and counted, never guessed at. A day of a repeat is moved by taking it off
+// the repeat and adding one event on the new day (added first, so a failure never loses the original).
+async function changeCalendar(action) {
+  const result = { moved: 0, removed: 0, missing: 0, failed: 0, movedEvents: [] };
+  const schedule = () => useScheduleStore.getState();
+  for (const c of action.changes) {
+    const event = schedule().events.find((e) => e.id === c.eventId);
+    const isRepeatDay = !!event && event.repeat && c.scope === 'one';
+    if (!event || (isRepeatDay && !occursOn(event, c.on))) {
+      result.missing += 1;
+      continue;
+    }
+    if (c.op === 'delete') {
+      if (isRepeatDay) schedule().skipOccurrence(event.id, c.on);
+      else schedule().removeEvent(event.id);
+      result.removed += 1;
+      continue;
+    }
+    const target = new Date(c.toStart);
+    if (!event.repeat) {
+      const saved = schedule().updateEvent(event.id, { ...formFromEvent(event), date: localDateKey(target), time: `${pad2(target.getHours())}:${pad2(target.getMinutes())}` });
+      if (!saved.ok) {
+        result.failed += 1;
+        continue;
+      }
+      result.movedEvents.push(saved.event);
+    } else {
+      const copy = {
+        id: newEventId(), title: event.title, kind: event.kind, start: c.toStart, notes: event.notes, workoutId: event.workoutId,
+        source: 'coach', remindMinutes: event.remindMinutes, repeat: null,
+      };
+      const kept = schedule().addEvents([copy]);
+      if (kept.length === 0) {
+        result.failed += 1;
+        continue;
+      }
+      schedule().skipOccurrence(event.id, c.on);
+      result.movedEvents.push(kept[0]);
+    }
+    result.moved += 1;
+  }
+  if (result.moved + result.removed === 0) throw new Error('none of those events could be changed');
+
+  const wantsReminder = result.movedEvents.some(
+    (e) => e.remindMinutes !== null && new Date(e.start).getTime() - e.remindMinutes * 60 * 1000 > Date.now()
+  );
+  let remindersBlocked = false;
+  try {
+    if (wantsReminder) await askForReminderPermission();
+    const { blocked } = await reconcileReminders();
+    remindersBlocked = blocked && wantsReminder;
+  } catch (e) {
+    // The calendar is already changed; only the phone's reminders could not be brought up to date.
+    console.warn('[coachActions] reminders not updated:', e?.message);
+  }
+  return { ...result, remindersBlocked };
+}
+
+// The weight goes in the weight log and on the profile, the way the Progress tab logs it. Saving the profile to the cloud is not waited for.
+async function logWeight(action, user) {
+  await useWeightLogStore.getState().addLog(user?.uid, action.weightKg);
+  useUserStore.getState().updateUser({ weightKg: action.weightKg });
+  if (user?.uid) {
+    Promise.resolve()
+      .then(() => useUserStore.getState().saveProfile(user.uid))
+      .catch((e) => console.warn('[coachActions] profile not saved:', e?.message));
+  }
+}
+
+// Food the person says they ate, as a quick add: the numbers are the coach's estimate, so it earns no XP and is not kept in Recent foods.
+function logFoods(action) {
+  action.foods.forEach((f) => {
+    useNutritionStore.getState().addFoodToMeal(f.date, f.meal, {
+      id: 'quick-add', name: f.name, servingSize: '1 serving', calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, quickAdd: true, source: 'ai_coach',
+    });
+  });
+}
+
 /**
  * @param {object[]} actions  output of normalizeActions().actions
  * @param {object} user       the signed-in user (uses user.uid)
@@ -88,6 +178,9 @@ export async function executeCoachActions(actions, user) {
   // screen when the switch was turned off still cannot put anything on the calendar.
   const calendarOn = useSettingsStore.getState().coachCanAddToCalendar !== false;
   let calendarSkipped = false;
+  const addLink = (label, route) => {
+    if (!links.some((l) => l.route === route)) links.push({ label, route });
+  };
 
   // Workouts first so calendar events in the same plan can link to them.
   const ordered = [...actions].sort((a, b) => (a.type === 'workout_plan' ? -1 : 0) - (b.type === 'workout_plan' ? -1 : 0));
@@ -121,6 +214,31 @@ export async function executeCoachActions(actions, user) {
         if (extras.length > 0) line += `, and ${extras.join(' and ')}`;
         done.push(line);
         if (!links.some((l) => l.route === '/calendar')) links.push({ label: 'Open Calendar', route: '/calendar' });
+      } else if (action.type === 'calendar_change') {
+        if (!calendarOn) {
+          calendarSkipped = true;
+          continue;
+        }
+        const result = await changeCalendar(action);
+        remindersBlocked = remindersBlocked || result.remindersBlocked;
+        const what = [];
+        if (result.moved > 0) what.push(`moved ${plural(result.moved, 'event')}`);
+        if (result.removed > 0) what.push(`removed ${plural(result.removed, 'event')}`);
+        const left = result.missing + result.failed;
+        done.push(`${what.join(' and ')} on your calendar${left > 0 ? ` (${plural(left, 'other change')} could not be made, because the event was no longer there or could not be saved)` : ''}`);
+        addLink('Open Calendar', '/calendar');
+      } else if (action.type === 'log_water') {
+        for (let i = 0; i < action.glasses; i += 1) useHealthStore.getState().addGlass(user?.uid);
+        done.push(`added ${action.glasses} ${action.glasses === 1 ? 'glass' : 'glasses'} of water to today`);
+        addLink('Open Nutrition', '/nutrition');
+      } else if (action.type === 'log_weight') {
+        await logWeight(action, user);
+        done.push(`logged your weight as ${action.value} ${action.unit}`);
+        addLink('Open Progress', '/progress');
+      } else if (action.type === 'log_food') {
+        logFoods(action);
+        done.push(`logged ${plural(action.foods.length, 'food')} in your food diary as an estimate`);
+        addLink('Open Nutrition', '/nutrition');
       } else if (action.type === 'goal') {
         let saved = 0;
         for (const goal of action.goals) {

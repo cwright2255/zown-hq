@@ -20,6 +20,9 @@
 
 import { getDietProfile } from './dietProfile';
 import { WORKOUT_PROGRAMS } from '../data/workoutPrograms';
+import { occurrenceStart, occursOn, sanitizeEvents } from './calendarEvents';
+import { slotForHour } from './foodLog';
+import { localDateKey, shiftDateKey } from './localDate';
 import {
   buildProgramSchedule, clockLabel, parseClock, parseWeekdays, planProgramEvents, programDaysPerWeek, shortDate, weekdayLabel,
 } from './programSchedule';
@@ -32,6 +35,9 @@ export const LIMITS = {
   events: 30,
   meals: 28,
   goals: 5,
+  changes: 10,
+  foods: 10,
+  glasses: 12,
 };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -54,13 +60,21 @@ const NUTRITION_SHAPE =
   '{"type":"nutrition_plan","dailyGoals":{"calories":number,"protein":number,"carbs":number,"fat":number},"meals":[{"date":"YYYY-MM-DD","time":"HH:mm","mealType":"breakfast"|"lunch"|"dinner"|"snack","name":string,"description":string}]} - macros in grams, at most 28 meals, and dailyGoals and meals are each optional.';
 const NUTRITION_SHAPE_NO_MEALS =
   '{"type":"nutrition_plan","dailyGoals":{"calories":number,"protein":number,"carbs":number,"fat":number}} - macros in grams. Do not add a "meals" list: meals would go on their calendar.';
+const CALENDAR_CHANGE_SHAPE =
+  '{"type":"calendar_change","changes":[{"eventId":the id of one event in the "Calendar events the user may ask you to change" list (you are told them),"on":"YYYY-MM-DD", the day of that event you mean (needed for an event that repeats),"do":"move"|"delete","date":"YYYY-MM-DD" and "time":"HH:mm" in 24-hour time, the new day and time for a move (leave one out to keep it),"all":true, only to delete every repeat of an event that repeats}]} - at most 10 changes. Copy ids exactly from that list and never guess one; if what they mean is not in it, say you cannot see it on their calendar, and if more than one event fits, ask which. A session they missed is moved with a "move" to a new day. A move or delete is only for what they ask for.';
+const LOG_WATER_SHAPE =
+  '{"type":"log_water","glasses":number} - adds glasses of water (250 ml, 8 oz each) to today, 1 to 12, for water they say they already drank.';
+const LOG_WEIGHT_SHAPE =
+  '{"type":"log_weight","weight":number,"unit":"lb"|"kg"} - logs the body weight they tell you today, exactly the number and unit they said. If they gave no unit, ask which one first.';
+const LOG_FOOD_SHAPE =
+  '{"type":"log_food","foods":[{"name":string,"meal":"breakfast"|"lunch"|"dinner"|"snack","date":"YYYY-MM-DD" optional,"calories":number,"protein":number,"carbs":number,"fat":number}]} - food they say they already ate, at most 10 foods. Estimate the numbers for what they described (a typical portion when they gave none) and say in your reply that they are estimates. Leave "date" out for today; it is only for a day up to 7 days back. Never log food they only plan to eat.';
 // Said to the model when the calendar switch is off.
 const CALENDAR_OFF_INSTRUCTION =
-  'The user has turned off "Let the coach add to my calendar" in Settings, so you cannot put anything on their calendar: never send a "schedule" action and never put meals in a nutrition_plan. If they ask you to schedule something or add it to their calendar, say in one sentence that you cannot while that setting is off and that they can turn it on in Settings, then offer to save the workouts to My Workouts or to write the plan out as text.';
+  'The user has turned off "Let the coach add to my calendar" in Settings, so you cannot put anything on their calendar: never send a "schedule" action and never put meals in a nutrition_plan. If they ask you to schedule something or add it to their calendar, say in one sentence that you cannot while that setting is off and that they can turn it on in Settings, then offer to save the workouts to My Workouts or to write the plan out as text. Likewise never send a "calendar_change" action: if they ask you to move or delete something on their calendar, say in one sentence that you cannot while that setting is off.';
 
 /** Said to the person (not the model) when the coach left calendar items out because Settings > "Let the coach add to my calendar" is off. */
 export const CALENDAR_OFF_NOTE =
-  'I can\'t add things to your calendar while "Let the coach add to my calendar" is off. You can turn it on in Settings.';
+  'I can\'t add to or change your calendar while "Let the coach add to my calendar" is off. You can turn it on in Settings.';
 
 export function formatDateKey(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -72,7 +86,7 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
   const today = `${WEEKDAYS[now.getDay()]} ${formatDateKey(now)}`;
   const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
   return [
-    'You can create things inside the user\'s ZOWN app, but only after they say yes.',
+    'You can create things inside the user\'s ZOWN app, change some of what is in it and log their water, weight and food, but only after they say yes.',
     `Today is ${today} and the local time is ${time}; use that to turn "tomorrow" or "Monday" into real dates.`,
     calendar
       ? 'When the user asks you to build or save a workout plan, schedule something or put it on their calendar, or make a nutrition or meal plan:'
@@ -80,12 +94,16 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
     '(1) Reply in plain text with a short summary of what you would create.',
     '(2) End that text with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
     `(3) On a new line after the question, add exactly one block: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes.`,
-    'Only add the block when they actually asked you to create, schedule or plan something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
+    `${calendar ? 'Moving or deleting something on their calendar, and logging' : 'Logging'} water, weight or food ${calendar ? 'follow' : 'follows'} the same three steps: say what you would do, ask yes or no, add the block. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
+    'Only add the block when they actually asked you to create, schedule, plan, change or log something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
     ...(calendar ? [] : [CALENDAR_OFF_INSTRUCTION]),
     'The JSON is an array of actions, each one of these shapes:',
     '{"type":"workout_plan","workouts":[{"name":string,"description":string,"exercises":[{"name":string,"sets":number,"reps":number or a range string like "8-12","restSeconds":number}]}]} - one workout per training day, at most 7 workouts and 12 exercises each.',
-    ...(calendar ? [SCHEDULE_SHAPE, SCHEDULE_PROGRAM_SHAPE] : []),
+    ...(calendar ? [SCHEDULE_SHAPE, SCHEDULE_PROGRAM_SHAPE, CALENDAR_CHANGE_SHAPE] : []),
     calendar ? NUTRITION_SHAPE : NUTRITION_SHAPE_NO_MEALS,
+    LOG_WATER_SHAPE,
+    LOG_WEIGHT_SHAPE,
+    LOG_FOOD_SHAPE,
     '{"type":"goal","goals":[{"title":string,"target":number,"unit":string,"current":number,"deadline":"YYYY-MM-DD"}]} - a measurable goal for the Progress tab (for example {"title":"Bench press 225 lb","target":225,"unit":"lb","current":185}); at most 5 goals, and current and deadline are optional.',
     'Use everything you know about this user when you build anything: their goals, injuries, weight and target weight, how many days a week and how long they like to train, their food rules, and what is already on their calendar. Set calorie and protein targets from their weight and goal, avoid exercises that stress a listed injury, and do not double-book calendar times. If they ask for a plan without saying what it is for, build it around their stated goals.',
     ...(calendar ? ['To save a workout and also put it on the calendar, send a workout_plan and a schedule action together in the same block.'] : []),
@@ -455,6 +473,148 @@ function normalizeProgramSchedule(raw, { now, completedWorkouts, calendarEvents 
   };
 }
 
+// ---- Changing what is on the calendar ----------------------------------------------------------------------------
+// The model names an event by an id it was told (lib/coachCalendar.js) and says what to do with it. The id is checked against the calendar
+// here, a day of a repeat has to be a day it really lands on, and a new time has to be a real one that is not in the past, so a wrong id or a
+// made-up date never reaches a Yes / No card. Anything that cannot be done is explained to the person in a note, not silently left off.
+const CHANGE_OPS = { move: 'move', reschedule: 'move', delete: 'delete', remove: 'delete', cancel: 'delete' };
+const HOUR_MS = 60 * 60 * 1000;
+const MAX_MOVE_AHEAD_MS = 400 * 24 * HOUR_MS;
+
+const changeNote = (code, note) => ({ code, note });
+
+function normalizeCalendarChange(raw, { now, events }) {
+  if (!raw || typeof raw !== 'object') return { dropped: 1 };
+  const op = CHANGE_OPS[String(raw.do === undefined ? raw.op : raw.do).trim().toLowerCase()];
+  if (!op) return { dropped: 1 };
+
+  const id = typeof raw.eventId === 'string' ? raw.eventId.trim() : '';
+  const event = id ? events.find((e) => e.id === id && e.source !== 'invite') : null;
+  if (!event) {
+    return { problem: changeNote('change_event_unknown', "I couldn't find that on your calendar, so I haven't changed anything. Tell me which event you mean and I'll try again.") };
+  }
+  const title = cleanString(event.title, 80);
+  const startKey = localDateKey(new Date(event.start));
+
+  // A repeat is changed one day at a time (or all of it, to delete); a single event is its own day.
+  let on = startKey;
+  let scope = 'one';
+  if (event.repeat) {
+    if (raw.all === true && op === 'delete') {
+      scope = 'all';
+    } else if (raw.all === true) {
+      return { problem: changeNote('change_series_move', `"${title}" repeats, and I can only move one day of it at a time. Which day do you want to move, and to when?`) };
+    } else {
+      const given = typeof raw.on === 'string' ? parseLocalDateTime(raw.on.trim(), '00:00') : null;
+      if (typeof raw.on !== 'string' || !raw.on.trim()) {
+        return { problem: changeNote('change_day_missing', `"${title}" repeats, so which day of it do you mean?`) };
+      }
+      if (!given || !occursOn(event, localDateKey(given))) {
+        return { problem: changeNote('change_day_unknown', `"${title}" is not on your calendar that day. Which day of it do you mean?`) };
+      }
+      on = localDateKey(given);
+    }
+  }
+  const fromStart = event.repeat && scope === 'one' ? occurrenceStart(event, on) : event.start;
+  const change = { eventId: event.id, title, kind: event.kind, op, scope, repeat: !!event.repeat, on, fromStart, toStart: null };
+
+  if (op === 'delete') return { change };
+
+  if (Array.isArray(event.doneDates) && event.doneDates.includes(on)) {
+    return { problem: changeNote('change_done', `"${title}" is already ticked off, so I haven't moved it.`) };
+  }
+  const from = new Date(fromStart);
+  const hasValue = (v) => v !== undefined && v !== null && v !== '';
+  const date = hasValue(raw.date) ? raw.date : localDateKey(from);
+  const time = hasValue(raw.time) ? raw.time : `${pad2(from.getHours())}:${pad2(from.getMinutes())}`;
+  const target = parseLocalDateTime(date, time);
+  if (!target || target.getTime() > now.getTime() + MAX_MOVE_AHEAD_MS) return { dropped: 1 };
+  if (target.getTime() < now.getTime() - HOUR_MS) {
+    return { problem: changeNote('change_past', "I can't move something to a time that has already passed. Which day and time do you want?") };
+  }
+  if (target.getTime() === from.getTime()) {
+    return { problem: changeNote('change_same', `"${title}" is already then, so I haven't changed it.`) };
+  }
+  return { change: { ...change, toStart: target.toISOString() } };
+}
+
+// ---- Logging water, weight and food ----------------------------------------------------------------------------------
+// Each is a record of something the person says they did, shown on the Yes / No card with its numbers before anything is saved.
+const LB_PER_KG = 2.20462;
+const WEIGHT_UNITS = { lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb', kg: 'kg', kgs: 'kg', kilogram: 'kg', kilograms: 'kg' };
+const WEIGHT_KG_RANGE = [30, 300];
+const FOOD_MAX_CALORIES = 3000;
+const FOOD_MAX_GRAMS = 300;
+const FOOD_DAYS_BACK = 7;
+const tenth = (n) => Math.round(n * 10) / 10;
+
+function normalizeWater(raw) {
+  const n = Number(raw.glasses);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return { type: 'log_water', glasses: clampInt(n, 1, LIMITS.glasses, 1) };
+}
+
+function normalizeWeight(raw, { user, lastWeightKg }) {
+  const value = Number(raw.weight);
+  if (raw.weight === null || raw.weight === '' || !Number.isFinite(value) || value <= 0) return { dropped: 1 };
+  const unit = WEIGHT_UNITS[String(raw.unit === undefined || raw.unit === null ? '' : raw.unit).trim().toLowerCase()];
+  if (!unit) return { problem: changeNote('weight_unit', 'Is that weight in pounds or kilograms?') };
+  // The same conversion and rounding the Progress tab uses when the person logs their weight there.
+  const kg = tenth(unit === 'lb' ? value / LB_PER_KG : value);
+  if (kg < WEIGHT_KG_RANGE[0] || kg > WEIGHT_KG_RANGE[1]) {
+    return { problem: changeNote('weight_implausible', `${tenth(value)} ${unit} doesn't look right for a body weight, so I haven't logged it. What is your weight?`) };
+  }
+  const last = [lastWeightKg, user && user.weightKg].map(Number).find((n) => Number.isFinite(n) && n > 0);
+  return { action: { type: 'log_weight', value: tenth(value), unit, weightKg: kg, changeKg: last === undefined ? null : tenth(kg - last) } };
+}
+
+function dayWord(key, todayKey) {
+  if (key === todayKey) return 'today';
+  if (key === shiftDateKey(todayKey, -1)) return 'yesterday';
+  const d = parseLocalDateTime(key, '12:00');
+  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : key;
+}
+
+function normalizeFoods(raw, now) {
+  const todayKey = localDateKey(now);
+  const oldest = shiftDateKey(todayKey, -FOOD_DAYS_BACK);
+  const foods = [];
+  let dropped = 0;
+  (Array.isArray(raw.foods) ? raw.foods : []).slice(0, LIMITS.foods).forEach((f) => {
+    const name = cleanString(f && f.name, 60);
+    const calories = Number(f && f.calories);
+    if (!name || !Number.isFinite(calories) || calories < 1 || calories > FOOD_MAX_CALORIES) {
+      dropped += 1;
+      return;
+    }
+    let date = todayKey;
+    if (f.date !== undefined && f.date !== null && f.date !== '') {
+      const d = parseLocalDateTime(f.date, '12:00');
+      const key = d ? localDateKey(d) : null;
+      if (!key || key > todayKey || key < oldest) {
+        dropped += 1;
+        return;
+      }
+      date = key;
+    }
+    const grams = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? tenth(Math.min(n, FOOD_MAX_GRAMS)) : 0;
+    };
+    foods.push({
+      name,
+      meal: MEAL_TYPES.includes(f.meal) ? f.meal : slotForHour(now.getHours()),
+      date,
+      when: dayWord(date, todayKey),
+      calories: Math.round(calories),
+      protein: grams(f.protein),
+      carbs: grams(f.carbs),
+      fat: grams(f.fat),
+    });
+  });
+  return { action: foods.length > 0 ? { type: 'log_food', foods } : null, dropped };
+}
+
 /**
  * Validates and cleans the raw actions from extractCoachAction.
  * @returns {{ actions: object[], dropped: number, blocked: object[], calendarBlocked: number }}
@@ -485,15 +645,26 @@ function normalizeGoal(raw, now) {
 }
 
 export function normalizeActions(rawActions, {
-  now = new Date(), user = null, calendar = true, completedWorkouts = [], calendarEvents = [],
+  now = new Date(), user = null, calendar = true, completedWorkouts = [], calendarEvents = [], lastWeightKg = null,
 } = {}) {
   const actions = [];
   const blocked = [];
   const notes = [];
   const noteCodes = [];
   const programsSeen = new Set();
+  const changes = [];
+  const changesSeen = new Set();
+  const calendarNow = sanitizeEvents(calendarEvents);
+  let waterSeen = false;
+  let weightSeen = false;
   let dropped = 0;
   let calendarBlocked = 0;
+  // A problem is told to the person once, however many times the model repeated it.
+  const tell = (problem) => {
+    if (!problem || noteCodes.includes(problem.code)) return;
+    notes.push(problem.note);
+    noteCodes.push(problem.code);
+  };
   const difficulty = ['beginner', 'intermediate', 'advanced'].includes(user?.fitnessLevel) ? user.fitnessLevel : 'intermediate';
 
   (Array.isArray(rawActions) ? rawActions : []).forEach((raw) => {
@@ -506,6 +677,56 @@ export function normalizeActions(rawActions, {
       const valid = workouts.filter(Boolean);
       dropped += workouts.length - valid.length;
       if (valid.length > 0) actions.push({ type: 'workout_plan', workouts: valid });
+      return;
+    }
+
+    if (raw.type === 'calendar_change' && !calendar) {
+      calendarBlocked += (Array.isArray(raw.changes) ? raw.changes : []).slice(0, LIMITS.changes).filter((c) => c && typeof c === 'object').length || 1;
+      return;
+    }
+
+    if (raw.type === 'calendar_change') {
+      (Array.isArray(raw.changes) ? raw.changes : raw.eventId ? [raw] : []).slice(0, LIMITS.changes).forEach((c) => {
+        const result = normalizeCalendarChange(c, { now, events: calendarNow });
+        dropped += result.dropped || 0;
+        tell(result.problem);
+        if (!result.change) return;
+        const key = `${result.change.eventId}@${result.change.scope === 'all' ? '*' : result.change.on}`;
+        if (changesSeen.has(key) || changes.length >= LIMITS.changes) return;
+        changesSeen.add(key);
+        changes.push(result.change);
+      });
+      return;
+    }
+
+    if (raw.type === 'log_water') {
+      // One water entry is logged per reply, however many times the model sent it.
+      const water = waterSeen ? null : normalizeWater(raw);
+      if (water) {
+        waterSeen = true;
+        actions.push(water);
+      } else if (!waterSeen) {
+        dropped += 1;
+      }
+      return;
+    }
+
+    if (raw.type === 'log_weight') {
+      if (weightSeen) return;
+      const result = normalizeWeight(raw, { user, lastWeightKg });
+      dropped += result.dropped || 0;
+      tell(result.problem);
+      if (result.action) {
+        weightSeen = true;
+        actions.push(result.action);
+      }
+      return;
+    }
+
+    if (raw.type === 'log_food') {
+      const result = normalizeFoods(raw, now);
+      dropped += result.dropped;
+      if (result.action) actions.push(result.action);
       return;
     }
 
@@ -565,6 +786,8 @@ export function normalizeActions(rawActions, {
     }
   });
 
+  if (changes.length > 0) actions.push({ type: 'calendar_change', changes });
+
   return { actions, dropped, blocked, calendarBlocked, notes, noteCodes };
 }
 
@@ -581,6 +804,42 @@ export function formatEventWhen(iso) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// One change to the calendar in words. A delete says "Delete" and what goes with it, so the card never reads like a harmless edit.
+function describeChange(c) {
+  const name = `"${c.title}"`;
+  if (c.op === 'move') {
+    const rest = c.repeat ? ' (this day only; the rest of the repeat stays)' : '';
+    return `Move ${name} from ${formatEventWhen(c.fromStart)} to ${formatEventWhen(c.toStart)}${rest}`;
+  }
+  if (c.scope === 'all') return `Delete ${name} and every repeat of it from your calendar`;
+  if (c.repeat) return `Take ${name} off your calendar for ${formatEventWhen(c.fromStart)} (the rest of the repeat stays)`;
+  return `Delete ${name} (${formatEventWhen(c.fromStart)}) from your calendar`;
+}
+
+// The food entries of a log_food action, one line for each meal and day: what is in it and the estimated calories.
+function describeFoods(foods) {
+  const groups = new Map();
+  foods.forEach((f) => {
+    const key = `${f.meal}|${f.date}`;
+    if (!groups.has(key)) groups.set(key, { meal: f.meal, when: f.when, names: [], calories: 0 });
+    const g = groups.get(key);
+    g.names.push(f.name);
+    g.calories += f.calories;
+  });
+  return [...groups.values()].map(
+    (g) => `Log in your food diary, ${capitalize(g.meal)} ${g.when}: ${g.names.join(', ')} (about ${g.calories.toLocaleString('en-US')} kcal, an estimate)`
+  );
+}
+
+function describeWeight(a) {
+  let line = `Log your weight: ${a.value} ${a.unit}`;
+  if (typeof a.changeKg === 'number') {
+    const diff = a.unit === 'lb' ? tenth(a.changeKg * LB_PER_KG) : a.changeKg;
+    if (diff !== 0) line += ` (${Math.abs(diff)} ${a.unit} ${diff > 0 ? 'more' : 'less'} than your last entry)`;
+  }
+  return line;
+}
 
 /** One line per thing that will be created, for the Yes / No card. */
 export function describeActions(actions) {
@@ -599,6 +858,14 @@ export function describeActions(actions) {
         `Put ${a.programTitle} on your calendar: ${plural(a.sessions, 'session')}, ${weekdayLabel(a.weekdays)} at ${clockLabel(parseClock(a.time))}, ${shortDate(a.firstStart)} to ${shortDate(a.lastStart)}${from}`
       );
       if (a.replaces > 0) lines.push(`Replaces the ${plural(a.replaces, 'session')} of it already on your calendar`);
+    } else if (a.type === 'calendar_change') {
+      a.changes.forEach((c) => lines.push(describeChange(c)));
+    } else if (a.type === 'log_water') {
+      lines.push(`Add ${a.glasses} ${a.glasses === 1 ? 'glass' : 'glasses'} of water to today`);
+    } else if (a.type === 'log_weight') {
+      lines.push(describeWeight(a));
+    } else if (a.type === 'log_food') {
+      lines.push(...describeFoods(a.foods));
     } else if (a.type === 'goal') {
       const names = a.goals.map((g) => `${g.title}${g.deadline ? ` (by ${g.deadline})` : ''}`).join('; ');
       lines.push(`Add ${plural(a.goals.length, 'goal')} to Progress: ${names}`);
@@ -622,7 +889,12 @@ export function describeActions(actions) {
 /** Yes/no question appended when the model forgot to ask one. */
 export function buildQuestion(actions) {
   const types = new Set((actions || []).map((a) => a.type));
-  if (types.size > 1) return 'Want me to go ahead and create this?';
+  const touchesRecords = ['calendar_change', 'log_water', 'log_weight', 'log_food'].some((t) => types.has(t));
+  if (types.size > 1) return touchesRecords ? 'Want me to go ahead with this?' : 'Want me to go ahead and create this?';
+  if (types.has('calendar_change')) return 'Want me to make this change to your calendar?';
+  if (types.has('log_water')) return 'Want me to log this water?';
+  if (types.has('log_weight')) return 'Want me to log this weight?';
+  if (types.has('log_food')) return 'Want me to log this in your food diary?';
   if (types.has('workout_plan')) return 'Want me to save this to your workouts?';
   if (types.has('schedule')) return 'Want me to add this to your calendar?';
   if (types.has('schedule_program')) return 'Want me to put this program on your calendar?';

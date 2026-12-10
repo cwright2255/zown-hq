@@ -7,7 +7,7 @@
 //
 // Pure functions: no store, no screen.
 
-const ACTION_TYPES = ['workout_plan', 'schedule', 'schedule_program', 'nutrition_plan', 'goal'];
+const ACTION_TYPES = ['workout_plan', 'schedule', 'schedule_program', 'nutrition_plan', 'goal', 'calendar_change', 'log_water', 'log_weight', 'log_food'];
 
 /**
  * The kinds of action in a list, each once and in a fixed order, as one value for an event ("schedule,workout_plan" is "workout_plan,schedule"). What the
@@ -45,6 +45,8 @@ export function pressThumb(current, pressed) {
  *   food_conflict     a meal it proposed went against the person's allergies or food rules
  *   calendar_off      it asked for the calendar while "Let the coach add to my calendar" is off
  *   program_*         a training program it could not put on the calendar (lib/coachActions.js noteCodes)
+ *   change_*          a move or delete it could not do: an id that is not on the calendar, a day a repeat is not on, a time in the past
+ *   weight_*          a weight it could not log: no unit, or not a body weight
  * @param {{ hadBlock: boolean, rawActions: object[]|null, normalized: object|null }} o  normalized is the result of normalizeActions
  */
 export function replyProblems({ hadBlock, rawActions, normalized }) {

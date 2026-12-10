@@ -36,6 +36,7 @@ jest.mock('@/services/coachSnapshotService', () => ({
   loadHabitSources: jest.fn(async () => undefined),
   buildSnapshotFromStores: jest.fn(() => ({ role: 'system', content: 'SNAPSHOT' })),
   buildCatalogFromStores: jest.fn(),
+  buildCalendarChangeFromStores: jest.fn(),
   readPlanningContext: jest.fn(),
 }));
 jest.mock('@/services/coachMemoryService', () => ({

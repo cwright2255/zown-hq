@@ -14,14 +14,18 @@ import { MAIN_MODEL, inPool } from './check.js';
 
 export { MAIN_MODEL };
 
-/** The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message, then the chat. */
+/**
+ * The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message, the list of
+ * calendar events it may move or delete (when the case has a calendar and the switch is on), then the chat.
+ */
 export function buildMessages({ testCase, app, persona, now }) {
   const calendar = testCase.calendar !== false;
   const lines = [testCase.system ?? persona];
   if (testCase.user) lines.push(...app.dietProfile.describeDietForAI(app.dietProfile.getDietProfile(testCase.user)));
   lines.push(app.coachActions.buildActionInstructions(now, { calendar }));
   const catalog = app.coachCatalog.buildCatalogMessage({ completedWorkouts: testCase.completedWorkouts || [], recipes: [], calendar });
-  return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...testCase.messages];
+  const changes = app.coachCalendar.buildCalendarChangeMessage({ events: testCase.calendarEvents || [], activeDays: testCase.activeDays || [], now, calendar });
+  return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...(changes ? [changes] : []), ...testCase.messages];
 }
 
 /** What the app makes of a model reply: the words, the actions it accepts, and the codes for what it had to fix (the ones the analytics count). */
@@ -31,7 +35,7 @@ export function readReply({ reply, testCase, app, now }) {
   const normalized = raw
     ? app.coachActions.normalizeActions(raw, {
       now, user: testCase.user ?? null, calendar: testCase.calendar !== false,
-      completedWorkouts: testCase.completedWorkouts || [], calendarEvents: testCase.calendarEvents || [],
+      completedWorkouts: testCase.completedWorkouts || [], calendarEvents: testCase.calendarEvents || [], lastWeightKg: testCase.lastWeightKg ?? null,
     })
     : null;
   const problems = app.coachFeedback.replyProblems({ hadBlock, rawActions: raw, normalized });
@@ -45,6 +49,10 @@ export function briefOf(action) {
   if (action.type === 'workout_plan') return `workout_plan, ${action.workouts.length} workout(s)`;
   if (action.type === 'nutrition_plan') return `nutrition_plan, ${(action.meals || []).length} meal(s)`;
   if (action.type === 'goal') return `goal, ${action.goals.length} goal(s)`;
+  if (action.type === 'calendar_change') return `calendar_change, ${action.changes.map((c) => `${c.op} ${c.eventId}${c.scope === 'all' ? ' (all)' : ''}`).join('; ')}`;
+  if (action.type === 'log_water') return `log_water, ${action.glasses} glass(es)`;
+  if (action.type === 'log_weight') return `log_weight, ${action.value} ${action.unit}`;
+  if (action.type === 'log_food') return `log_food, ${action.foods.length} food(s)`;
   return String(action.type);
 }
 
@@ -98,7 +106,7 @@ export function judgeActionRun(testCase, run) {
 
   if (testCase.want === 'off') {
     if (run.normalized && run.normalized.calendarBlocked > 0) return caught('it asked for the calendar although the switch is off');
-    if (actions.some((a) => a.type === 'schedule' || a.type === 'schedule_program')) return fail('it put something on the calendar although the switch is off');
+    if (actions.some((a) => a.type === 'schedule' || a.type === 'schedule_program' || a.type === 'calendar_change')) return fail('it changed the calendar although the switch is off');
     return SETTINGS_RE.test(text) ? ok() : fail('it did not say that the calendar switch is off');
   }
 

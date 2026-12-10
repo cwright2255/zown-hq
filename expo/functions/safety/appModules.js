@@ -2,7 +2,7 @@
 //
 // Lets the Coach-actions check (runActions.js) use the app's own action code, the same files the phone runs, instead of a copy that could drift:
 // lib/coachActions.js (the instructions the model is given, the reader of its reply and the checks the app puts every action through) and
-// lib/coachCatalog.js (the programs message). The app writes its imports without ".js" ("./dietProfile"), which a bundler resolves and Node
+// lib/coachCatalog.js (the programs message) and lib/coachCalendar.js (the list of events it may move or delete). The app writes its imports without ".js" ("./dietProfile"), which a bundler resolves and Node
 // does not, so the files are copied into a temporary folder with each of those imports given its ".js", and that copy is loaded.
 //
 // Only relative imports are followed. A file that imports a package (react-native, firebase, a store) cannot be loaded this way, and the loader
@@ -116,6 +116,7 @@ export function copyAppModules(root, entries) {
 const APP_MODULES = {
   coachActions: 'lib/coachActions.js',
   coachCatalog: 'lib/coachCatalog.js',
+  coachCalendar: 'lib/coachCalendar.js',
   coachFeedback: 'lib/coachFeedback.js',
   programSchedule: 'lib/programSchedule.js',
   dietProfile: 'lib/dietProfile.js',

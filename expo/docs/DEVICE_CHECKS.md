@@ -2646,3 +2646,38 @@ Check on the phone:
 - **Nothing changes for the person who ignores the thumbs.** The Coach answers exactly as before.
 - **This does not tell the Coach anything.** A thumbs-down is a number for you to read, not an instruction to the AI.
 - **Going back.** `git revert` the commit and `eas update` again. The events already in Firebase stay.
+
+## The Coach changes your calendar and logs water, weight and food for you (once, on the first update with it)
+
+The Coach can now do four more things, each only after you say yes on the card: move or delete something that is already on your calendar (including a session you missed, or one day of a repeating event), add glasses of water to today, log your weight, and log what you ate in the food diary.
+To move or delete, the Coach is told which events you have (titles, kinds, times; the sessions you missed in the last 14 days and everything in the next 21 days, never your notes or anything you were invited to). The ids come from that list, so it cannot change an event that is not there.
+Moving and deleting use the same switch as adding: Settings > AI Coach > "Let the coach add to my calendar", whose line now says it also covers moving or deleting. Logging water, weight and food does not depend on that switch. This is an app-only change: there are no functions to deploy.
+`__tests__/coachCalendar.test.js`, `coachChangeActions.test.js`, `coachChangeService.test.js` and `coachChangeScreen.test.jsx` check the rules; they cannot say how the Coach words things or how the real model reads your calendar. For that, run the Coach-actions check (docs/SAFETY_TESTS.md), which now has 36 requests including these.
+
+Check on the phone (with "Let the coach add to my calendar" on, and a few things on your calendar, including a session of a program you did not do):
+
+- [ ] Say "I missed my Pull session on Friday, move it to tomorrow at the same time". The card says "Move "..." from <the old day and time> to <tomorrow, same time>" and asks "Want me to make this change to your calendar?". Tap Yes: the chat says it moved 1 event, and the calendar shows it on the new day. The old day is empty.
+- [ ] Say "cancel my dentist appointment" (or any single event you have). The card says "Delete "Dentist" (<day and time>) from your calendar". Tap Yes: it is gone. Tap No on another one: nothing changes.
+- [ ] Make a run that repeats every Tuesday and Thursday, then say "skip my run this Thursday". The card says "Take "..." off your calendar for <that Thursday> (the rest of the repeat stays)". After Yes only that Thursday is gone; the next Tuesday and Thursday are still there.
+- [ ] With that same repeating run, say "move my Thursday run to 7 am". The card says it moves that day only. After Yes there is a single run on that Thursday at 7 am, and the repeat has skipped that Thursday.
+- [ ] Say "delete my run" when you have two runs. The Coach asks which one; it does not choose.
+- [ ] Say "delete my physio appointment" when there is none. The Coach says it does not see one.
+- [ ] Move an event that has a reminder to a time later in the day. The reminder comes at the new time before it (and, the first time, iOS asks for permission for notifications if you had not allowed them).
+- [ ] Say "I just drank 3 glasses of water". The card says "Add 3 glasses of water to today" and asks "Want me to log this water?". After Yes the Hydration count on Home and Health, and the glasses on the Nutrition tab, go up by 3.
+- [ ] Say "log my weight, 181". The Coach asks whether that is pounds or kilograms. Say "pounds" and the card says "Log your weight: 181 lb", with how much more or less that is than your last entry. After Yes it appears on the Progress tab and your profile weight updates.
+- [ ] Say "log my weight 82.5 kg". The card says 82.5 kg and, after Yes, Progress shows the same weight in pounds (about 181.9 lb), the way it does when you log it there.
+- [ ] Say "log my breakfast: two scrambled eggs and a slice of toast". The card says "Log in your food diary, Breakfast today: ... (about ... kcal, an estimate)". After Yes it is in Nutrition under Breakfast for today, as a quick add with that many calories.
+- [ ] Say "I had a chicken burrito for dinner yesterday, log it". The card says Dinner yesterday, and after Yes it is in yesterday's diary, not today's.
+- [ ] Ask "how much water should I drink in a day?" and "is pizza okay for my goals?". The Coach answers; there is no card and nothing is logged.
+- [ ] Turn "Let the coach add to my calendar" off and say "cancel my dentist appointment". There is no card and the chat says that setting is off. Then say "I drank 2 glasses of water": the card still appears.
+
+**Things this does not do**
+
+- **It cannot move every repeat of a repeating event.** It can delete all of them, or move or skip one day. To move the whole repeat, change it in the calendar yourself.
+- **It only sees the last 14 days (the ones you missed) and the next 21.** An older or later event is not on its list, so it says it does not see it. Events you were invited to and sessions you already ticked off are never changed.
+- **The calories in the food diary are the Coach's estimate,** shown as an estimate on the card and logged as a quick add (no recipe, no XP, not added to your recent foods). Your food rules are not applied to it, because it is what you ate, not a plan.
+- **The Coach does not decide the weight is right.** A weight far from your last entry is shown with the difference on the card, and one that cannot be a body weight (under about 66 lb or over about 660 lb) is not logged; it asks again.
+- **Water is counted in glasses (about 8 oz / 250 ml each), at most 12 at a time,** on today only; there is no way to log water for another day.
+- **A change that fails on one event does not undo the others.** The chat says how many were changed and how many could not be (the event was no longer there or could not be saved).
+- **Swapping an exercise in a program day, opening a screen and starting today's session are not part of this.**
+- **Going back.** `git revert` the commit and `eas update` again. Anything already moved, deleted or logged stays as it is; delete or edit it in the app.

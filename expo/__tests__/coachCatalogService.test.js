@@ -10,7 +10,9 @@ jest.mock('../services/appleHealthService', () => ({ appleHealthService: {} }));
 jest.mock('expo-location', () => ({}), { virtual: true });
 jest.mock('../services/fastingService', () => ({ getActiveFast: jest.fn(), getFastHistory: jest.fn() }));
 
-import { buildCatalogFromStores, buildSnapshotFromStores, loadSnapshotSources, readPlanningContext } from '../services/coachSnapshotService';
+import {
+  buildCatalogFromStores, buildCalendarChangeFromStores, buildSnapshotFromStores, loadSnapshotSources, readPlanningContext,
+} from '../services/coachSnapshotService';
 import { useRecipeStore } from '../store/recipeStore';
 import { useWorkoutStore } from '../store/workoutStore';
 import { useScheduleStore } from '../store/scheduleStore';
@@ -19,6 +21,8 @@ import { useGoalsStore } from '../store/goalsStore';
 import { useNutritionStore } from '../store/nutritionStore';
 import { useHealthStore } from '../store/healthStore';
 import { useBodyCompositionStore } from '../store/bodyCompositionStore';
+import { useRunningStore } from '../store/runningStore';
+import { useHikingStore } from '../store/hikingStore';
 
 const SECRET = 'PRIVATE-91c2';
 
@@ -94,9 +98,84 @@ describe('the planning context', () => {
     const events = [{ id: 'e1', title: 'Dentist', start: new Date(2026, 11, 9, 9, 0).toISOString() }];
     useWorkoutStore.setState({ completedWorkouts: workouts });
     useScheduleStore.setState({ events });
-    expect(readPlanningContext()).toEqual({ completedWorkouts: workouts, calendarEvents: events });
+    expect(readPlanningContext()).toEqual({ completedWorkouts: workouts, calendarEvents: events, lastWeightKg: null });
     useScheduleStore.setState({ events: [] });
     expect(readPlanningContext().calendarEvents).toEqual([]);
+  });
+
+  it('has the last weight that was logged, so a new one can be compared with it', () => {
+    useWeightLogStore.setState({ logs: [{ id: 'w1', weightKg: 85.2 }, { id: 'w2', weightKg: 83.9 }] });
+    expect(readPlanningContext().lastWeightKg).toBe(83.9);
+    useWeightLogStore.setState({ logs: [] });
+    expect(readPlanningContext().lastWeightKg).toBeNull();
+    useWeightLogStore.setState({ logs: [{ id: 'w3' }] });
+    expect(readPlanningContext().lastWeightKg).toBeNull();
+  });
+
+  it('gives the last weight as nothing when the weight log cannot be read', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const read = jest.spyOn(useWeightLogStore, 'getState').mockImplementation(() => { throw new Error('broken'); });
+    expect(readPlanningContext().lastWeightKg).toBeNull();
+    read.mockRestore();
+    warn.mockRestore();
+  });
+});
+
+describe('the calendar events the coach may change', () => {
+  // Monday 7 December 2026, 6:00 AM.
+  const NOW = new Date(2026, 11, 7, 6, 0);
+  const at = (day, hour = 7) => new Date(2026, 11, day, hour, 0).toISOString();
+  const event = (o) => ({
+    id: 'e', title: 'Event', kind: 'workout', start: at(9), notes: '', workoutId: null, repeat: null, remindMinutes: 0,
+    doneDates: [], skipDates: [], source: 'coach', inviteId: null, host: null, updatedAt: at(1), ...o,
+  });
+  beforeEach(() => {
+    useRunningStore.setState({ runs: [] });
+    useHikingStore.setState({ completedHikes: [] });
+  });
+
+  it('is the events on the calendar now, with the sessions that were missed', () => {
+    useScheduleStore.setState({ events: [event({ id: 'later', title: 'Pull', start: at(9) }), event({ id: 'missed', title: 'Push', start: at(3) })] });
+    const m = buildCalendarChangeFromStores({ now: NOW });
+    expect(m.role).toBe('system');
+    expect(m.content).toContain('Missed in the last 14 days');
+    expect(m.content).toContain('id "missed" | "Push"');
+    expect(m.content).toContain('id "later" | "Pull"');
+    useScheduleStore.setState({ events: [] });
+    expect(buildCalendarChangeFromStores({ now: NOW })).toBeNull();
+  });
+
+  it('counts a workout, run or hike logged that day as the session done, not missed', () => {
+    useScheduleStore.setState({ events: [event({ id: 'a', start: at(3) }), event({ id: 'b', kind: 'run', start: at(4) }), event({ id: 'c', start: at(5) })] });
+    useWorkoutStore.setState({ completedWorkouts: [{ completedAt: at(3, 18) }] });
+    useRunningStore.setState({ runs: [{ startTime: at(4, 8) }] });
+    const content = buildCalendarChangeFromStores({ now: NOW }).content;
+    expect(content).not.toContain('id "a"');
+    expect(content).not.toContain('id "b"');
+    expect(content).toContain('id "c"');
+  });
+
+  it('follows the calendar switch it is given', () => {
+    useScheduleStore.setState({ events: [event({ id: 'later' })] });
+    expect(buildCalendarChangeFromStores({ calendar: false, now: NOW })).toBeNull();
+    expect(buildCalendarChangeFromStores({ calendar: true, now: NOW })).not.toBeNull();
+  });
+
+  it('is left out, not thrown, when the calendar cannot be read', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const read = jest.spyOn(useScheduleStore, 'getState').mockImplementation(() => { throw new Error('broken'); });
+    expect(buildCalendarChangeFromStores({ now: NOW })).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    read.mockRestore();
+    warn.mockRestore();
+  });
+
+  it('has none of what the person wrote in an event, a workout or a run, apart from the title', () => {
+    useScheduleStore.setState({ events: [event({ id: 'a', title: 'Leg day', notes: SECRET, workoutId: SECRET, inviteId: SECRET })] });
+    useWorkoutStore.setState({ completedWorkouts: [{ completedAt: at(2), notes: SECRET, avgHeartRate: 161 }] });
+    const content = buildCalendarChangeFromStores({ now: NOW }).content;
+    expect(content).toContain('Leg day');
+    [SECRET, '161'].forEach((v) => expect(content).not.toContain(v));
   });
 });
 

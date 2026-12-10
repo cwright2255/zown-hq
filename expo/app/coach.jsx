@@ -18,7 +18,7 @@ import {
 import { actionTypesOf, pressThumb, replyProblems } from '@/lib/coachFeedback';
 import { executeCoachActions } from '@/services/coachActionService';
 import {
-  loadSnapshotSources, loadHabitSources, buildSnapshotFromStores, buildCatalogFromStores, readPlanningContext,
+  loadSnapshotSources, loadHabitSources, buildSnapshotFromStores, buildCatalogFromStores, buildCalendarChangeFromStores, readPlanningContext,
 } from '@/services/coachSnapshotService';
 import {
   buildCoachSystemPrompt, getCoachHistory, saveCoachMessage,
@@ -305,9 +305,12 @@ export default function CoachScreen() {
       try { snapshotMsg = buildSnapshotFromStores(user); } catch (e) { console.warn('[Coach] snapshot skipped:', e?.message); }
       // The training programs and saved recipes (names and numbers only), so the coach can talk about them and put a program on the calendar.
       const catalogMsg = buildCatalogFromStores({ calendar });
+      // The events it may move or delete, each with the id it must use (none when the calendar switch is off).
+      const changeMsg = buildCalendarChangeFromStores({ calendar });
       const messagesPayload = [systemMsg]
         .concat(snapshotMsg ? [snapshotMsg] : [])
         .concat(catalogMsg ? [catalogMsg] : [])
+        .concat(changeMsg ? [changeMsg] : [])
         .concat(dataMsg ? [dataMsg] : [])
         .concat(historyForModel)
         .concat(userMsg)

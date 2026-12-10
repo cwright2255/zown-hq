@@ -209,6 +209,6 @@ describe('normalizeActions with the calendar on', () => {
 
 describe('CALENDAR_OFF_NOTE', () => {
   it('names the setting the way Settings does, and where to find it', () => {
-    expect(CALENDAR_OFF_NOTE).toBe('I can\'t add things to your calendar while "Let the coach add to my calendar" is off. You can turn it on in Settings.');
+    expect(CALENDAR_OFF_NOTE).toBe('I can\'t add to or change your calendar while "Let the coach add to my calendar" is off. You can turn it on in Settings.');
   });
 });

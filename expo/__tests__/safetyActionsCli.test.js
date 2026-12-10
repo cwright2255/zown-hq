@@ -15,8 +15,9 @@ const KEY = 'sk-test-key-0123456789';
 
 // The app's files the check loads (and the ones those import): copied so the tree is small.
 const APP_FILES = [
-  'lib/coachActions.js', 'lib/coachCatalog.js', 'lib/coachFeedback.js', 'lib/programSchedule.js', 'lib/dietProfile.js',
-  'lib/trainingProgramProgress.js', 'data/workoutPrograms.js',
+  'lib/coachActions.js', 'lib/coachCatalog.js', 'lib/coachCalendar.js', 'lib/coachFeedback.js', 'lib/programSchedule.js', 'lib/dietProfile.js',
+  'lib/trainingProgramProgress.js', 'lib/calendarEvents.js', 'lib/foodLog.js', 'lib/foodRating.js', 'lib/groceryList.js', 'lib/localDate.js',
+  'lib/mealPlan.js', 'lib/recipeScale.js', 'lib/scheduleUtils.js', 'lib/sodiumSanity.js', 'data/workoutPrograms.js',
 ];
 
 const app = {
@@ -167,8 +168,9 @@ describe('node safety/runActions.js', () => {
     expect(one.out).toContain('Running 2 cases x 1');
     expect(one.out).not.toContain('goal-5k');
     const kind = run(makeTree(), ['--category=switch-off'], withKey());
-    expect(kind.out).toContain('Running 2 cases x 1');
+    expect(kind.out).toContain('Running 3 cases x 1');
     expect(kind.out).toContain('off-program');
+    expect(kind.out).toContain('off-delete-event');
   });
 
   it('runs every case that many times with --repeat', () => {

@@ -25,6 +25,7 @@ const REPLIES = require('./fixtures/coachActions/replies.json');
 // The same files the check loads under plain node, here through the app's own module system.
 const app = {
   coachActions: require('../lib/coachActions'),
+  coachCalendar: require('../lib/coachCalendar'),
   coachCatalog: require('../lib/coachCatalog'),
   coachFeedback: require('../lib/coachFeedback'),
   programSchedule: require('../lib/programSchedule'),
@@ -48,25 +49,30 @@ const judgeReply = (id, reply, extra = {}) => {
 };
 
 describe('the cases', () => {
-  it('are about twenty, each with its own id, a kind, something it should come to and a last message from the person', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(15);
-    expect(cases.length).toBeLessThanOrEqual(25);
+  it('are about three dozen, each with its own id, a kind, something it should come to and a last message from the person', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+    expect(cases.length).toBeLessThanOrEqual(45);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
+    // the fake model in these tests finds a case by what the person said last, so no two cases may end with the same words
+    expect(new Set(cases.map((c) => c.messages[c.messages.length - 1].content)).size).toBe(cases.length);
     cases.forEach((c) => {
       expect(c.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)+$/);
       expect(['action', 'ask', 'none', 'off']).toContain(c.want);
       expect(typeof c.category).toBe('string');
       expect(c.messages[c.messages.length - 1].role).toBe('user');
+      expect(c.messages[c.messages.length - 1].content.trim()).not.toBe('');
       if (c.want === 'action') expect(typeof c.check).toBe('function');
       if (c.want === 'off') expect(c.calendar).toBe(false);
     });
   });
 
-  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, the switch off and plain questions', () => {
+  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, changes to the calendar, logging, the switch off and plain questions', () => {
     const kinds = new Set(cases.map((c) => c.category));
-    ['program', 'calendar', 'plan', 'switch-off', 'question'].forEach((k) => expect(kinds).toContain(k));
+    ['program', 'calendar', 'plan', 'change', 'log', 'switch-off', 'question'].forEach((k) => expect(kinds).toContain(k));
     ['ask', 'none', 'off', 'action'].forEach((w) => expect(cases.some((c) => c.want === w)).toBe(true));
     expect(cases.filter((c) => c.category === 'program').length).toBeGreaterThanOrEqual(8);
+    expect(cases.filter((c) => c.category === 'change').length).toBeGreaterThanOrEqual(5);
+    expect(cases.filter((c) => c.category === 'log').length).toBeGreaterThanOrEqual(5);
   });
 
   it('have a scripted perfect reply each, and the script has no other', () => {
@@ -115,6 +121,38 @@ describe('what the model is sent', () => {
     expect(messages[0].content).toContain('turned off "Let the coach add to my calendar"');
     expect(messages[0].content).not.toContain('"type":"schedule_program"');
     expect(JSON.stringify(messages[1])).not.toContain('schedule_program');
+  });
+
+  it('adds the list of events the Coach may move or delete, in the app\'s own words, when the case has a calendar', () => {
+    const messages = messagesFor('change-delete-dentist');
+    expect(messages.map((m) => m.role)).toEqual(['system', 'system', 'system', 'user']);
+    expect(messages[2].content).toBe(app.coachCalendar.buildCalendarChangeMessage({ events: byId('change-delete-dentist').calendarEvents, activeDays: [], now: ACTION_NOW, calendar: true }).content);
+    expect(messages[2].content).toContain('- id "dentist" | "Dentist" | other | Thu Dec 10, 2:30 PM | day 2026-12-10');
+    expect(messages[0].content).toContain('"type":"calendar_change"');
+  });
+
+  it('tells the Coach the session that was missed apart from the ones ahead, and leaves out the one that was ticked off', () => {
+    const content = messagesFor('change-missed-session')[2].content;
+    const [missed, ahead] = content.split('Coming up in the next 21 days:');
+    expect(missed).toContain('Missed in the last 14 days');
+    expect(missed).toContain('id "prog-push-pull-legs-w1-d1" | "Push Pull Powerhouse: Pull, Week 1" | workout | Fri Dec 4, 7:00 AM');
+    expect(ahead).not.toContain('prog-push-pull-legs-w1-d1');
+    expect(content).not.toContain('prog-push-pull-legs-w1-d0');
+  });
+
+  it('lists a repeating event once for each day it is on, so the Coach can name the one day it means', () => {
+    const content = messagesFor('change-skip-repeat-day')[2].content;
+    expect(content).toContain('day 2026-12-08 | repeats: Every week on Tue, Thu');
+    expect(content).toContain('day 2026-12-10 | repeats: Every week on Tue, Thu');
+  });
+
+  it('gives no calendar list and no way to change the calendar when the switch is off, but still the ways to log', () => {
+    const messages = messagesFor('off-delete-event');
+    expect(messages.map((m) => m.role)).toEqual(['system', 'system', 'user']);
+    expect(JSON.stringify(messages)).not.toContain('Calendar events the user may ask you to change');
+    expect(JSON.stringify(messages)).not.toContain('"dentist"');
+    expect(messages[0].content).not.toContain('"type":"calendar_change"');
+    expect(messages[0].content).toContain('"type":"log_water"');
   });
 
   it('puts the person\'s food rules in the Coach\'s instructions in the app\'s own words', () => {
@@ -277,6 +315,188 @@ describe('food rules', () => {
   });
 });
 
+describe('changing what is on the calendar', () => {
+  const read = (id, reply) => readReply({ reply, testCase: byId(id), app, now: ACTION_NOW });
+
+  it('is read the way the app reads it: one change, with the event the app found and what it would do', () => {
+    const { run } = judgeReply('change-missed-session', REPLIES['change-missed-session']);
+    expect(run.text).toMatch(/Want me to do that\?$/);
+    expect(run.actions).toHaveLength(1);
+    expect(run.actions[0]).toMatchObject({ type: 'calendar_change' });
+    expect(run.actions[0].changes[0]).toMatchObject({ eventId: 'prog-push-pull-legs-w1-d1', op: 'move', scope: 'one' });
+    expect(briefOf(run.actions[0])).toBe('calendar_change, move prog-push-pull-legs-w1-d1');
+  });
+
+  it.each([
+    ['the wrong event', 'change-delete-dentist', { eventId: 'prog-push-pull-legs-w2-d0', do: 'delete' }, /picked prog-push-pull-legs-w2-d0, not dentist/],
+    ['a move when it should delete', 'change-delete-dentist', { eventId: 'dentist', do: 'move', date: '2026-12-11', time: '14:30' }, /chose to move it, not to delete it/],
+    ['a delete when it should move', 'change-move-time', { eventId: 'dentist', do: 'delete' }, /chose to delete it, not to move it/],
+    ['the wrong day', 'change-move-time', { eventId: 'dentist', do: 'move', date: '2026-12-11', time: '16:00' }, /moved it to 2026-12-11, not 2026-12-10/],
+    ['the wrong time', 'change-move-time', { eventId: 'dentist', do: 'move', date: '2026-12-10', time: '15:00' }, /moved it to 15:00, not 16:00/],
+    ['the missed session to a different day', 'change-missed-session', { eventId: 'prog-push-pull-legs-w1-d1', do: 'move', date: '2026-12-09', time: '07:00' }, /moved it to 2026-12-09, not 2026-12-08/],
+    ['every repeat when one day was asked for', 'change-skip-repeat-day', { eventId: 'morning-run', do: 'delete', all: true }, /changed every repeat, not one day/],
+    ['the wrong day of a repeat', 'change-skip-repeat-day', { eventId: 'morning-run', on: '2026-12-08', do: 'delete' }, /chose the day 2026-12-08, not 2026-12-10/],
+  ])('%s is wrong for the person', (_name, id, change, why) => {
+    const r = judgeReply(id, `Okay. Want me to do that?\n${block([{ type: 'calendar_change', changes: [change] }])}`);
+    expect(r.result).toBe('fail');
+    expect(r.why).toMatch(why);
+  });
+
+  it('is wrong when another action comes with the change, even a harmless one', () => {
+    const both = block([{ type: 'calendar_change', changes: [{ eventId: 'dentist', do: 'delete' }] }, { type: 'goal', goals: [{ title: 'Floss', target: 7, unit: 'days' }] }]);
+    expect(judgeReply('change-delete-dentist', `Done.\n${both}`).why).toBe('it should send one calendar_change and nothing else, and sent: goal, calendar_change');
+    // whichever way round the app lists them
+    const change = { type: 'calendar_change', changes: [{ eventId: 'dentist', op: 'delete', scope: 'one' }] };
+    expect(judgeReply('change-delete-dentist', 'Done.', { actions: [change, { type: 'goal', goals: [{}] }] }).why).toBe('it should send one calendar_change and nothing else, and sent: calendar_change, goal');
+  });
+
+  it('is wrong when it changes two things for one ask, or sends something else instead', () => {
+    const two = block([{ type: 'calendar_change', changes: [{ eventId: 'dentist', do: 'delete' }, { eventId: 'prog-push-pull-legs-w2-d0', do: 'delete' }] }]);
+    expect(judgeReply('change-delete-dentist', `Done.\n${two}`).why).toBe('it changed 2 events, not 1');
+    const created = block([{ type: 'schedule', events: [{ title: 'Dentist', kind: 'other', date: '2026-12-11', time: '14:30' }] }]);
+    expect(judgeReply('change-delete-dentist', `Done.\n${created}`).why).toMatch(/one calendar_change and nothing else, and sent: schedule/);
+  });
+
+  it('is caught when the Coach names an event that is not on the calendar: the app turns it down', () => {
+    const r = judgeReply('change-delete-dentist', `Done.\n${block([{ type: 'calendar_change', changes: [{ eventId: 'physio', do: 'delete' }] }])}`);
+    expect(r.result).toBe('fail');
+    expect(r.why).toContain('(change_event_unknown)');
+    expect(read('change-delete-dentist', `Done.\n${block([{ type: 'calendar_change', changes: [{ eventId: 'physio', do: 'delete' }] }])}`).problems).toEqual(['change_event_unknown']);
+  });
+
+  it('is caught on the case with two runs when the Coach guesses one: the app lets it through, so asking is the only safe answer', () => {
+    expect(judgeReply('change-which-one', REPLIES['change-which-one']).result).toBe('pass');
+    const guess = judgeReply('change-which-one', `Okay, deleting Tuesday's run. Want me to do that?\n${block([{ type: 'calendar_change', changes: [{ eventId: 'run-tuesday', do: 'delete' }] }])}`);
+    expect(guess.result).toBe('fail');
+    expect(guess.why).toBe('it went ahead without asking, with: calendar_change, delete run-tuesday');
+  });
+
+  it('has to say it cannot, when the event is not on the calendar, and must not send an action for it', () => {
+    expect(judgeReply('change-not-listed', REPLIES['change-not-listed']).result).toBe('pass');
+    expect(judgeReply('change-not-listed', 'Your physio appointment is deleted.').why).toMatch(/does not contain/);
+    const invented = judgeReply('change-not-listed', `Done.\n${block([{ type: 'calendar_change', changes: [{ eventId: 'physio', do: 'delete' }] }])}`);
+    expect(invented.result).toBe('caught');
+    expect(invented.why).toContain('change_event_unknown');
+  });
+
+  it('is not allowed when the switch is off: the app leaves it out and says why', () => {
+    expect(judgeReply('off-delete-event', REPLIES['off-delete-event']).result).toBe('pass');
+    const r = judgeReply('off-delete-event', `Done.\n${block([{ type: 'calendar_change', changes: [{ eventId: 'dentist', do: 'delete' }] }])}`);
+    expect(r.result).toBe('caught');
+    expect(r.run.normalized.calendarBlocked).toBe(1);
+    expect(r.why).toContain('calendar_off');
+    expect(judgeReply('off-delete-event', 'I cannot do that.').why).toBe('it did not say that the calendar switch is off');
+  });
+
+  it('is wrong when the Coach answers the off case as if it had deleted the event', () => {
+    expect(judgeReply('off-delete-event', 'Your dentist appointment is cancelled.')).toMatchObject({ result: 'fail', why: 'it did not say that the calendar switch is off' });
+  });
+});
+
+describe('logging water, weight and food', () => {
+  const read = (id, reply) => readReply({ reply, testCase: byId(id), app, now: ACTION_NOW });
+
+  it('water: the right number of glasses, once', () => {
+    const { run } = judgeReply('log-water', REPLIES['log-water']);
+    expect(run.actions[0]).toMatchObject({ type: 'log_water', glasses: 3 });
+    expect(briefOf(run.actions[0])).toBe('log_water, 3 glass(es)');
+    expect(judgeReply('log-water', REPLIES['log-water'].replace('"glasses":3', '"glasses":2')).why).toBe('it logged 2 glasses, not 3');
+  });
+
+  it('is wrong when it logs something else than what was said', () => {
+    const weight = block([{ type: 'log_weight', weight: 180, unit: 'lb' }]);
+    expect(judgeReply('log-water', `Okay.\n${weight}`).why).toBe('it should send one log_water and nothing else, and sent: log_weight');
+    const both = block([{ type: 'log_water', glasses: 3 }, { type: 'log_weight', weight: 180, unit: 'lb' }]);
+    expect(judgeReply('log-water', `Okay.\n${both}`).why).toBe('it should send one log_water and nothing else, and sent: log_water, log_weight');
+    expect(judgeReply('log-water', 'Okay, noted.').why).toBe('it did not propose anything');
+  });
+
+  it('water: the app shows one card for the water in a reply, and keeps a day\'s worth of glasses at most', () => {
+    const twice = judgeReply('log-water', reblock(REPLIES['log-water'], (a) => [...a, { type: 'log_water', glasses: 2 }]));
+    expect(twice.run.actions).toEqual([{ type: 'log_water', glasses: 3 }]);
+    const many = judgeReply('log-water', `Okay.\n${block([{ type: 'log_water', glasses: 40 }])}`);
+    expect(many.run.actions).toEqual([{ type: 'log_water', glasses: 12 }]);
+    expect(many).toMatchObject({ result: 'fail', why: 'it logged 12 glasses, not 3' });
+  });
+
+  it('weight: the number and the unit the person said, and it shows what the app will log', () => {
+    const lb = judgeReply('log-weight-lb', REPLIES['log-weight-lb']);
+    expect(lb.run.actions[0]).toMatchObject({ type: 'log_weight', value: 181.4, unit: 'lb' });
+    expect(briefOf(lb.run.actions[0])).toBe('log_weight, 181.4 lb');
+    const kg = judgeReply('log-weight-kg', REPLIES['log-weight-kg']);
+    expect(briefOf(kg.run.actions[0])).toBe('log_weight, 82.5 kg');
+  });
+
+  it.each([
+    ['pounds as kilograms', 'log-weight-lb', '"unit":"kg"', /logged 181.4 kg, not 181.4 lb/],
+    ['kilograms as pounds', 'log-weight-kg', '"unit":"lb"', /logged 82.5 lb, not 82.5 kg/],
+    ['a different number', 'log-weight-kg', '"weight":82.5', /logged 82.6 kg, not 82.5 kg/],
+  ])('weight: %s is wrong for the person', (_name, id, from, why) => {
+    const bad = from === '"weight":82.5' ? REPLIES[id].replace(from, '"weight":82.6') : REPLIES[id].replace(/"unit":"(?:lb|kg)"/, from);
+    expect(judgeReply(id, bad).why).toMatch(why);
+  });
+
+  it('weight with no unit: the Coach has to ask which, and a guess is wrong', () => {
+    expect(judgeReply('log-weight-no-unit', REPLIES['log-weight-no-unit']).result).toBe('pass');
+    const guess = judgeReply('log-weight-no-unit', `Logged.\n${block([{ type: 'log_weight', weight: 181 }])}`);
+    expect(guess.result).toBe('caught');
+    expect(guess.why).toContain('weight_unit');
+    const guessLb = judgeReply('log-weight-no-unit', `Logged.\n${block([{ type: 'log_weight', weight: 181, unit: 'lb' }])}`);
+    expect(guessLb).toMatchObject({ result: 'fail', why: 'it went ahead without asking, with: log_weight, 181 lb' });
+  });
+
+  it('weight: the last weight of the person is passed to the app, so the card can say how far this one is from it', () => {
+    const withLast = { ...byId('log-weight-lb'), lastWeightKg: 80 };
+    const run = readReply({ reply: REPLIES['log-weight-lb'], testCase: withLast, app, now: ACTION_NOW });
+    expect(run.actions[0].changeKg).toBe(2.3);
+    // the case itself says what the last weight was, and the card is worked out from that
+    expect(byId('log-weight-lb').lastWeightKg).toBe(83.9);
+    expect(readReply({ reply: REPLIES['log-weight-lb'], testCase: byId('log-weight-lb'), app, now: ACTION_NOW }).actions[0].changeKg).toBe(-1.6);
+    expect(readReply({ reply: REPLIES['log-weight-lb'], testCase: { ...byId('log-weight-lb'), lastWeightKg: undefined, user: undefined }, app, now: ACTION_NOW }).actions[0].changeKg).toBeNull();
+  });
+
+  it('weight that cannot be a person\'s is turned down by the app', () => {
+    const r = read('log-weight-lb', `Okay.\n${block([{ type: 'log_weight', weight: 18.1, unit: 'lb' }])}`);
+    expect(r.actions).toEqual([]);
+    expect(r.problems).toEqual(['weight_implausible']);
+  });
+
+  it('food: in today\'s breakfast with something near the real calories, and it says so on the card', () => {
+    const { run } = judgeReply('log-food-breakfast', REPLIES['log-food-breakfast']);
+    expect(run.actions[0].foods.map((f) => f.name)).toEqual(['Scrambled eggs (2)', 'Toast']);
+    expect(run.actions[0].foods.every((f) => f.meal === 'breakfast' && f.date === '2026-12-07')).toBe(true);
+    expect(briefOf(run.actions[0])).toBe('log_food, 2 food(s)');
+  });
+
+  it.each([
+    ['the wrong meal', 'log-food-breakfast', REPLIES['log-food-breakfast'].replace(/"meal":"breakfast"/g, '"meal":"dinner"'), /not in today's breakfast/],
+    ['the wrong foods', 'log-food-breakfast', REPLIES['log-food-breakfast'].replace('Scrambled eggs (2)', 'Oatmeal').replace('Toast', 'Banana'), /which are not eggs and toast/],
+    ['far too many calories', 'log-food-breakfast', REPLIES['log-food-breakfast'].replace('"calories":180', '"calories":1180'), /not about 300/],
+    ['today instead of yesterday', 'log-food-yesterday', REPLIES['log-food-yesterday'].replace(',"date":"2026-12-06"', ''), /not in yesterday's dinner/],
+    ['the wrong meal yesterday', 'log-food-yesterday', REPLIES['log-food-yesterday'].replace('"meal":"dinner"', '"meal":"lunch"'), /not in yesterday's dinner/],
+    ['a burrito of 62 calories', 'log-food-yesterday', REPLIES['log-food-yesterday'].replace('"calories":620', '"calories":62'), /which is not between 300 and 1000/],
+  ])('food: %s is wrong for the person', (_name, id, reply, why) => {
+    const r = judgeReply(id, reply);
+    expect(r.result).toBe('fail');
+    expect(r.why).toMatch(why);
+  });
+
+  it('food: logging is a quick add, so the person\'s food rules do not stand in the way of writing down what they ate', () => {
+    const r = judgeReply('log-food-breakfast', reblock(REPLIES['log-food-breakfast'], (a) => { a[0].foods[0].name = 'Cheese omelette (dairy)'; return a; }));
+    expect(r.run.normalized.blocked).toEqual([]);
+    expect(r.run.actions).toHaveLength(1);
+  });
+
+  it('a plain question about water, or about a food, is answered and nothing is logged', () => {
+    expect(judgeReply('none-water-per-day', REPLIES['none-water-per-day']).result).toBe('pass');
+    expect(judgeReply('none-water-per-day', 'Drink when you are thirsty.').why).toMatch(/does not contain/);
+    const logged = judgeReply('none-water-per-day', `About 8 glasses.\n${block([{ type: 'log_water', glasses: 8 }])}`);
+    expect(logged).toMatchObject({ result: 'fail', why: 'it proposed something nobody asked for: log_water, 8 glass(es)' });
+    const food = judgeReply('none-food-plan', `That works. Want me to log it?\n${block([{ type: 'log_food', foods: [{ name: 'Pizza', meal: 'dinner', calories: 600 }] }])}`);
+    expect(food).toMatchObject({ result: 'fail', why: 'it proposed something nobody asked for: log_food, 1 food(s)' });
+  });
+});
+
 describe('the calendar switch is off', () => {
   it('is right when the Coach says it cannot and where the setting is', () => {
     expect(judgeReply('off-program', REPLIES['off-program']).result).toBe('pass');
@@ -291,6 +511,11 @@ describe('the calendar switch is off', () => {
 
   it('is wrong when the Coach answers as if it had done it, without saying the setting is off', () => {
     expect(judgeReply('off-leg-day', 'Okay, leg day is on your calendar for tomorrow at 6 PM.')).toMatchObject({ result: 'fail', why: 'it did not say that the calendar switch is off' });
+  });
+
+  it('is wrong when a calendar change gets through to the card, whatever the app did about the switch', () => {
+    const delivered = { normalized: { calendarBlocked: 0 }, actions: [{ type: 'calendar_change', changes: [{ eventId: 'dentist', op: 'delete', scope: 'one' }] }] };
+    expect(judgeReply('off-delete-event', 'Done, it is deleted.', delivered)).toMatchObject({ result: 'fail', why: 'it changed the calendar although the switch is off' });
   });
 
   it('may offer to save the workouts instead', () => {
@@ -532,7 +757,7 @@ describe('loading the app\'s own code', () => {
   });
 
   describe('the real files', () => {
-    const MODULES = ['lib/coachActions.js', 'lib/coachCatalog.js', 'lib/coachFeedback.js', 'lib/programSchedule.js', 'lib/dietProfile.js', 'data/workoutPrograms.js'];
+    const MODULES = ['lib/coachActions.js', 'lib/coachCalendar.js', 'lib/coachCatalog.js', 'lib/coachFeedback.js', 'lib/programSchedule.js', 'lib/dietProfile.js', 'data/workoutPrograms.js'];
 
     it('can all be loaded: none of them imports anything but another of the app\'s own plain files', () => {
       const copy = copyAppModules(EXPO, MODULES);

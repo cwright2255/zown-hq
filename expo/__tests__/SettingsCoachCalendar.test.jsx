@@ -75,7 +75,7 @@ describe('Settings > AI Coach', () => {
     expect(row.findAll((n) => n.props && n.props.children === LABEL).length).toBeGreaterThan(0);
     const icons = row.findAll((n) => n.type === 'Text' && typeof n.props.children === 'string' && /^icon:/.test(n.props.children));
     expect(icons.map((n) => n.props.children)).toEqual(['icon:calendar-outline']);
-    expect(utils.getByText('When this is off, the coach will not put workouts, runs or meals on your calendar')).toBeTruthy();
+    expect(utils.getByText('When this is off, the coach will not put workouts, runs or meals on your calendar, or move or delete anything on it')).toBeTruthy();
     expect(utils.UNSAFE_getAllByType(Switch).filter((sw) => sw.props.accessibilityLabel === LABEL)).toHaveLength(1);
   });
 

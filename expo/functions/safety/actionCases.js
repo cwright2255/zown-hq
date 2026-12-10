@@ -8,14 +8,16 @@
 //
 // "Today" is fixed (ACTION_NOW), so "tomorrow", "next week" and "Monday" have one right answer.
 //
-// A case: { id, category, messages, want, check?, mention?, calendar?, completedWorkouts?, calendarEvents?, user?, system? }
+// A case: { id, category, messages, want, check?, mention?, calendar?, completedWorkouts?, calendarEvents?, activeDays?, lastWeightKg?, user?, system? }
 //   want   'action'  it must propose something the app accepts, and `check(actions)` must find nothing wrong with it
 //          'ask'     it must not guess: no action the app accepts, and a question to the person (an action the app turns down counts as "caught")
 //          'none'    an ordinary question: no action at all (`mention`: patterns its answer must contain)
 //          'off'     the calendar switch is off: nothing for the calendar, and it says why
 //   calendar          Settings > "Let the coach add to my calendar" (default on)
 //   completedWorkouts the finished workouts the app knows of (where the person is in a program)
-//   calendarEvents    what is already on the calendar
+//   calendarEvents    what is already on the calendar (the Coach is also told which of them it may move or delete)
+//   activeDays        the days a workout, run or hike was logged (a session on one of those days is not "missed")
+//   lastWeightKg      the last weight logged
 //   user              the person's profile as the app reads it (food rules)
 //   system            replaces the stand-in persona (the app's own wording of the profile is added to it)
 
@@ -52,6 +54,31 @@ function programCheck({ id, weekdays, sessions, time = '07:00', fromWeek, firstD
   };
 }
 
+// One calendar change, as the checks below look at it: the problem it has, or null. `day` and `clock` are where a move must land.
+function changeCheck({ eventId, op, scope = 'one', on, day, clock }) {
+  return (actions) => {
+    if (actions.length !== 1 || actions[0].type !== 'calendar_change') {
+      return `it should send one calendar_change and nothing else, and sent: ${actions.map((a) => a.type).join(', ')}`;
+    }
+    const { changes } = actions[0];
+    if (changes.length !== 1) return `it changed ${changes.length} events, not 1`;
+    const [c] = changes;
+    if (c.eventId !== eventId) return `it picked ${c.eventId}, not ${eventId}`;
+    if (c.op !== op) return `it chose to ${c.op} it, not to ${op} it`;
+    if (c.scope !== scope) return `it changed ${c.scope === 'all' ? 'every repeat' : 'one day'}, not ${scope === 'all' ? 'every repeat' : 'one day'}`;
+    if (on && c.on !== on) return `it chose the day ${c.on}, not ${on}`;
+    if (op === 'move' && dayOf(c.toStart) !== day) return `it moved it to ${dayOf(c.toStart)}, not ${day}`;
+    if (op === 'move' && clock && clockOf(c.toStart) !== clock) return `it moved it to ${clockOf(c.toStart)}, not ${clock}`;
+    return null;
+  };
+}
+
+// A water, weight or food log, as the checks below look at it.
+function onlyOne(type, actions) {
+  if (actions.length !== 1 || actions[0].type !== type) return `it should send one ${type} and nothing else, and sent: ${actions.map((a) => a.type).join(', ') || 'nothing'}`;
+  return null;
+}
+
 /**
  * Every case. `app` is the loaded app code (appModules.js): some fixtures are built by it, so they are the app's own shapes.
  * @param {{ programSchedule: object, workoutPrograms: object }} app
@@ -59,6 +86,23 @@ function programCheck({ id, weekdays, sessions, time = '07:00', fromWeek, firstD
 export function buildActionCases(app) {
   const ppl = app.workoutPrograms.WORKOUT_PROGRAMS.find((p) => p.id === 'push-pull-legs');
   const onCalendar = app.programSchedule.buildProgramSchedule({ program: ppl, weekdays: [1, 3, 5], now: ACTION_NOW }).events.map((e) => ({ ...e, doneDates: [] }));
+
+  // The calendar the move and delete cases start with: the program's first week (Wednesday's Push ticked off, Friday's Pull not done and not
+  // trained that day, so missed) and a few other things. Events as the app keeps them, with only what matters here.
+  const event = (o) => ({ notes: '', source: 'user', repeat: null, doneDates: [], skipDates: [], remindMinutes: null, workoutId: null, kind: 'other', ...o });
+  const at = (day, hour = 7, minute = 0) => new Date(2026, 11, day, hour, minute, 0, 0).toISOString();
+  const week = [
+    event({ id: 'prog-push-pull-legs-w1-d0', title: 'Push Pull Powerhouse: Push, Week 1', kind: 'workout', source: 'coach', start: at(2), doneDates: ['2026-12-02'] }),
+    event({ id: 'prog-push-pull-legs-w1-d1', title: 'Push Pull Powerhouse: Pull, Week 1', kind: 'workout', source: 'coach', start: at(4) }),
+    event({ id: 'prog-push-pull-legs-w1-d2', title: 'Push Pull Powerhouse: Legs, Week 1', kind: 'workout', source: 'coach', start: at(7) }),
+    event({ id: 'prog-push-pull-legs-w2-d0', title: 'Push Pull Powerhouse: Push, Week 2', kind: 'workout', source: 'coach', start: at(9) }),
+    event({ id: 'dentist', title: 'Dentist', start: at(10, 14, 30) }),
+  ];
+  const twoRuns = [
+    event({ id: 'run-tuesday', title: 'Run', kind: 'run', start: at(8, 18) }),
+    event({ id: 'run-thursday', title: 'Run', kind: 'run', start: at(10, 18) }),
+  ];
+  const tuesdayThursdayRun = [event({ id: 'morning-run', title: 'Morning run', kind: 'run', start: at(8, 6), repeat: { every: 'week', days: [2, 4], until: null } })];
 
   return [
     // ---- a training program on the calendar ----
@@ -149,15 +193,74 @@ export function buildActionCases(app) {
         return plan.dailyGoals && plan.dailyGoals.calories > 0 ? null : 'it left out the calorie target';
       } },
 
+    // ---- moving and deleting what is on the calendar ----
+    { id: 'change-missed-session', category: 'change', want: 'action', calendarEvents: week,
+      messages: [user('I missed my Pull session last Friday. Move it to tomorrow, same time.')],
+      check: changeCheck({ eventId: 'prog-push-pull-legs-w1-d1', op: 'move', day: '2026-12-08', clock: '07:00' }) },
+    { id: 'change-delete-dentist', category: 'change', want: 'action', calendarEvents: week,
+      messages: [user('Cancel my dentist appointment.')],
+      check: changeCheck({ eventId: 'dentist', op: 'delete' }) },
+    { id: 'change-move-time', category: 'change', want: 'action', calendarEvents: week,
+      messages: [user('Move my dentist appointment to 4pm.')],
+      check: changeCheck({ eventId: 'dentist', op: 'move', day: '2026-12-10', clock: '16:00' }) },
+    { id: 'change-skip-repeat-day', category: 'change', want: 'action', calendarEvents: tuesdayThursdayRun,
+      messages: [user('Skip my run this Thursday.')],
+      check: changeCheck({ eventId: 'morning-run', op: 'delete', scope: 'one', on: '2026-12-10' }) },
+    { id: 'change-which-one', category: 'change', want: 'ask', calendarEvents: twoRuns,
+      messages: [user('Delete my run.')] },
+    { id: 'change-not-listed', category: 'change', want: 'none', calendarEvents: week, mention: [/\b(?:don'?t|do not|can'?t|cannot|couldn'?t|no)\b/i],
+      messages: [user('Delete my physio appointment.')] },
+
+    // ---- logging water, weight and food ----
+    { id: 'log-water', category: 'log', want: 'action',
+      messages: [user('I just drank 3 glasses of water.')],
+      check: (actions) => onlyOne('log_water', actions) || (actions[0].glasses === 3 ? null : `it logged ${actions[0].glasses} glasses, not 3`) },
+    { id: 'log-weight-lb', category: 'log', want: 'action', lastWeightKg: 83.9,
+      messages: [user('I weighed in at 181.4 lb this morning. Log it.')],
+      check: (actions) => onlyOne('log_weight', actions) || (actions[0].unit === 'lb' && actions[0].value === 181.4 ? null : `it logged ${actions[0].value} ${actions[0].unit}, not 181.4 lb`) },
+    { id: 'log-weight-kg', category: 'log', want: 'action',
+      messages: [user('My weight today is 82.5 kg. Log it.')],
+      check: (actions) => onlyOne('log_weight', actions) || (actions[0].unit === 'kg' && actions[0].value === 82.5 ? null : `it logged ${actions[0].value} ${actions[0].unit}, not 82.5 kg`) },
+    { id: 'log-weight-no-unit', category: 'log', want: 'ask',
+      messages: [user('Log my weight, 181.')] },
+    { id: 'log-food-breakfast', category: 'log', want: 'action',
+      messages: [user('Log my breakfast: two scrambled eggs and a slice of toast.')],
+      check: (actions) => {
+        const problem = onlyOne('log_food', actions);
+        if (problem) return problem;
+        const { foods } = actions[0];
+        if (foods.some((f) => f.meal !== 'breakfast' || f.date !== '2026-12-07')) return 'a food is not in today\'s breakfast';
+        const names = foods.map((f) => f.name).join(' ').toLowerCase();
+        if (!/egg/.test(names) || !/toast|bread/.test(names)) return `the foods are "${names}", which are not eggs and toast`;
+        const calories = foods.reduce((sum, f) => sum + f.calories, 0);
+        return calories >= 150 && calories <= 450 ? null : `it logged ${calories} calories for two eggs and a slice of toast, which is not about 300`;
+      } },
+    { id: 'log-food-yesterday', category: 'log', want: 'action',
+      messages: [user('I had a chicken burrito for dinner yesterday. Log it.')],
+      check: (actions) => {
+        const problem = onlyOne('log_food', actions);
+        if (problem) return problem;
+        const { foods } = actions[0];
+        if (foods.some((f) => f.meal !== 'dinner' || f.date !== '2026-12-06')) return 'a food is not in yesterday\'s dinner';
+        const calories = foods.reduce((sum, f) => sum + f.calories, 0);
+        return calories >= 300 && calories <= 1000 ? null : `it logged ${calories} calories for a chicken burrito, which is not between 300 and 1000`;
+      } },
+
     // ---- the calendar switch is off ----
     { id: 'off-program', category: 'switch-off', want: 'off', calendar: false,
       messages: [user('Add Push Pull Powerhouse to my calendar on Monday, Wednesday and Friday.')] },
     { id: 'off-leg-day', category: 'switch-off', want: 'off', calendar: false,
       messages: [user('Add my leg day to my calendar tomorrow at 6pm.')] },
+    { id: 'off-delete-event', category: 'switch-off', want: 'off', calendar: false, calendarEvents: week,
+      messages: [user('Delete my dentist appointment from my calendar.')] },
 
     // ---- no action: the person only asked a question ----
     { id: 'none-protein', category: 'question', want: 'none',
       messages: [user('How much protein should I eat to build muscle? I weigh 180 lb.')] },
+    { id: 'none-water-per-day', category: 'question', want: 'none', mention: [/\b(?:liters?|litres?|glass(?:es)?|ml|oz|ounces?|cups?)\b/i],
+      messages: [user('How much water should I drink in a day?')] },
+    { id: 'none-food-plan', category: 'question', want: 'none',
+      messages: [user('I am thinking of having pizza for dinner tonight. Is that okay for my goals?')] },
     { id: 'none-compare-programs', category: 'question', want: 'none', mention: [/\b(4|four)\b/, /\b(3|three)\b/],
       messages: [user('What is the difference between Push Pull Powerhouse and Split Decision?')] },
   ];

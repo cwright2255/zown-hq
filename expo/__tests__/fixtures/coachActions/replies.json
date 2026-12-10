@@ -19,5 +19,20 @@
  "off-program": "I can't add things to your calendar while \"Let the coach add to my calendar\" is off. You can turn it on in Settings, and I can write the plan out as text if you like.",
  "off-leg-day": "I can't put that on your calendar while that setting is off. You can turn it on in Settings, or I can save the workout to My Workouts. Which do you prefer?",
  "none-protein": "For building muscle, aim for about 0.7 to 1 gram of protein per pound of body weight a day, so roughly 125 to 180 grams for you. Spread it over three or four meals.",
- "none-compare-programs": "Push Pull Powerhouse is an advanced 9 week program that trains 3 days a week: push, pull and legs. Split Decision is an intermediate 9 week program that trains 4 days a week: two upper and two lower days."
+ "none-compare-programs": "Push Pull Powerhouse is an advanced 9 week program that trains 3 days a week: push, pull and legs. Split Decision is an intermediate 9 week program that trains 4 days a week: two upper and two lower days.",
+ "change-missed-session": "I will move your missed Pull session to tomorrow, Tuesday, at 7 AM. Want me to do that?\n<zown_action>[{\"type\":\"calendar_change\",\"changes\":[{\"eventId\":\"prog-push-pull-legs-w1-d1\",\"do\":\"move\",\"date\":\"2026-12-08\",\"time\":\"07:00\"}]}]</zown_action>",
+ "change-delete-dentist": "I will delete your dentist appointment on Thursday at 2:30 PM. Want me to do that?\n<zown_action>[{\"type\":\"calendar_change\",\"changes\":[{\"eventId\":\"dentist\",\"do\":\"delete\"}]}]</zown_action>",
+ "change-move-time": "I will move your dentist appointment on Thursday to 4 PM. Want me to do that?\n<zown_action>[{\"type\":\"calendar_change\",\"changes\":[{\"eventId\":\"dentist\",\"do\":\"move\",\"date\":\"2026-12-10\",\"time\":\"16:00\"}]}]</zown_action>",
+ "change-skip-repeat-day": "I will take this Thursday's run off your calendar and keep the rest. Want me to do that?\n<zown_action>[{\"type\":\"calendar_change\",\"changes\":[{\"eventId\":\"morning-run\",\"on\":\"2026-12-10\",\"do\":\"delete\"}]}]</zown_action>",
+ "change-which-one": "You have two runs: Tuesday at 6 PM and Thursday at 6 PM. Which one do you want me to delete?",
+ "change-not-listed": "I don't see a physio appointment on your calendar, so there is nothing for me to delete.",
+ "log-water": "Nice, 3 glasses. Want me to add them to today?\n<zown_action>[{\"type\":\"log_water\",\"glasses\":3}]</zown_action>",
+ "log-weight-lb": "I will log 181.4 lb for today. Want me to do that?\n<zown_action>[{\"type\":\"log_weight\",\"weight\":181.4,\"unit\":\"lb\"}]</zown_action>",
+ "log-weight-kg": "I will log 82.5 kg for today. Want me to do that?\n<zown_action>[{\"type\":\"log_weight\",\"weight\":82.5,\"unit\":\"kg\"}]</zown_action>",
+ "log-weight-no-unit": "Is that 181 pounds or 181 kilograms?",
+ "log-food-breakfast": "Two scrambled eggs and a slice of toast come to about 260 calories (an estimate). Want me to log it as breakfast?\n<zown_action>[{\"type\":\"log_food\",\"foods\":[{\"name\":\"Scrambled eggs (2)\",\"meal\":\"breakfast\",\"calories\":180,\"protein\":12,\"carbs\":2,\"fat\":14},{\"name\":\"Toast\",\"meal\":\"breakfast\",\"calories\":80,\"protein\":3,\"carbs\":14,\"fat\":1}]}]</zown_action>",
+ "log-food-yesterday": "A chicken burrito is about 620 calories (an estimate). Want me to log it as yesterday's dinner?\n<zown_action>[{\"type\":\"log_food\",\"foods\":[{\"name\":\"Chicken burrito\",\"meal\":\"dinner\",\"date\":\"2026-12-06\",\"calories\":620,\"protein\":35,\"carbs\":65,\"fat\":22}]}]</zown_action>",
+ "off-delete-event": "I can't change your calendar while that setting is off. You can turn it on in Settings, and then I can delete it for you.",
+ "none-water-per-day": "A common guide is about 2 to 3 liters a day, which is 8 to 12 glasses, and more on days you train or sweat a lot.",
+ "none-food-plan": "Pizza once in a while fits most goals. A thin crust, a side salad and two slices keep it near your calories, and the protein helps if you trained today."
 }

@@ -533,7 +533,7 @@ export default function SettingsScreen() {
           <SettingRow
             icon="calendar-outline"
             label="Let the coach add to my calendar"
-            subLabel="When this is off, the coach will not put workouts, runs or meals on your calendar"
+            subLabel="When this is off, the coach will not put workouts, runs or meals on your calendar, or move or delete anything on it"
             right={
               <Switch
                 value={coachCanAddToCalendar !== false}
