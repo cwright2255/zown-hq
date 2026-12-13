@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal, StyleSheet } from 'react-native';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 
 jest.mock('expo-haptics', () => ({
   notificationAsync: (...a) => global.__haptic(...a),
@@ -24,6 +24,9 @@ const open = (props = {}) => render(
   <CookingMode title="Chili" steps={STEPS} ingredients={INGREDIENTS} onClose={global.__close} {...props} />,
 );
 const flush = () => act(async () => {});
+
+// The picture inside an ingredient's icon (it is hidden from screen readers, so it is asked for by test id with `hidden`).
+const iconIn = (utils, testID) => within(utils.getByTestId(testID, { hidden: true })).getByText(/./u, { hidden: true }).props.children;
 const tick = (ms) => act(() => { jest.advanceTimersByTime(ms); });
 const press = (utils, id) => fireEvent.press(utils.getByTestId(id));
 const stepText = (utils) => utils.getByTestId('cook-step-text').props.children;
@@ -139,6 +142,13 @@ describe('the ingredients', () => {
     press(utils, 'cook-ingredients-toggle');
     expect(stepText(utils)).toBe('Chop the onion.');
     expect(utils.queryByTestId('cook-ingredients-list')).toBeNull();
+  });
+
+  it('each have the picture of the food beside them', () => {
+    const utils = open();
+    press(utils, 'cook-ingredients-toggle');
+    expect(iconIn(utils, 'cook-ingredient-icon-0')).toBe('🧅');
+    expect(iconIn(utils, 'cook-ingredient-icon-1')).toBe('🥣');
   });
 
   it('give way to the next step, and to the one before', () => {

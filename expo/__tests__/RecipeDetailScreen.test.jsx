@@ -40,6 +40,9 @@ jest.mock('@/components/CookingMode', () => {
 
 import RecipeDetailScreen from '../app/recipe/[id]';
 
+// The picture inside an ingredient's icon (it is hidden from screen readers, so it is asked for by test id with `hidden`).
+const iconIn = (utils, testID) => within(utils.getByTestId(testID, { hidden: true })).getByText(/./u, { hidden: true }).props.children;
+
 const recipe = (extra = {}) => ({
   id: 'r5', name: 'Turkey Chili', prepTime: 30, servings: 4,
   ingredients: [{ name: 'turkey', amount: 1, unit: 'lb' }], instructions: ['Cook it.'],
@@ -580,5 +583,29 @@ describe('Add to Meal Plan', () => {
     expect(utils.queryByTestId('plan-target-sheet')).toBeNull();
     expect(global.__plan.addRecipe).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('the picture beside each ingredient', () => {
+  it('shows the food of each line, for ingredients saved as objects and as text', () => {
+    const utils = open(recipe({
+      ingredients: [{ name: 'turkey', amount: 1, unit: 'lb' }, '2 cloves garlic, minced', { name: 'xanthan gum', amount: 1, unit: 'tsp' }],
+    }));
+    expect(iconIn(utils, 'recipe-ingredient-icon-0')).toBe('🍗');
+    expect(iconIn(utils, 'recipe-ingredient-icon-1')).toBe('🧄');
+    expect(iconIn(utils, 'recipe-ingredient-icon-2')).toBe('🥄');
+    expect(utils.getByText('1 lb turkey')).toBeTruthy();
+  });
+
+  it('keeps the picture when the servings change, and hides it from a screen reader', () => {
+    const utils = open();
+    fireEvent.press(utils.getByTestId('recipe-servings-plus'));
+    expect(iconIn(utils, 'recipe-ingredient-icon-0')).toBe('🍗');
+    expect(utils.getByTestId('recipe-ingredient-icon-0', { hidden: true }).props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  it('shows no pictures for a recipe with no ingredient list', () => {
+    const utils = open(recipe({ ingredients: undefined }));
+    expect(utils.queryByTestId('recipe-ingredient-icon-0', { hidden: true })).toBeNull();
   });
 });

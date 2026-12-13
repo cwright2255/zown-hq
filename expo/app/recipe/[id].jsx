@@ -12,6 +12,7 @@ import {
 } from '@/lib/recipeScale';
 import { cookingSteps } from '@/lib/cookingSteps';
 import CookingMode from '@/components/CookingMode';
+import FoodIcon from '@/components/FoodIcon';
 import PlanTargetSheet from '@/components/PlanTargetSheet';
 import { useMealPlanStore } from '@/store/mealPlanStore';
 import { dayLabel } from '@/lib/mealCopy';
@@ -240,7 +241,7 @@ export default function RecipeDetailScreen() {
           <View style={styles.card}>
             {ingredientLines.map((ing, i) => (
               <View key={i} style={styles.ingRow}>
-                <View style={styles.dot} />
+                <FoodIcon testID={`recipe-ingredient-icon-${i}`} name={ingredientList[i]} size={30} style={styles.ingIcon} />
                 <Text style={styles.ingText}>{ing}</Text>
               </View>
             ))}
@@ -345,8 +346,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF', ...cardShadow,
     borderRadius: tokens.radius.lg, padding: tokens.spacing.md,
   },
-  ingRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#000000', marginRight: 10 },
+  ingRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  ingIcon: { marginRight: 12 },
   ingText: { color: '#000000', fontSize: 14, flex: 1 },
   cookBtn: {
     marginTop: 18, paddingVertical: 14, borderRadius: 999, alignItems: 'center', backgroundColor: '#000000',

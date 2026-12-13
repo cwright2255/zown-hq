@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }), { virtual: true });
 jest.mock('@/services/recipeExtractionService', () => ({
@@ -40,6 +40,9 @@ async function show(r, extra = {}) {
   return { utils, props };
 }
 
+// The picture inside an ingredient's icon (it is hidden from screen readers, so it is asked for by test id with `hidden`).
+const iconIn = (utils, testID) => within(utils.getByTestId(testID, { hidden: true })).getByText(/./u, { hidden: true }).props.children;
+
 beforeEach(() => {
   global.__plan = { addRecipe: jest.fn(() => ({ ok: true })), startSync: jest.fn() };
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -49,8 +52,8 @@ afterEach(() => { jest.restoreAllMocks(); });
 describe('RecipePreviewModal', () => {
   it('lists the ingredients and the steps in order', async () => {
     const { utils } = await show(recipe());
-    expect(utils.getByText('• 1 lb turkey')).toBeTruthy();
-    expect(utils.getByText('• 1/2 cup beans')).toBeTruthy();
+    expect(utils.getByText('1 lb turkey')).toBeTruthy();
+    expect(utils.getByText('1/2 cup beans')).toBeTruthy();
     expect(utils.getByText('Brown the turkey.')).toBeTruthy();
     expect(utils.getByText('Simmer for 10 minutes.')).toBeTruthy();
     expect(utils.queryByTestId('preview-no-steps')).toBeNull();
@@ -93,11 +96,19 @@ describe('RecipePreviewModal', () => {
     expect(utils.getByText('Brown the turkey.')).toBeTruthy();
   });
 
+  it('puts the picture of the food beside each ingredient, and none of them is read out loud', async () => {
+    const { utils } = await show(recipe({ ingredients: [{ id: 'i1', name: 'turkey', amount: 1, unit: 'lb' }, { name: 'xanthan gum' }] }));
+    expect(iconIn(utils, 'preview-ingredient-icon-0')).toBe('🍗');
+    expect(iconIn(utils, 'preview-ingredient-icon-1')).toBe('🥄');
+    expect(utils.getByTestId('preview-ingredient-icon-0', { hidden: true }).props.accessibilityElementsHidden).toBe(true);
+    expect(utils.queryByTestId('preview-ingredient-icon-0')).toBeNull();
+  });
+
   it('still lists an ingredient that has no id, without a warning about missing keys', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {});
     const { utils } = await show(recipe({ ingredients: [{ name: 'salt' }, { name: 'pepper' }] }));
-    expect(utils.getByText('• salt')).toBeTruthy();
-    expect(utils.getByText('• pepper')).toBeTruthy();
+    expect(utils.getByText('salt')).toBeTruthy();
+    expect(utils.getByText('pepper')).toBeTruthy();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
   });

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { findStepTimers, formatClock } from '@/lib/stepTimers';
 import { keepScreenOn } from '@/services/keepAwake';
 import { scheduleTimerAlert, cancelTimerAlert } from '@/services/cookTimerAlert';
+import FoodIcon from '@/components/FoodIcon';
 
 // Cooking mode: one step at a time in large type, the screen kept awake, the
 // ingredients one tap away, and a timer for any waiting time written in the step.
@@ -152,7 +153,10 @@ export default function CookingMode({ title, steps = [], ingredients = [], onClo
               {showIngredients ? (
                 <View testID="cook-ingredients-list">
                   {ingredients.map((line, i) => (
-                    <Text key={i} style={styles.ingredient}>{line}</Text>
+                    <View key={i} style={styles.ingredientRow}>
+                      <FoodIcon testID={`cook-ingredient-icon-${i}`} name={line} size={36} style={styles.ingredientIcon} />
+                      <Text style={styles.ingredient}>{line}</Text>
+                    </View>
                   ))}
                 </View>
               ) : (
@@ -234,7 +238,9 @@ const styles = StyleSheet.create({
   body: { flex: 1, marginTop: 12 },
   bodyContent: { paddingVertical: 16 },
   stepText: { fontSize: 28, lineHeight: 40, color: '#000000', fontWeight: '500' },
-  ingredient: { fontSize: 20, lineHeight: 30, color: '#000000', paddingVertical: 4 },
+  ingredientRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4 },
+  ingredientIcon: { marginRight: 14 },
+  ingredient: { flex: 1, fontSize: 20, lineHeight: 30, color: '#000000' },
   timerButton: { marginTop: 24, paddingVertical: 16, borderRadius: 999, borderWidth: 1, borderColor: '#000000', alignItems: 'center' },
   timerButtonText: { fontSize: 18, fontWeight: '600', color: '#000000' },
   timerRow: { marginTop: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

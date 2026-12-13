@@ -8,6 +8,7 @@ import { MEAL_SLOTS } from '@/lib/foodLog';
 import { dayLabel } from '@/lib/mealCopy';
 import { useMealPlanStore } from '@/store/mealPlanStore';
 import PlanTargetSheet from '@/components/PlanTargetSheet';
+import FoodIcon from '@/components/FoodIcon';
 
 // Real fraction formatting for cooking measurements - Spoonacular gives
 // amounts as decimals (0.25, 0.333, etc.), but recipes are
@@ -187,9 +188,12 @@ export default function RecipePreviewModal({ visible, recipeId, onClose, onSaved
 
               <Text style={ps.sectionTitle}>Ingredients</Text>
               {ingredients.map((ing, i) => (
-                <Text key={ing.id ?? i} style={ps.ingredientText}>
-                  {'• '}{[formatAmount(ing.amount), ing.unit, ing.name].filter(Boolean).join(' ')}
-                </Text>
+                <View key={ing.id ?? i} style={ps.ingredientRow}>
+                  <FoodIcon testID={`preview-ingredient-icon-${i}`} name={ing} size={28} style={ps.ingredientIcon} />
+                  <Text style={ps.ingredientText}>
+                    {[formatAmount(ing.amount), ing.unit, ing.name].filter(Boolean).join(' ')}
+                  </Text>
+                </View>
               ))}
 
               <Text style={ps.sectionTitle}>Instructions</Text>
@@ -256,7 +260,9 @@ const ps = StyleSheet.create({
   perServing: { fontSize: 11, color: '#999', paddingHorizontal: 20, marginTop: 6 },
   description: { fontSize: 14, color: '#666', lineHeight: 20, paddingHorizontal: 20, marginTop: 16 },
   sectionTitle: { fontSize: 17, fontWeight: '700', color: '#000', paddingHorizontal: 20, marginTop: 24, marginBottom: 10 },
-  ingredientText: { fontSize: 14, color: '#333', paddingHorizontal: 20, marginBottom: 8, lineHeight: 20 },
+  ingredientRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 },
+  ingredientIcon: { marginRight: 12 },
+  ingredientText: { flex: 1, fontSize: 14, color: '#333', lineHeight: 20 },
   stepRow: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 14, gap: 12 },
   stepNumber: { fontSize: 13, fontWeight: '700', color: '#FFF', backgroundColor: '#000', width: 22, height: 22, borderRadius: 11, textAlign: 'center', lineHeight: 22, overflow: 'hidden' },
   stepText: { fontSize: 14, color: '#333', lineHeight: 20, flex: 1 },

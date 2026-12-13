@@ -34,6 +34,9 @@ const show = (utils) => fireEvent.press(utils.getByTestId('grocery-open'));
 
 afterEach(() => { jest.restoreAllMocks(); });
 
+// The picture inside an ingredient's icon (it is hidden from screen readers, so it is asked for by test id with `hidden`).
+const iconIn = (utils, testID) => within(utils.getByTestId(testID, { hidden: true })).getByText(/./u, { hidden: true }).props.children;
+
 describe('the cart button', () => {
   it('loads the saved list when it appears', () => {
     open();
@@ -175,5 +178,28 @@ describe('adding recipes', () => {
     expect(utils.queryByText('Select Recipes')).toBeNull();
     fireEvent.press(utils.getByText('Add from Recipes'));
     expect(utils.getByText('Add to List (0)')).toBeTruthy();
+  });
+});
+
+describe('the picture beside each line', () => {
+  it('shows the food of the line, and the plain spoon for one it does not know', () => {
+    const utils = open({
+      groceryList: [
+        line(),
+        line({ id: 'g2', ingredient: 'milk', amount: 1, unit: 'cup', category: 'Dairy' }),
+        line({ id: 'g3', ingredient: 'xanthan gum', amount: null, unit: '', category: 'Other' }),
+      ],
+    });
+    show(utils);
+    expect(iconIn(utils, 'grocery-icon-g1')).toBe('🌾');
+    expect(iconIn(utils, 'grocery-icon-g2')).toBe('🥛');
+    expect(iconIn(utils, 'grocery-icon-g3')).toBe('🥄');
+    expect(utils.getByTestId('grocery-icon-g1', { hidden: true }).props.accessibilityElementsHidden).toBe(true);
+  });
+
+  it('keeps the picture on a line that is ticked off', () => {
+    const utils = open({ groceryList: [line({ checked: true })] });
+    show(utils);
+    expect(iconIn(utils, 'grocery-icon-g1')).toBe('🌾');
   });
 });

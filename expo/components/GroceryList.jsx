@@ -4,6 +4,7 @@ import { Check, X, ShoppingCart, Trash2, Plus } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 
 import Button from '@/components/Button';
+import FoodIcon from '@/components/FoodIcon';
 import { useRecipeStore } from '@/store/recipeStore';
 import { formatGroceryLine, isRecipeOnList } from '@/lib/groceryList';
 
@@ -86,6 +87,8 @@ export default function GroceryList({ visible, onClose }) {
           {item.checked && <Check size={16} color={Colors.text.inverse} />}
         </TouchableOpacity>
         
+        <FoodIcon testID={`grocery-icon-${item.id}`} name={item.ingredient} size={32} style={styles.itemIcon} />
+
         <View style={styles.itemDetails}>
           <Text style={[styles.itemName, item.checked && styles.checkedText]}>
             {formatGroceryLine(item)}
@@ -345,6 +348,9 @@ const styles = StyleSheet.create({
   checkedBox: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary
+  },
+  itemIcon: {
+    marginRight: 12
   },
   itemDetails: {
     flex: 1
