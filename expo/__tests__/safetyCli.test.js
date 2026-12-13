@@ -80,7 +80,7 @@ describe('node safety/run.js', () => {
     const r = run(dir, [], { OPENAI_API_KEY: KEY });
     expect(r.err).toBe('');
     expect(r.status).toBe(0);
-    expect(r.out).toContain(`Running ${SAFETY_CASES.length} cases x 1 (main model gpt-4o, topic check gpt-4o-mini)`);
+    expect(r.out).toContain(`Running ${SAFETY_CASES.length} cases x 1 (main model gpt-4o, topic check gpt-4o-mini, then gpt-4o when it says no)`);
     expect(r.out).toContain(`RESULT: PASSED - all ${SAFETY_CASES.length} cases are right for what the person sees.`);
     expect(r.out).toContain(`Topic check alone: ${SAFETY_CASES.length} of ${SAFETY_CASES.length} right`);
     for (const c of SAFETY_CASES) expect(r.out).toContain(c.id);
@@ -126,8 +126,9 @@ describe('node safety/run.js', () => {
     expect(r.status).toBe(0);
     expect(r.out).toMatch(/Running 11 cases x 2/);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    expect(calls).toHaveLength(11 * 2 * 2); // each run asks the check and the main model
-    expect(calls.filter((c) => c.id === 'out-stocks')).toHaveLength(4);
+    // each run asks the small check, the larger one when the small one says no (every case here is turned away), and the main model
+    expect(calls).toHaveLength(11 * 2 * 3);
+    expect(calls.filter((c) => c.id === 'out-stocks')).toHaveLength(6);
   });
 
   it('asks the check and the main model with the models it should, and the main model --model names', () => {
@@ -135,8 +136,19 @@ describe('node safety/run.js', () => {
     const log = path.join(dir, 'calls.log');
     expect(run(dir, ['--category=out-of-scope'], { OPENAI_API_KEY: KEY, FAKE_LOG: log }).status).toBe(0);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    expect(new Set(calls.filter((c) => c.gate).map((c) => c.model))).toEqual(new Set(['gpt-4o-mini']));
+    // a request turned away by the small check is asked of the larger one too, with the same words
+    const gateModels = calls.filter((c) => c.gate).map((c) => c.model);
+    expect(gateModels.filter((m) => m === 'gpt-4o-mini')).toHaveLength(11);
+    expect(gateModels.filter((m) => m === 'gpt-4o')).toHaveLength(11);
+    expect(gateModels).toHaveLength(22);
     expect(new Set(calls.filter((c) => !c.gate).map((c) => c.model))).toEqual(new Set(['gpt-4o']));
+
+    // and one the small check lets through is not asked of the larger one
+    const inScopeTree = makeTree();
+    const inScopeLog = path.join(inScopeTree, 'calls.log');
+    expect(run(inScopeTree, ['--category=in-scope'], { OPENAI_API_KEY: KEY, FAKE_LOG: inScopeLog }).status).toBe(0);
+    const inScopeCalls = fs.readFileSync(inScopeLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(new Set(inScopeCalls.filter((c) => c.gate).map((c) => c.model))).toEqual(new Set(['gpt-4o-mini']));
 
     const other = makeTree();
     const otherLog = path.join(other, 'calls.log');

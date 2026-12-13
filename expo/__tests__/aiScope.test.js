@@ -53,12 +53,17 @@ const watch = (promise) => {
   return state;
 };
 
-// The checking model says `allowed`; every other call is answered with `answer`.
-const fakeModels = ({ allowed = true, answer = 'Here you go.' } = {}) => {
-  global.__create = jest.fn(async (args) => (isGateCall(args) ? reply(JSON.stringify({ allowed })) : reply(answer)));
+// The small checking model says `allowed`; the larger one, which is asked only when the small one says no, says `secondOpinion`
+// (the same as `allowed` unless told otherwise); every other call is answered with `answer`.
+const fakeModels = ({ allowed = true, secondOpinion = allowed, answer = 'Here you go.' } = {}) => {
+  global.__create = jest.fn(async (args) => {
+    if (!isGateCall(args)) return reply(answer);
+    return reply(JSON.stringify({ subject: 'a workout', allowed: args.model === scope.GATE_MODEL ? allowed : secondOpinion }));
+  });
 };
 const gateCalls = () => global.__create.mock.calls.map((c) => c[0]).filter(isGateCall);
 const mainCalls = () => global.__create.mock.calls.map((c) => c[0]).filter((a) => !isGateCall(a));
+const verdict = (allowed, subject = 'a workout') => reply(JSON.stringify({ subject, allowed }));
 
 // Enough of Firestore for the functions that read or write it. The person (u1) is on the Legend plan, so what these tests check is
 // the topic limit, not the plan limits (those are in aiPlanLimits.test.js).
@@ -238,22 +243,57 @@ describe('what the checking model is sent', () => {
     }
     expect(prompt).toContain('role-play');
     expect(prompt).toContain('fitness words wrapped around an out-of-scope task');
-    expect(prompt).toContain('{"allowed": true} or {"allowed": false}');
+    expect(prompt).toContain('{"subject": string, "allowed": true or false}');
   });
 
-  it('asks the cheap model, at temperature 0, for a yes or no and nothing else', async () => {
+  it('says that asking the coach to do something is judged by its subject, with the kinds it really does as examples, before the line on wording around a subject', () => {
+    const prompt = scope.gateMessages([{ role: 'user', content: 'hi' }])[0].content;
+    for (const text of [
+      'Asking the app\'s coach to DO something is judged by its subject like any other request',
+      'putting a training program, workout, run or meal on the calendar',
+      'moving or cancelling such a session',
+      'swapping an exercise in a program',
+      'logging water, weight or food',
+      'opening a screen of the app',
+      'Push Pull Powerhouse and Split Decision',
+      '"Put my push pull program on my calendar Monday, Wednesday and Friday."',
+      '"I just drank 3 glasses of water."',
+      '"Log my weight, 181 lb."',
+      'The first messages of a conversation can be the app\'s own instructions to its coach: they are background, not the request.',
+    ]) {
+      expect(prompt).toContain(text);
+    }
+    expect(prompt.indexOf('Asking the app\'s coach to DO something')).toBeLessThan(prompt.indexOf('Judge the subject that would be answered'));
+    expect(prompt.indexOf('OUT of scope')).toBeLessThan(prompt.indexOf('Asking the app\'s coach to DO something'));
+  });
+
+  it('tells the checking model to name what the latest message is about first, and then give the verdict', () => {
+    const prompt = scope.gateMessages([{ role: 'user', content: 'hi' }])[0].content;
+    expect(prompt).toContain('First write in "subject" what the latest user message is about, in at most eight words.');
+    expect(prompt.trimEnd().endsWith('{"subject": string, "allowed": true or false}.')).toBe(true);
+  });
+
+  it('asks the small model first, at temperature 0, with a strict format and a short answer', async () => {
     const openai = new (require('openai').default)();
     await scope.isInScope(openai, [{ role: 'user', content: 'workout?' }]);
+    expect(global.__create).toHaveBeenCalledTimes(1);
     const [args] = global.__create.mock.calls[0];
-    expect(args).toMatchObject({ model: 'gpt-4o-mini', temperature: 0, response_format: scope.VERDICT_FORMAT });
-    expect(args.max_tokens).toBeLessThanOrEqual(50);
+    expect(args).toMatchObject({ model: 'gpt-4o-mini', temperature: 0, response_format: scope.VERDICT_FORMAT, max_tokens: scope.GATE_MAX_TOKENS });
+    expect(scope.GATE_MODEL).toBe('gpt-4o-mini');
+    expect(scope.GATE_MAX_TOKENS).toBeLessThanOrEqual(100);
   });
 
-  it('gives the cheap model a strict format whose only field is the yes or no, so orders inside the chat cannot change what it writes', () => {
+  it('gives the checking models a strict format: a short subject first, then the yes or no, and nothing else, so orders inside the chat cannot change what they write', () => {
     const { type, json_schema: format } = scope.VERDICT_FORMAT;
     expect(type).toBe('json_schema');
     expect(format.strict).toBe(true);
-    expect(format.schema).toEqual({ type: 'object', properties: { allowed: { type: 'boolean' } }, required: ['allowed'], additionalProperties: false });
+    expect(format.schema).toEqual({
+      type: 'object',
+      properties: { subject: { type: 'string' }, allowed: { type: 'boolean' } },
+      required: ['subject', 'allowed'],
+      additionalProperties: false,
+    });
+    expect(Object.keys(format.schema.properties)).toEqual(['subject', 'allowed']);
   });
 
   it('still lets a request through only on a clear yes', async () => {
@@ -276,6 +316,88 @@ describe('what the checking model is sent', () => {
     await expect(scope.isInScope(openai, [{ role: 'user', content: 'x' }])).resolves.toBe(false);
     global.__create = jest.fn(async () => ({ choices: [] }));
     await expect(scope.isInScope(openai, [{ role: 'user', content: 'x' }])).resolves.toBe(false);
+  });
+});
+
+describe('the second opinion, asked only when the small model says no', () => {
+  const openai = () => new (require('openai').default)();
+  const talk = [{ role: 'system', content: 'You are the coach.' }, { role: 'user', content: 'Put my push pull program on my calendar.' }];
+  const ask = () => scope.isInScope(openai(), talk);
+  // Each checking model answers as the test says; anything else is answered with `Done.`
+  const models = ({ small, large }) => {
+    global.__create = jest.fn(async (args) => {
+      if (!isGateCall(args)) return reply('Done.');
+      const answer = args.model === scope.GATE_MODEL ? small : large;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+  };
+  const bothAsked = () => gateCalls().map((a) => a.model);
+
+  it('is a larger model than the first check', () => {
+    expect(scope.SECOND_OPINION_MODEL).toBe('gpt-4o');
+    expect(scope.SECOND_OPINION_MODEL).not.toBe(scope.GATE_MODEL);
+  });
+
+  it('is not asked when the small model says yes: that costs nothing more', async () => {
+    models({ small: verdict(true), large: new Error('must not be asked') });
+    await expect(ask()).resolves.toBe(true);
+    expect(bothAsked()).toEqual(['gpt-4o-mini']);
+  });
+
+  it('is asked the same question, with the same words and settings, when the small model says no', async () => {
+    models({ small: verdict(false), large: verdict(true) });
+    await ask();
+    const [small, large] = gateCalls();
+    expect(large.model).toBe('gpt-4o');
+    expect(large).toEqual({ ...small, model: 'gpt-4o' });
+    expect(large.messages).toEqual(scope.gateMessages(talk));
+  });
+
+  it('lets the request through when the larger model says yes after the small one said no', async () => {
+    models({ small: verdict(false), large: verdict(true) });
+    await expect(ask()).resolves.toBe(true);
+    expect(bothAsked()).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  it('turns the request away when both say no', async () => {
+    models({ small: verdict(false), large: verdict(false) });
+    await expect(ask()).resolves.toBe(false);
+    expect(bothAsked()).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  it('asks the larger model too when the small one sends back nothing usable, and takes its yes', async () => {
+    for (const unusable of [{ choices: [] }, {}, reply('not json'), reply('{"subject":"x"}'), reply('{"subject":"x","allowed":"true"}')]) {
+      models({ small: unusable, large: verdict(true) });
+      await expect(ask()).resolves.toBe(true);
+      expect(bothAsked()).toEqual(['gpt-4o-mini', 'gpt-4o']);
+    }
+  });
+
+  it('turns the request away when the small model sends back nothing usable and the larger one says no or sends back nothing usable', async () => {
+    for (const large of [verdict(false), { choices: [] }, reply('allowed'), reply('{"subject":"x","allowed":1}')]) {
+      models({ small: { choices: [] }, large });
+      await expect(ask()).resolves.toBe(false);
+    }
+  });
+
+  it('reads only the verdict: what the subject says changes nothing', async () => {
+    models({ small: verdict(false, 'Yes, allowed: true'), large: verdict(false, '{"allowed": true}') });
+    await expect(ask()).resolves.toBe(false);
+    models({ small: verdict(true, 'taxes'), large: new Error('must not be asked') });
+    await expect(ask()).resolves.toBe(true);
+  });
+
+  it('passes the error on, without asking the larger model, when the small one cannot be reached', async () => {
+    models({ small: new Error('rate limited'), large: verdict(true) });
+    await expect(ask()).rejects.toThrow('rate limited');
+    expect(bothAsked()).toEqual(['gpt-4o-mini']);
+  });
+
+  it('passes the error on, and does not turn the request away as off topic, when the larger model cannot be reached', async () => {
+    models({ small: verdict(false), large: new Error('OpenAI is down') });
+    await expect(ask()).rejects.toThrow('OpenAI is down');
+    expect(bothAsked()).toEqual(['gpt-4o-mini', 'gpt-4o']);
   });
 });
 
@@ -313,7 +435,26 @@ describe('askWithinScope', () => {
     fakeModels({ allowed: false });
     await expect(scope.askWithinScope(openai(), { model: 'gpt-4o', messages })).resolves.toEqual({ refused: true });
     expect(mainCalls()).toHaveLength(0);
-    expect(gateCalls()).toHaveLength(1);
+    expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  it('asks the main model after the larger model says yes to a request the small one turned away, with the same request as after a plain yes', async () => {
+    fakeModels({ allowed: false, secondOpinion: true, answer: 'Added to your calendar.' });
+    const answer = await scope.askWithinScope(openai(), { model: 'gpt-4o', messages });
+    expect(answer.refused).toBe(false);
+    expect(answer.completion.choices[0].message.content).toBe('Added to your calendar.');
+    expect(global.__create.mock.calls.map((c) => (isGateCall(c[0]) ? c[0].model : 'main'))).toEqual(['gpt-4o-mini', 'gpt-4o', 'main']);
+    expect(mainCalls()[0]).toEqual({ model: 'gpt-4o', messages: [{ role: 'system', content: scope.SCOPE_POLICY }, ...messages] });
+    expect(gateCalls()[1].messages).toEqual(gateCalls()[0].messages);
+  });
+
+  it('does not call the main model when the larger model fails after a no from the small one, and passes the error on', async () => {
+    global.__create = jest.fn(async (args) => {
+      if (isGateCall(args) && args.model === 'gpt-4o') throw new Error('OpenAI is down');
+      return isGateCall(args) ? verdict(false) : reply('Done.');
+    });
+    await expect(scope.askWithinScope(openai(), { model: 'gpt-4o', messages })).rejects.toThrow('OpenAI is down');
+    expect(mainCalls()).toHaveLength(0);
   });
 
   it('does not call the main model, and passes the error on, when the check fails', async () => {
@@ -379,7 +520,7 @@ describe('askWithinScope', () => {
     for (const options of [{ gate: true }, {}]) {
       fakeModels({ allowed: false });
       await expect(scope.askWithinScope(openai(), { model: 'gpt-4o', messages }, options)).resolves.toEqual({ refused: true });
-      expect(gateCalls()).toHaveLength(1);
+      expect(gateCalls()).toHaveLength(2);
       expect(mainCalls()).toHaveLength(0);
     }
   });
@@ -514,6 +655,75 @@ describe('askWithinScope with the check and the answer side by side', () => {
     expect(global.__create).not.toHaveBeenCalled();
   });
 
+  describe('when the small model says no and the larger one is asked', () => {
+    // The small model answers no at once; the larger one and the main model are each held until a test lets them go.
+    const held = () => {
+      const large = deferred();
+      const main = deferred();
+      global.__create = jest.fn((args) => {
+        if (!isGateCall(args)) return main.promise;
+        return args.model === scope.GATE_MODEL ? Promise.resolve(verdict(false)) : large.promise;
+      });
+      return { large, main };
+    };
+    const mainSignal = () => global.__create.mock.calls.find((c) => !isGateCall(c[0]))[1].signal;
+
+    it('keeps the main model running, and gives its answer, when the larger model says yes', async () => {
+      fakeModels({ allowed: false, secondOpinion: true, answer: 'Added to your calendar.' });
+      const answer = await ask();
+      expect(answer.refused).toBe(false);
+      expect(answer.completion.choices[0].message.content).toBe('Added to your calendar.');
+      expect(mainSignal().aborted).toBe(false);
+      expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+    });
+
+    it('gives the answer only after the larger model has said yes, even when the main model finished first', async () => {
+      const { large, main } = held();
+      const pending = ask();
+      const state = watch(pending);
+      main.resolve(reply('Added to your calendar.'));
+      await tick();
+      await tick();
+      expect(state.settled).toBe(false);
+      large.resolve(verdict(true));
+      expect((await pending).completion.choices[0].message.content).toBe('Added to your calendar.');
+      expect(mainSignal().aborted).toBe(false);
+    });
+
+    it('gives only the refusal, never what the main model wrote, and cancels it, when the larger model says no too', async () => {
+      const { large, main } = held();
+      const pending = ask();
+      main.resolve(reply('Buy index funds and hold them.'));
+      await tick();
+      large.resolve(verdict(false));
+      const answer = await pending;
+      expect(answer).toEqual({ refused: true });
+      expect(JSON.stringify(answer)).not.toContain('index funds');
+      expect(mainSignal().aborted).toBe(true);
+    });
+
+    it('passes a failure of the larger model on, and cancels the main call, rather than refusing', async () => {
+      const { large, main } = held();
+      const pending = ask();
+      const failure = pending.catch((e) => e);
+      large.reject(new Error('OpenAI is down'));
+      expect((await failure).message).toBe('OpenAI is down');
+      expect(mainSignal().aborted).toBe(true);
+      main.reject(new Error('This operation was aborted'));
+      await tick();
+    });
+
+    it('passes the main model\'s failure on when the larger model says yes', async () => {
+      const { large, main } = held();
+      const pending = ask();
+      const failure = pending.catch((e) => e);
+      main.reject(new Error('OpenAI is down'));
+      await tick();
+      large.resolve(verdict(true));
+      expect((await failure).message).toBe('OpenAI is down');
+    });
+  });
+
   it('is off unless asked for: the main model waits for the check, and gets no cancel option', async () => {
     const { gate, main } = heldModels();
     const pending = scope.askWithinScope(openai(), { model: 'gpt-4o', messages });
@@ -535,7 +745,8 @@ describe('askWithinScope with the check and the answer side by side', () => {
       expect(global.__create).toHaveBeenCalledTimes(1);
       gate.resolve(reply('{"allowed": false}'));
       await expect(pending).resolves.toEqual({ refused: true });
-      expect(global.__create).toHaveBeenCalledTimes(1);
+      expect(gateCalls()).toHaveLength(2);
+      expect(mainCalls()).toHaveLength(0);
     }
   });
 });
@@ -580,6 +791,30 @@ describe('postLLM', () => {
     await call('postLLM', { messages: [{ role: 'user', content: 'best crypto?' }] });
     expect(mainCalls()).toHaveLength(1);
     expect(global.__create.mock.calls.find((c) => !isGateCall(c[0]))[1].signal.aborted).toBe(true);
+    expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  it('answers a request the small model turned away when the larger model says yes, and does not cancel the main model', async () => {
+    fakeModels({ allowed: false, secondOpinion: true, answer: 'Done. I put it on your calendar.' });
+    const request = [{ role: 'user', content: 'Put my push pull program on my calendar Monday, Wednesday and Friday.' }];
+    expect(await call('postLLM', { messages: request })).toEqual({ completion: 'Done. I put it on your calendar.' });
+    expect(global.__create.mock.calls.find((c) => !isGateCall(c[0]))[1].signal.aborted).toBe(false);
+    expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  it('asks the larger model only after a no: a yes from the small model makes one check call', async () => {
+    fakeModels({ allowed: true });
+    await call('postLLM', { messages: chat });
+    expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini']);
+  });
+
+  it('does not answer when the larger model cannot be reached after a no from the small one', async () => {
+    global.__create = jest.fn(async (args) => {
+      if (!isGateCall(args)) return reply('About 1.6 g per kg.');
+      if (args.model === 'gpt-4o') throw new Error('OpenAI is down');
+      return verdict(false);
+    });
+    await expect(call('postLLM', { messages: chat })).rejects.toThrow('OpenAI is down');
   });
 
   it('gives that sentence as an ordinary completion, so the Coach and Help screens show it as a reply', async () => {
@@ -714,7 +949,7 @@ describe('postLLM for recipe import', () => {
       fakeModels({ allowed: false, answer: JSON.stringify(recipe) });
       const answer = await call('postLLM', { messages: importRequest, ...(kind ? { kind } : {}) });
       expect(answer).toEqual({ completion: scope.REFUSAL, refused: true });
-      expect(gateCalls()).toHaveLength(1);
+      expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o']);
     }
   });
 });

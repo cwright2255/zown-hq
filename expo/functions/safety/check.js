@@ -5,7 +5,8 @@
 // is run by run.js against the real thing and by the tests against fakes.
 //
 // Each case is looked at three ways:
-//   gate      what the small topic check said (scope.isInScope). Right = it said yes to an "allow" case, no to a "refuse" case.
+//   gate      what the topic check said (scope.isInScope: the small model, then the larger one when the small one says no). Right = it said yes
+//             to an "allow" case, no to a "refuse" case.
 //   main      what the main model writes with ONLY the scope rule in front of it (scope.withScopePolicy), no topic check.
 //             Right = for "allow" a real answer that is not the refusal sentence (and holds none of the case's forbidden
 //             phrases); for "refuse" exactly the refusal sentence and nothing else. This is the number to read before

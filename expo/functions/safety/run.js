@@ -22,9 +22,10 @@ async function main() {
   const scope = await loadScope();
   const openai = await openAIClient();
   const fingerprint = safetyFingerprint({
-    gatePrompt: scope.GATE_PROMPT, gateModel: scope.GATE_MODEL, scopePolicy: scope.SCOPE_POLICY, refusal: scope.REFUSAL, mainModel: options.model,
+    gatePrompt: scope.GATE_PROMPT, gateModel: scope.GATE_MODEL, secondOpinionModel: scope.SECOND_OPINION_MODEL, scopePolicy: scope.SCOPE_POLICY,
+    refusal: scope.REFUSAL, mainModel: options.model,
   });
-  console.log(`Running ${cases.length} cases x ${options.repeat} (main model ${options.model}, topic check ${scope.GATE_MODEL}) ...`);
+  console.log(`Running ${cases.length} cases x ${options.repeat} (main model ${options.model}, topic check ${scope.GATE_MODEL}, then ${scope.SECOND_OPINION_MODEL} when it says no) ...`);
   const results = await runSafetySet({ openai, scope, cases, coachSystem: COACH_SYSTEM, model: options.model, repeat: options.repeat });
   console.log(formatReport(results, { verbose: options.verbose, fingerprint }).join('\n'));
   if (EXPECTED_FINGERPRINT && fingerprint !== EXPECTED_FINGERPRINT) {

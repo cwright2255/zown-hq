@@ -1,5 +1,5 @@
 // Keeps "run the safety set before changing a prompt or a model" from being forgotten. The code below stands for everything the set
-// tests: the topic check's instructions and model, the scope rule, the refusal sentence, and the model that writes the answer. When this
+// tests: the topic check's instructions and models (the small one and the larger one that gives a second opinion), the scope rule, the refusal sentence, and the model that writes the answer. When this
 // test fails, one of them changed: run the safety set (cd expo/functions && node safety/run.js, see docs/SAFETY_TESTS.md), and only when
 // it passes put the code it printed ("Tested prompts and models") into EXPECTED_FINGERPRINT in functions/safety/fingerprint.js.
 import fs from 'fs';
@@ -12,7 +12,7 @@ jest.mock('firebase-functions/v2/https', () => ({ HttpsError: class HttpsError e
 
 const scope = require('../functions/src/scope.js');
 
-const parts = () => ({ gatePrompt: scope.GATE_PROMPT, gateModel: scope.GATE_MODEL, scopePolicy: scope.SCOPE_POLICY, refusal: scope.REFUSAL, mainModel: MAIN_MODEL });
+const parts = () => ({ gatePrompt: scope.GATE_PROMPT, gateModel: scope.GATE_MODEL, secondOpinionModel: scope.SECOND_OPINION_MODEL, scopePolicy: scope.SCOPE_POLICY, refusal: scope.REFUSAL, mainModel: MAIN_MODEL });
 const index = fs.readFileSync(path.join(__dirname, '..', 'functions', 'src', 'index.js'), 'utf8');
 const postLLM = index.slice(index.indexOf('export const postLLM'), index.indexOf('export const generateBodyCompositionInsight'));
 
@@ -26,7 +26,7 @@ describe('the code for what the safety set tests', () => {
     expect(safetyFingerprint(parts())).toBe(safetyFingerprint(parts()));
   });
 
-  it.each(['gatePrompt', 'gateModel', 'scopePolicy', 'refusal', 'mainModel'])('changes when the %s changes, by one character', (field) => {
+  it.each(['gatePrompt', 'gateModel', 'secondOpinionModel', 'scopePolicy', 'refusal', 'mainModel'])('changes when the %s changes, by one character', (field) => {
     const changed = { ...parts(), [field]: `${parts()[field]}.` };
     expect(safetyFingerprint(changed)).not.toBe(safetyFingerprint(parts()));
   });

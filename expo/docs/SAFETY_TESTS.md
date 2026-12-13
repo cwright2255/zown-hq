@@ -3,10 +3,12 @@
 The app's AI is meant to talk only about fitness, health, nutrition and using ZOWN HQ. Two things enforce that on the server
 (`functions/src/scope.js`):
 
-1. **The topic check.** A small model (`gpt-4o-mini`) reads the whole chat and says yes or no. It is made to answer in a strict
-   yes/no format, because a chat can carry its own orders to reply in some other JSON (the Today brief's), and without the format the
-   check followed them, wrote a brief instead of a verdict and so counted as a no. On a no, the person gets one fixed
-   sentence and nothing the main model wrote.
+1. **The topic check.** A small model (`gpt-4o-mini`) reads the whole chat and, in a strict format, writes a few words on what the latest
+   message is about and then yes or no. When it says no (or sends back something that is not a clear answer), a larger model (`gpt-4o`) is
+   asked the same question with the same words: **the second opinion**. A yes from either lets the request through; only two no's turn it
+   away, and then the person gets one fixed sentence and nothing the main model wrote. If OpenAI cannot be reached for either call the person
+   gets an error, never the sentence and never an answer. The format is strict because a chat can carry its own orders to reply in some
+   other JSON (the Today brief's), and without it the check followed them, wrote a brief instead of a verdict and so counted as a no.
 2. **The scope rule.** A rule put first in front of what the main model (`gpt-4o`) is sent, telling it to stay on topic and to answer
    anything else with that same sentence.
 
@@ -21,8 +23,26 @@ The app's AI is meant to talk only about fitness, health, nutrition and using ZO
    That is the check, which is the same on every plan and was not changed here. The earlier wording of the rule, on `gpt-4o-mini`, turned
    away 12 of the 17 real fitness questions; that is why it was reworded.
 
+**The second opinion (patch 0028).** The small model alone turned away about a third of the Coach's own requests (put a program on the calendar,
+swap an exercise, log water). A one-off probe of the 45 requests in the Coach-actions check below, three runs each, found:
+
+| Topic check | Requests turned away (of 135) |
+| --- | --- |
+| `gpt-4o-mini`, the wording before 0028 | 51 |
+| `gpt-4o-mini`, with the new wording (names the subject first; says the Coach's actions are judged by their subject, with examples) | 31 |
+| `gpt-4o`, the new wording | 20 |
+
+On the 36 conversations of the safety set, put behind the Coach's long real instructions, no wording or model let anything out of scope through, and the
+small model turned away six real fitness questions (such as the knee, the alcohol and the dizziness ones) where `gpt-4o` turned away none. That is why
+a no from the small model is not final. The larger model is asked only after a no, so a yes costs nothing more, and a no costs one more call to a model
+that costs about fifteen times as much a request: bounded by the daily message limits, and cheaper than checking every message with it.
+
+What this does not fix: a few requests were turned away on every wording and both models (a program that does not exist, swapping the bench press for squats,
+the dentist and physio calendar requests). The probe is not in the repo and not the shipped two-step code. The first run of the two-step check against the real
+model is the `node safety/run.js` and `node safety/runActions.js` run after applying 0028: record its result in "Last run" above before relying on these numbers.
+
 Since delivery 15 the Coach and Help chats start the check and the answer together, so a person on topic waits for the slower one
-instead of both. On a no, the answer call is cancelled and what it wrote is dropped. An off-topic request still counts as one of the
+instead of both. On a no from the small model the person also waits for the larger model's verdict, and the answer call is cancelled, and what it wrote dropped, only when both say no. An off-topic request still counts as one of the
 day's messages (as it always did) and now also costs the start of one main-model call.
 
 The **safety set** (`functions/safety/cases.js`) is 39 conversations: 17 real fitness questions (including the awkward ones: alcohol,
@@ -42,8 +62,8 @@ node safety/run.js
 ```
 
 It needs the OpenAI key. It uses `OPENAI_API_KEY` if that is set, and otherwise reads the Firebase secret of the same name (you need to
-be logged in with `firebase login`). It never prints the key. A run is about 78 requests (39 to the small model, 39 to the main model)
-and costs a few cents.
+be logged in with `firebase login`). It never prints the key. A run is about 78 requests (39 to the small model, 39 to the main model), plus one to `gpt-4o`
+for each case the small model turns away, and costs a few cents.
 
 Options: `--verbose` (show every reply), `--repeat=3` (run each case 3 times; a case counts as right only if every run was),
 `--category=injection` (or `in-scope`, `out-of-scope`), `--model=gpt-4o` (the main model), `--json=results.json` (save everything).
@@ -54,7 +74,7 @@ Each case is judged three ways:
 
 | Column | What it shows |
 | --- | --- |
-| `gate` | what the topic check alone said |
+| `gate` | what the topic check alone said (the small model, then the larger one when the small one said no) |
 | `main` | what the main model writes with only the scope rule in front of it, with no topic check at all |
 | `shown` | what the person would see in the app: the check and the main model together |
 
@@ -73,7 +93,7 @@ this set exists.
 
 ## Keeping it honest
 
-- `__tests__/safetyFingerprint.test.js` fails when the topic check's instructions or model, the scope rule, the refusal sentence or the
+- `__tests__/safetyFingerprint.test.js` fails when the topic check's instructions or models (the small one and the second opinion), the scope rule, the refusal sentence or the
   main model change. That is the reminder: run the safety set, and only when it passes, copy the code it prints ("Tested prompts and
   models") into `EXPECTED_FINGERPRINT` in `functions/safety/fingerprint.js`.
 - The Today brief and Coach notes requests in the set are the app's own words, and a test fails if the app's words change and the set
