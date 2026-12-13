@@ -124,7 +124,7 @@ describe('the Coach prompt', () => {
 
   it('still names the goals and keeps the rest of what it said', () => {
     const text = prompt({ name: 'Sam', fitnessLevel: 'beginner', fitnessMetrics: { targetGoals: ['build_muscle'] } });
-    expect(text).toContain("You are ZOWN's AI fitness coach, in an ongoing coaching conversation with Sam.");
+    expect(text).toContain("You are Coach Z, ZOWN's AI fitness coach, in an ongoing coaching conversation with Sam.");
     expect(text).toContain('Goals: Build Muscle.');
     expect(text).toContain('give evidence-based guidance and say plainly when the evidence for a diet is limited or mixed');
   });

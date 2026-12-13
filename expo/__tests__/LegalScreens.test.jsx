@@ -55,15 +55,15 @@ describe('Privacy Policy', () => {
 
   it('says the coach keeps notes about you, where to see and delete them, and where they go', () => {
     const text = policy();
-    expect(text).toContain('calendar and body-scan records, AI coach chats and the coach\'s notes about you, posts,');
+    expect(text).toContain('calendar and body-scan records, Coach Z chats and the coach\'s notes about you, posts,');
     expect(text).toMatch(/The coach also keeps a short list of notes about you from your chats, such as how many days a week you can train/);
-    expect(text).toContain('Settings, then AI Coach, then What your Coach remembers, where you can read it, remove a note, forget everything or pause it');
+    expect(text).toContain('Settings, then Coach Z, then What your Coach remembers, where you can read it, remove a note, forget everything or pause it');
     expect(text).toMatch(/the list is saved to your account, sent to the AI with your messages, and used in the chats and in the Today brief\./);
   });
 
   it('says the daily Today brief is an AI feature, and what it is written from', () => {
     const text = policy();
-    expect(text).toContain('The AI coach, the daily Today brief, workout and challenge generation');
+    expect(text).toContain('Coach Z, the daily Today brief, workout and challenge generation');
     expect(text).toMatch(/The Today brief is written once a day from what the coach already knows about you: your recent sleep, heart rate, heart-rate variability and weight, your training, your food log and your upcoming calendar items\./);
   });
 
@@ -152,7 +152,7 @@ describe('Privacy Policy', () => {
   it('says what is kept in the calendar, that it is saved to the account, and that deleting the account erases it', () => {
     const text = policy();
     expect(text).toMatch(/Calendar: the events you schedule \(title, day and time, notes, how often it repeats, and when to remind you\)/);
-    expect(text).toMatch(/the workouts and meals the AI coach adds to it after you say yes/);
+    expect(text).toMatch(/the workouts and meals Coach Z \(the AI coach\) adds to it after you say yes/);
     expect(text).toMatch(/saved to your account so a new phone gets them back/);
     expect(text).toMatch(/workouts, nutrition, calendar and body-scan records/);
   });

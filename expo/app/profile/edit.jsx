@@ -251,7 +251,7 @@ export default function EditProfileScreen() {
 
         <Text style={s.sectionLabel}>Food Allergies & Intolerances</Text>
         <View style={s.field}>
-          <Text style={s.helperTextTight}>Used to filter recipe suggestions and guide the AI coach. Always check ingredient labels yourself.</Text>
+          <Text style={s.helperTextTight}>Used to filter recipe suggestions and guide Coach Z. Always check ingredient labels yourself.</Text>
           <View style={s.levelRow}>
             {ALLERGY_OPTIONS.map((a) => {
               const active = foodAllergies.includes(a.id);

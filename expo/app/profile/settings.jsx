@@ -528,7 +528,7 @@ export default function SettingsScreen() {
         </View>
 
         {/* AI COACH */}
-        <SectionHeader title="AI Coach" />
+        <SectionHeader title="Coach Z" />
         <View style={s.card}>
           <SettingRow
             icon="calendar-outline"

@@ -1,4 +1,4 @@
-// Settings > AI Coach > "Let the coach add to my calendar": where the switch is, what it shows, and what turning it does.
+// Settings > Coach Z > "Let the coach add to my calendar": where the switch is, what it shows, and what turning it does.
 import React from 'react';
 import { Switch } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
@@ -63,10 +63,10 @@ afterEach(() => { jest.restoreAllMocks(); });
 
 const coachSwitch = (utils) => utils.getByLabelText(LABEL);
 
-describe('Settings > AI Coach', () => {
-  it('has an AI Coach section with the switch, its calendar icon and what it does', () => {
+describe('Settings > Coach Z', () => {
+  it('has a Coach Z section with the switch, its calendar icon and what it does', () => {
     const utils = render(<SettingsScreen />);
-    expect(utils.getByText('AI Coach')).toBeTruthy();
+    expect(utils.getByText('Coach Z')).toBeTruthy();
     expect(utils.getByText(LABEL)).toBeTruthy();
     // Another row also uses the calendar icon, so look for it in this row: the nearest parent of the label that holds an icon.
     let row = utils.getByText(LABEL).parent;
@@ -79,10 +79,10 @@ describe('Settings > AI Coach', () => {
     expect(utils.UNSAFE_getAllByType(Switch).filter((sw) => sw.props.accessibilityLabel === LABEL)).toHaveLength(1);
   });
 
-  it('puts the AI Coach section just before Connected Services', () => {
+  it('puts the Coach Z section just before Connected Services', () => {
     const utils = render(<SettingsScreen />);
     const texts = utils.UNSAFE_root.findAll((n) => n.type === 'Text').map((n) => n.props.children).filter((c) => typeof c === 'string');
-    const coach = texts.findIndex((t) => /^ai coach$/i.test(t));
+    const coach = texts.findIndex((t) => /^coach z$/i.test(t));
     const services = texts.findIndex((t) => /^connected services$/i.test(t));
     expect(coach).toBeGreaterThan(-1);
     expect(services).toBe(coach + 1 + texts.slice(coach + 1).findIndex((t) => /^connected services$/i.test(t)));
@@ -128,13 +128,13 @@ describe('Settings > AI Coach', () => {
   });
 });
 
-describe('Settings > AI Coach > What your Coach remembers', () => {
+describe('Settings > Coach Z > What your Coach remembers', () => {
   const ROW = 'What your Coach remembers';
 
-  it('is in the AI Coach section, with the notes icon and what it opens', () => {
+  it('is in the Coach Z section, with the notes icon and what it opens', () => {
     const utils = render(<SettingsScreen />);
     const texts = utils.UNSAFE_root.findAll((n) => n.type === 'Text').map((n) => n.props.children).filter((c) => typeof c === 'string');
-    const coach = texts.findIndex((t) => /^ai coach$/i.test(t));
+    const coach = texts.findIndex((t) => /^coach z$/i.test(t));
     const services = coach + 1 + texts.slice(coach + 1).findIndex((t) => /^connected services$/i.test(t));
     expect(texts.slice(coach + 1, services)).toContain(ROW);
     expect(texts.slice(coach + 1, services)).toContain('See, remove or forget the notes your coach keeps about you');

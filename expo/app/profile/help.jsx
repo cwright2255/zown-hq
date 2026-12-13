@@ -260,7 +260,7 @@ export default function HelpSupportScreen() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: "👋 Hi! I'm ZOWN's AI fitness coach. Ask me anything about workouts, nutrition, running, or your fitness goals!"
+      content: "👋 Hi! I'm Coach Z, ZOWN's AI fitness coach. Ask me anything about workouts, nutrition, running, or your fitness goals!"
     }
   ]);
   const [isAiThinking, setIsAiThinking] = useState(false);
@@ -411,7 +411,7 @@ export default function HelpSupportScreen() {
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
             </View>
             <View style={styles.coachBannerTextWrap}>
-              <Text style={styles.coachBannerTitle}>Talk to your AI Coach</Text>
+              <Text style={styles.coachBannerTitle}>Talk to Coach Z</Text>
               <Text style={styles.coachBannerSubtitle}>An ongoing conversation that remembers your goals and history</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#999999" />
@@ -487,7 +487,7 @@ export default function HelpSupportScreen() {
           <View style={styles.inputContainer}>
             <TextInput
               style={styles.input}
-              placeholder="Ask ZOWN AI coach..."
+              placeholder="Ask Coach Z..."
               placeholderTextColor="#666666"
               value={chatMessage}
               onChangeText={setChatMessage}

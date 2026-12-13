@@ -9,7 +9,7 @@ import {
 
 export const PLAN_TAGLINES = {
   free: 'Track everything you do',
-  pro: 'Train with your AI coach',
+  pro: 'Train with Coach Z',
   legend: 'The whole of ZOWN HQ',
 };
 

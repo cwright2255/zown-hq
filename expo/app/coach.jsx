@@ -38,7 +38,7 @@ import { unitFromSetting } from '@/lib/weightUnits';
 const WELCOME_MESSAGE = {
   id: 'welcome',
   role: 'assistant',
-  content: "👋 Hey, I'm your ZOWN AI coach. This is our own space to talk through your training, form, nutrition, or anything else on your mind - I'll remember what we've talked about here.",
+  content: "👋 Hey, I'm Coach Z, your ZOWN AI coach. This is our own space to talk through your training, form, nutrition, or anything else on your mind - I'll remember what we've talked about here.",
 };
 
 // Real, new: a dedicated, ongoing coach - distinct from
@@ -403,7 +403,7 @@ export default function CoachScreen() {
         <Pressable onPress={() => router.back()} style={s.backButton}>
           <Ionicons name="chevron-back" size={24} color="#000000" />
         </Pressable>
-        <Text style={s.headerTitle}>AI Coach</Text>
+        <Text style={s.headerTitle}>Coach Z</Text>
         <View style={s.placeholder} />
       </View>
 

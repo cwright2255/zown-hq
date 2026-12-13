@@ -379,7 +379,7 @@ export default function CalendarScreen() {
           </TouchableOpacity>
         )) : (
           <TouchableOpacity testID="upcoming-empty" accessibilityRole="button" onPress={() => router.push('/coach')}>
-            <Text style={styles.empty}>Nothing coming up. Ask your AI Coach to plan your week.</Text>
+            <Text style={styles.empty}>Nothing coming up. Ask Coach Z to plan your week.</Text>
           </TouchableOpacity>
         )}
 

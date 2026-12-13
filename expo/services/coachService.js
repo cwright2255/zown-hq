@@ -67,7 +67,7 @@ export function buildCoachSystemPrompt(user, now = new Date(), { calendar = true
   const name = user?.name?.trim() || 'there';
 
   const lines = [
-    `You are ZOWN's AI fitness coach, in an ongoing coaching conversation with ${name}.`,
+    `You are Coach Z, ZOWN's AI fitness coach, in an ongoing coaching conversation with ${name}.`,
     ...coachProfileLines(user),
     // The short notes the Coach has kept from earlier chats (lib/coachMemory.js), unless there are none or the person has paused them.
     memoryLine(memory),

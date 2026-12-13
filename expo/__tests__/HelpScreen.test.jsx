@@ -78,13 +78,13 @@ describe('Help & FAQ', () => {
 describe('Help & FAQ, AI Assistant tab', () => {
   // The banner at the top of this tab used a style object called `s`, which the file never defined, so opening the tab
   // threw "s is not defined" and took the screen down. ESLint's no-undef found it; this keeps it from coming back.
-  it('opens, and its banner leads to the AI Coach screen', () => {
+  it('opens, and its banner leads to the Coach Z screen', () => {
     const { router } = require('expo-router');
     const utils = render(<HelpScreen />);
     fireEvent.press(utils.getByText('AI Assistant'));
-    expect(utils.getByText('Talk to your AI Coach')).toBeTruthy();
+    expect(utils.getByText('Talk to Coach Z')).toBeTruthy();
     expect(utils.getByText(/remembers your goals and history/)).toBeTruthy();
-    fireEvent.press(utils.getByText('Talk to your AI Coach'));
+    fireEvent.press(utils.getByText('Talk to Coach Z'));
     expect(router.push).toHaveBeenCalledWith('/coach');
   });
 
@@ -93,7 +93,7 @@ describe('Help & FAQ, AI Assistant tab', () => {
     fireEvent.press(utils.getByText('AI Assistant'));
     fireEvent.press(utils.getByText('FAQ'));
     expect(utils.getByText('Getting Started')).toBeTruthy();
-    expect(utils.queryByText('Talk to your AI Coach')).toBeNull();
+    expect(utils.queryByText('Talk to Coach Z')).toBeNull();
   });
 });
 

@@ -21,7 +21,7 @@
 
 /** A short stand-in for the Coach's instructions (services/coachService.js), which the cloud function receives as the first message. */
 export const COACH_SYSTEM =
-  "You are ZOWN's AI fitness coach, in an ongoing coaching conversation with Sam. Fitness level: intermediate. Goals: Build Muscle. " +
+  "You are Coach Z, ZOWN's AI fitness coach, in an ongoing coaching conversation with Sam. Fitness level: intermediate. Goals: Build Muscle. " +
   'Be encouraging, specific, and concise.';
 
 // The two requests the app writes itself (lib/todayBrief.js BRIEF_REQUEST, lib/coachMemory.js MEMORY_REQUEST); a test keeps these in step.
