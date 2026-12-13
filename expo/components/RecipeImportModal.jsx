@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ActivityIndicator, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { X, Link, FileText } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 import Button from '@/components/Button';
@@ -130,7 +130,8 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
       presentationStyle="pageSheet"
       onRequestClose={handleClose}>
       
-      <View style={styles.container}>
+      {/* The Import button is pinned under the inputs and the keyboard pushes the whole sheet up, so the button is never behind it. */}
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
           <Text style={styles.title}>Import Recipe</Text>
           <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
@@ -160,7 +161,13 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.content}>
+        <ScrollView
+          testID="import-scroll"
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}>
           {activeTab === 'url' ?
           <View style={styles.inputSection}>
               <Text style={styles.label}>Social Media URL</Text>
@@ -180,6 +187,7 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
                 keyboardType="url" />
               
                 <TouchableOpacity
+                testID="import-paste-url"
                 style={styles.pasteButton}
                 onPress={handlePasteFromClipboard}>
                 
@@ -187,12 +195,6 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
                 </TouchableOpacity>
               </View>
 
-              <Button
-              title={isLoading ? 'Extracting Recipe...' : 'Import Recipe'}
-              onPress={handleImportFromUrl}
-              disabled={isLoading || !urlInput.trim()}
-              style={styles.importButton} />
-            
             </View> :
 
           <View style={styles.inputSection}>
@@ -213,19 +215,14 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
                 textAlignVertical="top" />
               
                 <TouchableOpacity
-                style={styles.pasteButton}
+                testID="import-paste-text"
+                style={[styles.pasteButton, styles.pasteButtonBelow]}
                 onPress={handlePasteFromClipboard}>
                 
                   <Text style={styles.pasteButtonText}>Paste</Text>
                 </TouchableOpacity>
               </View>
 
-              <Button
-              title={isLoading ? 'Extracting Recipe...' : 'Import Recipe'}
-              onPress={handleImportFromText}
-              disabled={isLoading || !textInput.trim()}
-              style={styles.importButton} />
-            
             </View>
           }
 
@@ -237,15 +234,23 @@ export default function RecipeImportModal({ visible, onClose, onSuccess }) {
               </Text>
             </View>
           }
-        </View>
 
-        <View style={styles.supportedPlatforms}>
-          <Text style={styles.supportedTitle}>Supported Platforms</Text>
-          <Text style={styles.supportedText}>
-            Instagram, TikTok, YouTube, Pinterest, Facebook, Recipe Websites
-          </Text>
+          <View style={styles.supportedPlatforms}>
+            <Text style={styles.supportedTitle}>Supported Platforms</Text>
+            <Text style={styles.supportedText}>
+              Instagram, TikTok, YouTube, Pinterest, Facebook, Recipe Websites
+            </Text>
+          </View>
+        </ScrollView>
+
+        <View testID="import-action-bar" style={styles.actionBar}>
+          <Button
+            title={isLoading ? 'Extracting Recipe...' : 'Import Recipe'}
+            onPress={activeTab === 'url' ? handleImportFromUrl : handleImportFromText}
+            testID="import-submit"
+            disabled={isLoading || !(activeTab === 'url' ? urlInput : textInput).trim()} />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>);
 
 }
@@ -306,12 +311,15 @@ const styles = StyleSheet.create({
   activeTabText: {
     color: Colors.primary
   },
+  scroll: {
+    flex: 1
+  },
   content: {
-    flex: 1,
+    flexGrow: 1,
     padding: 20
   },
   inputSection: {
-    flex: 1
+    flexShrink: 0
   },
   label: {
     fontSize: 16,
@@ -353,9 +361,15 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: Colors.text.inverse
   },
+  // The Paste button under the text box, at its right edge. (It used to sit in the box's column with the left margin it has beside the
+  // link box, so it started 12 points in and ran past the box's right edge.)
+  pasteButtonBelow: {
+    alignSelf: 'flex-end',
+    marginLeft: 0,
+    marginTop: 10
+  },
   textAreaContainer: {
-    position: 'relative',
-    marginBottom: 24
+    marginBottom: 8
   },
   textArea: {
     backgroundColor: Colors.card,
@@ -367,8 +381,14 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     minHeight: 200
   },
-  importButton: {
-    marginTop: 'auto'
+  // Under the scrolling inputs, above the keyboard: the one Import Recipe button for both tabs.
+  actionBar: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background
   },
   loadingContainer: {
     alignItems: 'center',
@@ -381,9 +401,8 @@ const styles = StyleSheet.create({
     textAlign: 'center'
   },
   supportedPlatforms: {
-    padding: 20,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border
+    marginTop: 'auto',
+    paddingTop: 20
   },
   supportedTitle: {
     fontSize: 14,
