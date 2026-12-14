@@ -322,7 +322,7 @@ export default function CoachScreen() {
 
       // Pull the machine-readable block out so raw JSON is never shown,
       // validate it, and attach it as a Yes / No proposal.
-      const { text: replyText, actions: rawActions } = extractCoachAction(response);
+      const { text: replyText, actions: rawActions, repaired } = extractCoachAction(response);
       let proposal = null;
       let calendarBlocked = 0;
       let notes = [];
@@ -340,7 +340,7 @@ export default function CoachScreen() {
 
       // What the app had to fix or turn down in this reply, counted by short code (lib/coachFeedback.js); it says how often the model slips.
       const attempted = actionTypesOf(rawActions);
-      replyProblems({ hadBlock: hasActionBlock(response), rawActions, normalized }).forEach((code) => logCoachActionProblem(code, attempted));
+      replyProblems({ hadBlock: hasActionBlock(response), rawActions, normalized, repaired }).forEach((code) => logCoachActionProblem(code, attempted));
 
       // One per answer the coach gave: a plain reply, or a reply that comes with something to add (a Yes / No proposal).
       logAICoachUsed(proposal ? 'proposal' : 'chat');

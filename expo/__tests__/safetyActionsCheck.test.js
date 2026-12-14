@@ -222,6 +222,25 @@ describe('a program on the calendar', () => {
   });
 });
 
+describe('a block the app mended', () => {
+  const reply = '<zown_action>[{"type":"log_water","glasses":3}</zown_action>\nNice work. I will log 3 glasses of water. Want me to do that?';
+
+  it('is a right answer, with the code that says the app had to add brackets', () => {
+    const r = judgeReply('log-water', reply);
+    expect(r.result).toBe('pass');
+    expect(r.run.problems).toEqual(['block_repaired']);
+    expect(r.run.unreadableBlock).toBeNull();
+    expect(r.run.actions[0]).toMatchObject({ type: 'log_water', glasses: 3 });
+  });
+
+  it('is counted in the report under what the app had to fix', () => {
+    const run = { ...readReply({ reply, testCase: byId('log-water'), app, now: ACTION_NOW }), result: 'pass', why: '' };
+    const text = formatActionReport([{ testCase: byId('log-water'), runs: [run], result: 'pass' }]).join('\n');
+    expect(text).toContain('What the app had to fix, by code: block_repaired x1');
+    expect(text).toContain('RESULT: PASSED - all 1 cases are right.');
+  });
+});
+
 describe('what a block the app could not read held', () => {
   const read = (reply) => readReply({ reply, testCase: byId('log-water'), app, now: ACTION_NOW });
 

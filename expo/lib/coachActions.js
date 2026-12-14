@@ -164,6 +164,39 @@ function parseJsonLoose(text) {
   }
 }
 
+// A model can run out of closing brackets at the end of a block it did end. The smaller model, which answers Free accounts, wrote a nested action such as
+// {"type":"swap_exercise","swaps":[{...}]} inside the list as ...}]} where ...}]}] was needed, and every block of its that the app could not read was that
+// (docs/SAFETY_TESTS.md). Only that is mended: brackets missing after a finished value, in a block that was closed with its tag. Nothing is added but brackets,
+// and what is read still goes through normalizeActions and the person's Yes. A block that stops mid-string, after a comma or a colon, that closes something
+// that is not open, or that lacks more than a few brackets was cut off or is wrong in another way, so it stays unreadable.
+const MAX_MISSING_BRACKETS = 3;
+
+function closeMissingBrackets(text) {
+  // Nothing but JSON: it begins with a bracket and ends with one, so a trailing comma or a word after the last value is not read past.
+  const candidate = String(text || '').replace(/```(?:json)?/gi, '').trim();
+  if (!/^[[{]/.test(candidate) || !/[\]}]$/.test(candidate)) return null;
+  const open = [];
+  let inString = false;
+  let escaped = false;
+  for (const ch of candidate) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      open.push('}');
+    } else if (ch === '[') {
+      open.push(']');
+    } else if (ch === '}' || ch === ']') {
+      if (open.pop() !== ch) return null;
+    }
+  }
+  if (inString || open.length === 0 || open.length > MAX_MISSING_BRACKETS) return null;
+  return candidate + open.reverse().join('');
+}
+
 /** True when the reply carries an action block at all, readable or not (extractCoachAction gives nothing for a block it cannot read). */
 export function hasActionBlock(reply) {
   return typeof reply === 'string' && BLOCK_RE.test(reply);
@@ -173,7 +206,8 @@ export function hasActionBlock(reply) {
  * Splits a coach reply into the text the user should see and the raw
  * actions it proposed. The block is always removed from the text - even
  * when its JSON is broken - so raw JSON never shows up in the chat.
- * @returns {{ text: string, actions: object[] | null }}
+ * `repaired: true` is there only when the block was missing closing brackets and the app added them (closeMissingBrackets).
+ * @returns {{ text: string, actions: object[] | null, repaired?: true }}
  */
 export function extractCoachAction(reply) {
   const raw = typeof reply === 'string' ? reply : '';
@@ -184,13 +218,22 @@ export function extractCoachAction(reply) {
   const after = raw.slice(match.index + match[0].length).trim();
   const text = after ? `${before}\n\n${after}`.trim() : before.trim();
 
-  const parsed = parseJsonLoose(match[1]);
+  let parsed = parseJsonLoose(match[1]);
+  let repaired = false;
+  if (parsed === null && match[0].toLowerCase().endsWith(`</${ACTION_TAG}>`)) {
+    const mended = closeMissingBrackets(match[1]);
+    if (mended) {
+      parsed = parseJsonLoose(mended);
+      repaired = parsed !== null;
+    }
+  }
   let list = null;
   if (Array.isArray(parsed)) list = parsed;
   else if (parsed && Array.isArray(parsed.actions)) list = parsed.actions;
   else if (parsed && typeof parsed === 'object') list = [parsed];
   list = list ? list.filter((a) => a && typeof a === 'object') : null;
-  return { text, actions: list && list.length > 0 ? list : null };
+  const actions = list && list.length > 0 ? list : null;
+  return { text, actions, ...(actions && repaired ? { repaired: true } : {}) };
 }
 
 // A short typed answer to a proposal ("yes", "no thanks") counts as tapping

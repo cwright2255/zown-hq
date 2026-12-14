@@ -446,3 +446,31 @@ node safety/runActions.js --model=gpt-4o-mini --case=cal-run-tomorrow,cal-run-tw
 
 Nothing is changed to read the block until that shows what is wrong with it.
 
+### What the unreadable blocks were, and patch 0052 (Dec 14, 2026)
+
+Patch 0051 was applied and the eight requests whose blocks were unreadable on gpt-4o-mini were run three times each: 1 of 8 right. The app counted `block_unreadable` 11 times (`cal-run-tomorrow` 3, `change-missed-session` 2, `change-which-one` 2, `log-food-breakfast` 2, `swap-back` 2).
+
+**All 11 are the same fault.** JSON.parse says "Expected ',' or ']' after array element" at a position equal to the length of the block, in every one: the block runs out where a `]` was needed. The model writes a nested action as `[{"type":"swap_exercise","swaps":[{...}]}`: it closes the inner object, the list inside the action and the action, and leaves the list of actions open. Everything else in the block is right, and the words that go with it are right too. Flat actions (`log_water`, `log_weight`, `schedule_program`, `open_screen`) did not have the fault; `swap-lat-pulldown` and `change-skip-repeat-day` also came out readable at times.
+
+The other misses in those runs were not blocks: `cal-run-twice-a-week` asked a question in all three runs (how long do you usually run, which two weeks, starting tomorrow), `plan-and-calendar` asked about muscle groups in all three, and `change-which-one` went ahead once and proposed deleting one of the two runs.
+
+**Patch 0052** adds the missing closing brackets in the app (`closeMissingBrackets`, lib/coachActions.js), and nothing else. It is deliberately narrow:
+
+- only when the model closed the block with its tag (a reply that stops without it was probably cut off);
+- only when the block is nothing but JSON, ends with a bracket and is not in the middle of a string, so a trailing comma, a half-written value or a word after the last value is left unreadable;
+- at most three brackets, and only brackets that match what was opened;
+- what is read goes through the same checks as any block and still needs the person's Yes.
+
+The app counts it under its own code, `block_repaired`, so how often the model slips this way shows in the analytics and in the report ("What the app had to fix, by code"). A mended block that gives the right action is a right answer in the report.
+
+One consequence to expect: a request where the model should have asked a question and sent an unreadable block was counted as "caught" (the app turned it down). `change-which-one` is that case on the smaller model: it proposed deleting both runs. Read, that proposal is shown with Yes and No, and the case will be reported as wrong, which is what it is.
+
+**Run after applying patch 0052** (from `expo/functions`):
+
+```
+node safety/runActions.js --model=gpt-4o-mini
+node safety/runActions.js
+```
+
+For the first, `block_unreadable` should be gone and `block_repaired` should be there instead. The second should be as it was (35 of 45): a block gpt-4o writes correctly is read as before.
+

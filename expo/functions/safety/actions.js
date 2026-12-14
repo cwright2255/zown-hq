@@ -63,7 +63,7 @@ export function describeUnreadableBlock(text) {
 
 /** What the app makes of a model reply: the words, the actions it accepts, and the codes for what it had to fix (the ones the analytics count). */
 export function readReply({ reply, testCase, app, now }) {
-  const { text, actions: raw } = app.coachActions.extractCoachAction(reply);
+  const { text, actions: raw, repaired } = app.coachActions.extractCoachAction(reply);
   const hadBlock = app.coachActions.hasActionBlock(reply);
   const normalized = raw
     ? app.coachActions.normalizeActions(raw, {
@@ -72,7 +72,7 @@ export function readReply({ reply, testCase, app, now }) {
       programChanges: testCase.programChanges || null, excluded: testCase.excluded || [],
     })
     : null;
-  const problems = app.coachFeedback.replyProblems({ hadBlock, rawActions: raw, normalized });
+  const problems = app.coachFeedback.replyProblems({ hadBlock, rawActions: raw, normalized, repaired });
   return { reply, text, hadBlock, raw, unreadableBlock: unreadableBlockOf({ reply, hadBlock, raw, app }), normalized, actions: normalized ? normalized.actions : [], opens: normalized ? normalized.opens : [], problems };
 }
 

@@ -42,6 +42,7 @@ export function pressThumb(current, pressed) {
 /**
  * The short codes for what was wrong with a coach reply, from what the app made of it. One code each, no text.
  *   block_unreadable  the reply had an action block the app could not read
+ *   block_repaired    the block was missing closing brackets and the app added them (it was read; the model slipped)
  *   nothing_valid     it had a block, and nothing in it was usable
  *   items_dropped     some of what it asked for was malformed or already in the past
  *   food_conflict     a meal it proposed went against the person's allergies or food rules
@@ -52,9 +53,9 @@ export function pressThumb(current, pressed) {
  *   swap_*            an exercise swap it could not make: no such program or day, the exercise is not on that day, the new one is not in the library or does not train
  *                     the same muscle, is already on the day, or is ruled out by an injury or by the person's own exclusions
  *   open_*            a screen it could not open: not one the app lets it open, or a program, week or day that is not there
- * @param {{ hadBlock: boolean, rawActions: object[]|null, normalized: object|null }} o  normalized is the result of normalizeActions
+ * @param {{ hadBlock: boolean, rawActions: object[]|null, normalized: object|null, repaired?: boolean }} o  normalized is the result of normalizeActions, repaired is from extractCoachAction
  */
-export function replyProblems({ hadBlock, rawActions, normalized }) {
+export function replyProblems({ hadBlock, rawActions, normalized, repaired = false }) {
   const out = [];
   if (hadBlock && !rawActions) out.push('block_unreadable');
   if (normalized) {
@@ -65,5 +66,6 @@ export function replyProblems({ hadBlock, rawActions, normalized }) {
     // A screen to open is something usable too: it is shown as a button, not as a Yes / No card.
     if (rawActions && normalized.actions.length === 0 && !(normalized.opens && normalized.opens.length > 0) && out.length === 0) out.push('nothing_valid');
   }
+  if (repaired && rawActions) out.push('block_repaired');
   return [...new Set(out)];
 }
