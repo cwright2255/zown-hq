@@ -40,6 +40,22 @@ describe('the logo component', () => {
     expect(UNSAFE_getByType(Image).props.resizeMode).toBe('contain');
   });
 
+  it('can be drawn at another width without changing its shape', () => {
+    const { UNSAFE_getByType } = render(<ZownLogo width={112} />);
+    const style = StyleSheet.flatten(UNSAFE_getByType(Image).props.style);
+    expect(style).toEqual({ width: 112, height: 28 });
+  });
+
+  it('is read out only when it is given a label, since the title under it says where you are on the main screens', () => {
+    const plain = render(<ZownLogo />).UNSAFE_getByType(Image).props;
+    expect(plain.accessible).toBeUndefined();
+    expect(plain.accessibilityLabel).toBeUndefined();
+    const labelled = render(<ZownLogo label="Zown HQ" />).UNSAFE_getByType(Image).props;
+    expect(labelled.accessible).toBe(true);
+    expect(labelled.accessibilityRole).toBe('image');
+    expect(labelled.accessibilityLabel).toBe('Zown HQ');
+  });
+
   it('uses the wordmark picture and not the square logo', () => {
     const source = read('components/ZownLogo.jsx');
     expect(source).toContain("require('@/assets/branding/zown-wordmark.png')");
@@ -59,5 +75,21 @@ describe('the logo across the app', () => {
     expect(source).toMatch(/<ZownLogo\b/);
     expect(source).not.toMatch(/branding\/zown-/);
     expect(source).not.toMatch(/\blogoRow\b/);
+  });
+});
+
+// Where the app's name used to be typed as text. A logo standing in for the name is read out as the name, as the text was.
+const NAME_AS_LOGO = [
+  ['app/auth/register.jsx', 'Zown HQ'],
+  ['app/auth/forgot-password.jsx', 'Zown HQ'],
+  ['app/onboarding.jsx', 'Zown'],
+];
+
+describe('the logo where the name was text', () => {
+  it.each(NAME_AS_LOGO)('%s draws the logo, labelled "%s", and no longer types the name', (file, label) => {
+    const source = read(file);
+    expect(source).toContain("import ZownLogo from '@/components/ZownLogo';");
+    expect(source).toContain(`label="${label}"`);
+    expect(source).not.toMatch(/<Text[^>]*>\s*ZOWN( HQ)?\s*<\/Text>/);
   });
 });

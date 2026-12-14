@@ -7,6 +7,7 @@ import { radius, spacing, typography } from '@/constants/theme';
 import PrimaryButton from '@/components/PrimaryButton';
 import { authService } from '@/services/authService';
 import { tokens } from '../../../theme/tokens';
+import ZownLogo from '@/components/ZownLogo';
 
 
 
@@ -44,7 +45,7 @@ export default function ForgotPasswordScreen() {
         <TouchableOpacity style={styles.backBtn} onPress={handleBack} hitSlop={8}>
           <ChevronLeft size={24} color={'#000000'} />
         </TouchableOpacity>
-        <Text style={styles.brand}>ZOWN HQ</Text>
+        <ZownLogo width={112} label="Zown HQ" style={styles.logo} />
         <View style={styles.backBtn} />
       </View>
 
@@ -97,12 +98,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brand: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#000000',
-    letterSpacing: -0.5,
-  },
+  logo: { marginTop: 0, marginBottom: 0 },
   keyboardView: { flex: 1 },
   scrollContent: {
     flexGrow: 1,

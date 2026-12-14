@@ -1,20 +1,28 @@
 import React from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 
-// The Zown wordmark at the top of the main screens, drawn the same size on every one of them. It is the cropped wordmark, not the square
-// logo picture: that picture is mostly empty space, so in a 36-point box the word came out about 34 points wide.
+// The Zown wordmark, drawn the same way everywhere: at the top of the main screens, in the header of Create account and Reset password, and on
+// the first step of setup. It is the cropped wordmark, not the square logo picture: that picture is mostly empty space, so in a 36-point box
+// the word came out about 34 points wide.
 export const LOGO_WIDTH = 140;
 export const LOGO_HEIGHT = 35;
 
-export default function ZownLogo({ style }) {
+// `width` makes it bigger or smaller and keeps its shape. `label` is what a screen reader says: where the logo stands in place of the app's
+// name as text it should be given, and on the main screens, where the title under it says where you are, it is left off.
+export default function ZownLogo({ width = LOGO_WIDTH, label, style }) {
+  const height = (width * LOGO_HEIGHT) / LOGO_WIDTH;
   return (
     <View style={[styles.row, style]}>
-      <Image source={require('@/assets/branding/zown-wordmark.png')} style={styles.logo} resizeMode="contain" />
+      <Image
+        source={require('@/assets/branding/zown-wordmark.png')}
+        style={{ width, height }}
+        resizeMode="contain"
+        {...(label ? { accessible: true, accessibilityRole: 'image', accessibilityLabel: label } : null)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  logo: { width: LOGO_WIDTH, height: LOGO_HEIGHT },
 });

@@ -9,6 +9,7 @@ import { useUserStore } from '@/store/userStore';
 import { authService } from '@/services/authService';
 import { NO_TOLERANCE_LINE } from '@/lib/moderation';
 import { tokens } from '../../../theme/tokens';
+import ZownLogo from '@/components/ZownLogo';
 
 
 
@@ -117,7 +118,7 @@ export default function RegisterScreen() {
         <TouchableOpacity style={styles.backBtn} onPress={handleBack} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
           <ChevronLeft size={24} color={'#000000'} />
         </TouchableOpacity>
-        <Text style={styles.brand}>ZOWN HQ</Text>
+        <ZownLogo width={112} label="Zown HQ" style={styles.logo} />
         <View style={styles.backBtn} />
       </View>
 
@@ -331,7 +332,7 @@ const styles = StyleSheet.create({
     width: 40, height: 40, borderRadius: 20,
     alignItems: 'center', justifyContent: 'center',
   },
-  brand: { fontSize: 20, fontWeight: '800', color: '#000000', letterSpacing: -0.3 },
+  logo: { marginTop: 0, marginBottom: 0 },
   dotsRow: {
     flexDirection: 'row',
     justifyContent: 'center',

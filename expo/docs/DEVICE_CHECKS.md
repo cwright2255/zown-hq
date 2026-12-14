@@ -2780,6 +2780,23 @@ Check on the phone:
 
 **Things this does not do**
 
-- **Nutrition, Calendar and Community have no logo.** They are built with a title bar (a back arrow or icons beside the title) and not with the logo above a page title, so adding it there would change their layout. Say if you want it.
-- **Sign-up, Forgot password and the first onboarding step show "ZOWN" as text,** not the logo picture. They are unchanged.
+- **Nutrition, Calendar and Community have no logo, on purpose.** They are built with a title bar (a back arrow or icons beside the title), and a screen with a title bar names itself in the bar; the logo is for the screens that open a section, and for the sign-in and setup screens.
+- **The sign-in and setup screens carry the logo too.** See the next section.
 - **Going back.** `git revert` the commit and `eas update` again.
+
+## The logo on Create account, Reset password and the first setup step (once, on the first update with it)
+
+These three screens named the app by typing "ZOWN HQ" or "ZOWN". They now draw the logo, as the sign-in screen already does: 112 points wide in the middle of the header of Create account and Reset password, and 200 points wide above "OWN THE DAY" on the first setup step. A screen reader says "Zown HQ" or "Zown" for it, as it read the text. It is `components/ZownLogo.jsx` again, which now takes a width and a label. This is an app-only change: nothing to deploy.
+
+Check on the phone:
+
+- [ ] Sign in screen, then Create account: the Zown logo is in the middle of the top bar, level with the back arrow, and nothing is squeezed. The dots under it and the first field are where they were.
+- [ ] Sign in screen, then Forgot password: the same logo in the same place, the same size as on Create account.
+- [ ] A new account, first step of setup: the logo is large and centred above "OWN THE DAY", with the same space around it as the word had.
+- [ ] With VoiceOver on, move over the logo on each of the three screens: it says "Zown HQ" (or "Zown" on the setup step).
+
+**Things this does not do**
+
+- **The logo is not added to the title-bar screens** (Nutrition, Calendar, Community). See the section above.
+- **Going back.** `git revert` the commit and `eas update` again.
+

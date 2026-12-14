@@ -20,6 +20,7 @@ import { auth, functions } from '../src/config/firebase';
 import { checkDateOfBirth, dateOfBirthMessage } from '@/lib/ageGate';
 import { removeUnderageAccount, UNDERAGE_TITLE, UNDERAGE_MESSAGES } from '@/services/underageRemoval';
 import { logOut } from '@/lib/logOut';
+import ZownLogo from '@/components/ZownLogo';
 
 const { width } = Dimensions.get('window');
 
@@ -257,7 +258,7 @@ export default function OnboardingScreen() {
         return (
           <View style={styles.stepContainer}>
             <View style={styles.logoContainer}>
-              <Text style={styles.logoText}>ZOWN</Text>
+              <ZownLogo width={200} label="Zown" style={styles.logoImage} />
               <Text style={styles.taglineText}>OWN THE DAY</Text>
             </View>
             <View style={styles.welcomeInfo}>
@@ -756,12 +757,7 @@ const styles = StyleSheet.create({
     marginTop: 40,
     marginBottom: 40
   },
-  logoText: {
-    fontSize: 48,
-    fontWeight: '900',
-    letterSpacing: 4,
-    color: '#000000'
-  },
+  logoImage: { marginTop: 0, marginBottom: 0 },
   taglineText: {
     fontSize: 14,
     fontWeight: '700',
