@@ -49,13 +49,13 @@ const recipe = (extra = {}) => ({
   calories: 420, protein: 38, carbs: 30, fat: 12, hasNutritionEstimate: true, ...extra,
 });
 
-const open = (r = recipe(), groceryList = [], user = { uid: 'u1' }) => {
+const open = (r = recipe(), groceryList = [], user = { uid: 'u1' }, store = {}) => {
   global.__params = { id: r.id };
   global.__router = { back: jest.fn(), push: jest.fn() };
   global.__nutrition = { addFoodToMeal: jest.fn() };
   global.__user = user;
   global.__plan = { addRecipe: jest.fn(() => ({ ok: true })), startSync: jest.fn() };
-  global.__recipes = { savedRecipes: [r], loadRecipes: jest.fn(), groceryList, addToGroceryList: jest.fn() };
+  global.__recipes = { savedRecipes: [r], loadRecipes: jest.fn(), groceryList, addToGroceryList: jest.fn(), ...store };
   return render(<RecipeDetailScreen />);
 };
 
@@ -607,5 +607,95 @@ describe('the picture beside each ingredient', () => {
   it('shows no pictures for a recipe with no ingredient list', () => {
     const utils = open(recipe({ ingredients: undefined }));
     expect(utils.queryByTestId('recipe-ingredient-icon-0', { hidden: true })).toBeNull();
+  });
+});
+
+describe('collections', () => {
+  const col = (id, name, recipeIds = []) => ({ id, name, recipeIds, createdAt: 1 });
+  const withCollections = (collections, extra = {}) => ({
+    collections,
+    loadCollections: jest.fn(),
+    createCollection: jest.fn(() => ({ ok: true, collection: col('new1', 'Brunch') })),
+    setRecipeInCollection: jest.fn(),
+    ...extra,
+  });
+
+  it('offers to add the recipe to a collection when it is in none', () => {
+    const utils = open(recipe(), [], { uid: 'u1' }, withCollections([col('a', 'Desserts')]));
+    expect(within(utils.getByTestId('recipe-collections')).getByText('Add to Collection')).toBeTruthy();
+  });
+
+  it('names the collection it is in, or counts them', () => {
+    const one = open(recipe(), [], { uid: 'u1' }, withCollections([col('a', 'Desserts', ['r5']), col('b', 'Weeknight')]));
+    expect(within(one.getByTestId('recipe-collections')).getByText('In Desserts')).toBeTruthy();
+    one.unmount();
+    const two = open(recipe(), [], { uid: 'u1' }, withCollections([col('a', 'Desserts', ['r5']), col('b', 'Weeknight', ['r5', 'r9'])]));
+    expect(within(two.getByTestId('recipe-collections')).getByText('In 2 collections')).toBeTruthy();
+  });
+
+  it('reads the collections when the recipe opens', () => {
+    const store = withCollections([]);
+    open(recipe(), [], { uid: 'u1' }, store);
+    expect(store.loadCollections).toHaveBeenCalledWith('u1');
+  });
+
+  it('still reads them from the phone when nobody is signed in', () => {
+    const store = withCollections([]);
+    open(recipe(), [], null, store);
+    expect(store.loadCollections).toHaveBeenCalledWith(undefined);
+  });
+
+  it('opens the sheet for this recipe, with its collections ticked, and closes it', () => {
+    const utils = open(recipe(), [], { uid: 'u1' }, withCollections([col('a', 'Desserts', ['r5']), col('b', 'Weeknight')]));
+    expect(utils.queryByTestId('collection-sheet')).toBeNull();
+    fireEvent.press(utils.getByTestId('recipe-collections'));
+    expect(utils.getByTestId('collection-sheet')).toBeTruthy();
+    expect(utils.getByTestId('collection-recipe').props.children).toBe('Turkey Chili');
+    expect(utils.getByTestId('collection-row-a').props.accessibilityState).toEqual({ checked: true });
+    expect(utils.getByTestId('collection-row-b').props.accessibilityState).toEqual({ checked: false });
+    fireEvent.press(utils.getByTestId('collection-done'));
+    expect(utils.queryByTestId('collection-sheet')).toBeNull();
+  });
+
+  it('puts the recipe in a collection and takes it out of another from the sheet', () => {
+    const store = withCollections([col('a', 'Desserts', ['r5']), col('b', 'Weeknight')]);
+    const utils = open(recipe(), [], { uid: 'u1' }, store);
+    fireEvent.press(utils.getByTestId('recipe-collections'));
+    fireEvent.press(utils.getByTestId('collection-row-b'));
+    expect(store.setRecipeInCollection).toHaveBeenLastCalledWith('b', 'r5', true, 'u1');
+    fireEvent.press(utils.getByTestId('collection-row-a'));
+    expect(store.setRecipeInCollection).toHaveBeenLastCalledWith('a', 'r5', false, 'u1');
+  });
+
+  it('makes a collection from the sheet and puts the recipe in it', () => {
+    const store = withCollections([]);
+    const utils = open(recipe(), [], { uid: 'u1' }, store);
+    fireEvent.press(utils.getByTestId('recipe-collections'));
+    fireEvent.changeText(utils.getByTestId('collection-input'), 'Brunch');
+    fireEvent.press(utils.getByTestId('collection-create'));
+    expect(store.createCollection).toHaveBeenCalledWith('Brunch', 'u1');
+    expect(store.setRecipeInCollection).toHaveBeenCalledWith('new1', 'r5', true, 'u1');
+  });
+
+  it('does not put the recipe anywhere when the new collection was refused, and says why', () => {
+    const store = withCollections([col('a', 'Desserts')], { createCollection: jest.fn(() => ({ ok: false, reason: 'taken' })) });
+    const utils = open(recipe(), [], { uid: 'u1' }, store);
+    fireEvent.press(utils.getByTestId('recipe-collections'));
+    fireEvent.changeText(utils.getByTestId('collection-input'), 'desserts');
+    fireEvent.press(utils.getByTestId('collection-create'));
+    expect(store.setRecipeInCollection).not.toHaveBeenCalled();
+    expect(utils.getByTestId('collection-problem').props.children).toMatch(/already have a collection/i);
+  });
+
+  it('has no collections button, and does not break, when the store has none to offer', () => {
+    const utils = open();
+    expect(utils.queryByTestId('recipe-collections')).toBeNull();
+    expect(utils.getByTestId('recipe-add-plan')).toBeTruthy();
+  });
+
+  it('does not touch the meal plan button', () => {
+    const utils = open(recipe(), [], { uid: 'u1' }, withCollections([]));
+    fireEvent.press(utils.getByTestId('recipe-add-plan'));
+    expect(utils.queryByTestId('collection-sheet')).toBeNull();
   });
 });

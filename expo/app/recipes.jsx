@@ -33,6 +33,9 @@ import RecipeCard from '@/components/recipes/RecipeCard';
 import HeroPick from '@/components/recipes/HeroPick';
 import MacroChips from '@/components/recipes/MacroChips';
 import KitchenSheet from '@/components/recipes/KitchenSheet';
+import CollectionSheet from '@/components/recipes/CollectionSheet';
+import PromptModal from '@/components/PromptModal';
+import { collectionsOfRecipe, nameProblemMessage, recipesInCollection } from '@/lib/recipeCollections';
 
 const NAV_BAR_CLEARANCE = Platform.OS === 'ios' ? 120 : 110;
 
@@ -65,7 +68,7 @@ function SectionHeader({ title, onViewAll, expanded, right, testID }) {
 
 // A recipe the person saved. These carry the nutrition the saved recipe has (nothing is made up for one that has none), and open
 // the full recipe. Press and hold removes it.
-function SavedCard({ item, onPress, onLongPress }) {
+function SavedCard({ item, collected, onPress, onLongPress, onCollect }) {
   const calories = typeof item.calories === 'number' ? Math.round(item.calories) : null;
   return (
     <Pressable testID={`saved-${item.id}`} style={s.savedCard} onPress={onPress} onLongPress={onLongPress}>
@@ -78,6 +81,17 @@ function SavedCard({ item, onPress, onLongPress }) {
         <View style={s.bookmarkIcon}>
           <Ionicons name="bookmark" size={18} color="#FFD700" />
         </View>
+        {onCollect ? (
+          <Pressable
+            testID={`saved-collect-${item.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={collected ? 'Change collections' : 'Add to a collection'}
+            hitSlop={8}
+            style={s.folderBtn}
+            onPress={onCollect}>
+            <Ionicons name={collected ? 'folder' : 'folder-outline'} size={16} color="#000" />
+          </Pressable>
+        ) : null}
       </View>
       <Text style={s.savedTitle} numberOfLines={2}>{item.title || item.name}</Text>
       {calories !== null ? <Text style={s.savedMetaText}>{calories} cal</Text> : null}
@@ -102,7 +116,16 @@ export default function RecipesScreen() {
     }
     setShowImportModal(true);
   };
-  const { savedRecipes, loadRecipes, removeRecipe, addRecipe } = useRecipeStore();
+  const {
+    savedRecipes, loadRecipes, removeRecipe, addRecipe,
+    collections: storedCollections, loadCollections, createCollection, renameCollection, deleteCollection, setRecipeInCollection,
+  } = useRecipeStore();
+  const collections = storedCollections || [];
+  // Which collection the Saved Recipes row is showing (null: all of them), the saved recipe whose collections are being changed,
+  // and whether the box for a collection's name is open ('new' or 'rename').
+  const [collectionFilter, setCollectionFilter] = useState(null);
+  const [collectFor, setCollectFor] = useState(null);
+  const [namePrompt, setNamePrompt] = useState(null);
   const { user } = useUserStore();
   const uid = user?.uid;
 
@@ -138,6 +161,11 @@ export default function RecipesScreen() {
 
   useEffect(() => {
     if (uid) loadRecipes(uid);
+  }, [uid]);
+
+  // The collections come from the phone first and then from the account, whichever was saved last (store/recipeStore.js).
+  useEffect(() => {
+    if (loadCollections) loadCollections(uid);
   }, [uid]);
 
   // ---- the person -------------------------------------------------------------------------------------------------------------
@@ -365,6 +393,51 @@ export default function RecipesScreen() {
     }
   };
 
+  // ---- collections ----------------------------------------------------------------------------------------------------------------
+
+  const activeCollection = collections.find((c) => c.id === collectionFilter) || null;
+  const savedShown = activeCollection ? recipesInCollection(activeCollection, savedRecipes) : savedRecipes;
+
+  const submitCollectionName = ({ name }) => {
+    const result = namePrompt === 'rename' && activeCollection
+      ? renameCollection(activeCollection.id, name, uid)
+      : createCollection(name, uid);
+    if (!result.ok) {
+      Alert.alert('Could not save the name', nameProblemMessage(result.reason) || 'Please try again.');
+      return;
+    }
+    if (result.collection) setCollectionFilter(result.collection.id);
+    setNamePrompt(null);
+  };
+
+  const confirmDeleteCollection = () => {
+    if (!activeCollection) return;
+    Alert.alert(
+      `Delete "${activeCollection.name}"?`,
+      'The recipes in it stay saved. Only the collection goes.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => { deleteCollection(activeCollection.id, uid); setCollectionFilter(null); } },
+      ],
+    );
+  };
+
+  // The sheet for one saved recipe: tick the collections it is in, or start a new one that it goes into.
+  const collectSheet = collectFor ? (
+    <CollectionSheet
+      recipeName={collectFor.title || collectFor.name}
+      collections={collections}
+      memberOf={collectionsOfRecipe(collections, collectFor.id).map((c) => c.id)}
+      onToggle={(collectionId, inside) => setRecipeInCollection(collectionId, collectFor.id, inside, uid)}
+      onCreate={(name) => {
+        const result = createCollection(name, uid);
+        if (result.ok) setRecipeInCollection(result.collection.id, collectFor.id, true, uid);
+        return result;
+      }}
+      onClose={() => setCollectFor(null)}
+    />
+  ) : null;
+
   // ---- the page --------------------------------------------------------------------------------------------------------------
 
   const onRefresh = async () => {
@@ -373,6 +446,7 @@ export default function RecipesScreen() {
     setRefreshTick((t) => t + 1);
     try {
       if (uid) await loadRecipes(uid);
+      if (uid && loadCollections) await loadCollections(uid);
     } catch (e) {
       console.error(e);
     } finally {
@@ -476,6 +550,15 @@ export default function RecipesScreen() {
       {kitchenOpen ? (
         <KitchenSheet initial={kitchenList} onSubmit={handleKitchenSubmit} onClose={() => setKitchenOpen(false)} />
       ) : null}
+      {collectSheet}
+      <PromptModal
+        visible={!!namePrompt}
+        title={namePrompt === 'rename' ? 'Rename collection' : 'New collection'}
+        fields={[{ key: 'name', label: 'Name', placeholder: 'Desserts' }]}
+        submitLabel={namePrompt === 'rename' ? 'Rename' : 'Create'}
+        onCancel={() => setNamePrompt(null)}
+        onSubmit={submitCollectionName}
+      />
       <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
@@ -596,17 +679,51 @@ export default function RecipesScreen() {
 
             {savedRecipes && savedRecipes.length > 0 ? (
               <>
-                <SectionHeader title="Saved Recipes" right={<Text style={s.savedCount}>{savedRecipes.length} saved</Text>} />
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 20, paddingRight: 6, marginBottom: 24 }}>
-                  {savedRecipes.map((item) => (
-                    <SavedCard
-                      key={item.id}
-                      item={item}
-                      onPress={() => router.push(`/recipe/${item.id}`)}
-                      onLongPress={() => confirmRemove(item)}
-                    />
-                  ))}
+                <SectionHeader
+                  title="Saved Recipes"
+                  right={<Text testID="saved-count" style={s.savedCount}>{activeCollection ? `${savedShown.length} in ${activeCollection.name}` : `${savedRecipes.length} saved`}</Text>}
+                />
+                {/* Collections: All, one chip for each, and a chip to start a new one. A chip shows what is in that collection. */}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 20, paddingRight: 6, marginBottom: 12 }}>
+                  <Pressable testID="collection-chip-all" accessibilityRole="button" accessibilityState={{ selected: !activeCollection }} style={[s.catPill, !activeCollection && s.catPillActive]} onPress={() => setCollectionFilter(null)}>
+                    <Text style={[s.catPillText, !activeCollection && s.catPillTextActive]}>All</Text>
+                  </Pressable>
+                  {collections.map((c) => {
+                    const on = activeCollection && activeCollection.id === c.id;
+                    return (
+                      <Pressable key={c.id} testID={`collection-chip-${c.id}`} accessibilityRole="button" accessibilityState={{ selected: !!on }} style={[s.catPill, on && s.catPillActive]} onPress={() => setCollectionFilter(c.id)}>
+                        <Text style={[s.catPillText, on && s.catPillTextActive]} numberOfLines={1}>{c.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  <Pressable testID="collection-new" accessibilityRole="button" accessibilityLabel="New collection" style={[s.catPill, s.catPillNew]} onPress={() => setNamePrompt('new')}>
+                    <Text style={s.catPillText}>+ New</Text>
+                  </Pressable>
                 </ScrollView>
+                {activeCollection ? (
+                  <View style={s.collectionActions}>
+                    <Pressable testID="collection-rename" accessibilityRole="button" hitSlop={8} onPress={() => setNamePrompt('rename')}><Text style={s.viewAll}>Rename</Text></Pressable>
+                    <Pressable testID="collection-delete" accessibilityRole="button" hitSlop={8} onPress={confirmDeleteCollection}><Text style={s.viewAll}>Delete collection</Text></Pressable>
+                  </View>
+                ) : null}
+                {activeCollection && savedShown.length === 0 ? (
+                  <Text testID="collection-empty-row" style={[s.mutedText, { marginBottom: 24 }]}>
+                    Nothing in {activeCollection.name} yet. Tap the folder on a saved recipe to add it.
+                  </Text>
+                ) : (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 20, paddingRight: 6, marginBottom: 24 }}>
+                    {savedShown.map((item) => (
+                      <SavedCard
+                        key={item.id}
+                        item={item}
+                        collected={collectionsOfRecipe(collections, item.id).length > 0}
+                        onPress={() => router.push(`/recipe/${item.id}`)}
+                        onLongPress={() => confirmRemove(item)}
+                        onCollect={loadCollections ? () => setCollectFor(item) : undefined}
+                      />
+                    ))}
+                  </ScrollView>
+                )}
               </>
             ) : null}
 
@@ -640,6 +757,8 @@ const s = StyleSheet.create({
   catPillActive: { backgroundColor: '#000' },
   catPillText: { fontSize: 13, fontWeight: '700', color: '#333' },
   catPillTextActive: { color: '#FFF' },
+  catPillNew: { backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: '#000' },
+  collectionActions: { flexDirection: 'row', gap: 20, paddingHorizontal: 20, marginBottom: 12 },
 
   /* Search Bar */
   searchRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F5F5F5', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginHorizontal: 20, marginBottom: 12 },
@@ -665,6 +784,7 @@ const s = StyleSheet.create({
   savedImage: { width: 180, height: 140, borderRadius: 14, backgroundColor: '#F0F0F0', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
   savedImagePhoto: { width: '100%', height: '100%' },
   bookmarkIcon: { position: 'absolute', top: 8, right: 8 },
+  folderBtn: { position: 'absolute', bottom: 8, right: 8, width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' },
   savedTitle: { fontSize: 14, fontWeight: '600', color: '#000', marginTop: 8 },
   savedMetaText: { fontSize: 11, color: '#999', marginTop: 4 },
 

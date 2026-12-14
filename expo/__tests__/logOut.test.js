@@ -184,7 +184,7 @@ const EVERY_KEY_THE_APP_SAVES = [
   'zown-entitlement-storage', 'zown-exp-storage', 'zown-lifetime-storage', 'zown-meal-plan-storage', 'zown-nutrition-storage',
   'zown-program-changes-storage', 'zown-recent-exercises', 'zown-run-tracker', 'zown-schedule-storage', 'zown-shop-storage', 'zown-social-graph', 'zown-training-feedback-storage',
   'zown-virtual-journeys', 'zown-virtual-races',
-  '@recipes_saved', '@grocery_list',
+  '@recipes_saved', '@grocery_list', '@recipe_collections',
   'spotify_access_token', 'spotify_refresh_token', 'spotify_token_expires_at', 'spotify_is_client_credentials', 'spotify_last_device_id',
   'spotify_code_verifier', 'spotify_auth_state', 'spotify_auth_redirect_uri',
   'apple_music_authorized',

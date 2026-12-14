@@ -14,6 +14,8 @@ import { cookingSteps } from '@/lib/cookingSteps';
 import CookingMode from '@/components/CookingMode';
 import FoodIcon from '@/components/FoodIcon';
 import PlanTargetSheet from '@/components/PlanTargetSheet';
+import CollectionSheet from '@/components/recipes/CollectionSheet';
+import { collectionsOfRecipe } from '@/lib/recipeCollections';
 import { useMealPlanStore } from '@/store/mealPlanStore';
 import { dayLabel } from '@/lib/mealCopy';
 import { useUserStore } from '@/store/userStore';
@@ -41,7 +43,11 @@ export default function RecipeDetailScreen() {
   const { id } = useLocalSearchParams();
   const recipeId = typeof id === 'string' ? id : '';
   const { addFoodToMeal } = useNutritionStore();
-  const { savedRecipes, loadRecipes, groceryList, addToGroceryList } = useRecipeStore();
+  const {
+    savedRecipes, loadRecipes, groceryList, addToGroceryList,
+    collections: storedCollections, loadCollections, createCollection, setRecipeInCollection,
+  } = useRecipeStore();
+  const collections = storedCollections || [];
   const { user } = useUserStore();
   // Which meal the recipe is logged to. Starts on the one that fits the time of day.
   const [slotId, setSlotId] = React.useState(() => slotForHour(new Date().getHours()));
@@ -52,6 +58,13 @@ export default function RecipeDetailScreen() {
   const [cooking, setCooking] = React.useState(false);
   // Whether the sheet for picking a day and meal on the meal plan is open.
   const [planning, setPlanning] = React.useState(false);
+  // Whether the sheet for choosing this recipe's collections is open.
+  const [collecting, setCollecting] = React.useState(false);
+
+  // The collections are read here too, so opening a recipe straight away (a link, a notification) still knows which ones it is in.
+  React.useEffect(() => {
+    if (loadCollections) loadCollections(user?.uid);
+  }, [user?.uid]);
 
   React.useEffect(() => {
     // Covers the case of opening a direct link to a recipe (e.g. from a
@@ -89,6 +102,10 @@ export default function RecipeDetailScreen() {
 
   const hasNutrition = recipe.hasNutritionEstimate !== false && recipe.calories != null;
   const onGroceryList = isRecipeOnList(groceryList, recipe.id);
+  const inCollections = collectionsOfRecipe(collections, recipe.id);
+  const collectionLabel = inCollections.length === 0
+    ? 'Add to Collection'
+    : inCollections.length === 1 ? `In ${inCollections[0].name}` : `In ${inCollections.length} collections`;
 
   const logNow = () => {
     const food = {
@@ -268,6 +285,16 @@ export default function RecipeDetailScreen() {
             <Text style={styles.groceryText}>Add to Meal Plan</Text>
           </TouchableOpacity>
 
+          {loadCollections ? (
+            <TouchableOpacity
+              testID="recipe-collections"
+              accessibilityRole="button"
+              style={styles.groceryBtn}
+              onPress={() => setCollecting(true)}>
+              <Text style={styles.groceryText} numberOfLines={1}>{collectionLabel}</Text>
+            </TouchableOpacity>
+          ) : null}
+
           <Text style={styles.sectionLabel}>Instructions</Text>
           {steps.length === 0 ? (
             <Text testID="recipe-no-steps" style={styles.noSteps}>No instructions saved for this recipe.</Text>
@@ -297,6 +324,21 @@ export default function RecipeDetailScreen() {
         </View>
         <PrimaryButton title="Log This Meal" onPress={handleLog} />
       </View>
+
+      {collecting && (
+        <CollectionSheet
+          recipeName={recipe.title}
+          collections={collections}
+          memberOf={inCollections.map((c) => c.id)}
+          onToggle={(collectionId, inside) => setRecipeInCollection(collectionId, recipe.id, inside, user?.uid)}
+          onCreate={(name) => {
+            const result = createCollection(name, user?.uid);
+            if (result.ok) setRecipeInCollection(result.collection.id, recipe.id, true, user?.uid);
+            return result;
+          }}
+          onClose={() => setCollecting(false)}
+        />
+      )}
 
       {planning && (
         <PlanTargetSheet

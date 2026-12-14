@@ -3,17 +3,40 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildGroceryItems, mergeGroceryItems } from '@/lib/groceryList';
 import { scaleRecipe } from '@/lib/recipeScale';
 import { db } from '../src/config/firebase';
-import { collection, addDoc, getDocs, query, orderBy, limit, doc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, getDocs, getDoc, setDoc, query, orderBy, limit, doc, deleteDoc } from 'firebase/firestore';
+import {
+  addCollection, deleteCollection, nameProblem, renameCollection, sanitizeCollections, setRecipeInCollection, whichCopy, withoutRecipe,
+} from '@/lib/recipeCollections';
 
 // Exported so lib/logOut.js removes exactly these.
 export const STORAGE_KEYS = {
   RECIPES: '@recipes_saved',
-  GROCERY_LIST: '@grocery_list'
+  GROCERY_LIST: '@grocery_list',
+  // The person's collections of saved recipes, and when they were last changed (lib/recipeCollections.js)
+  COLLECTIONS: '@recipe_collections'
 };
 
 // A new id for each grocery line, unique even for lines made in the same millisecond.
 let groceryIdSeq = 0;
 const newGroceryId = () => `grocery_${Date.now().toString(36)}_${groceryIdSeq++}`;
+
+// The same for a collection.
+let collectionIdSeq = 0;
+const newCollectionId = () => `collection_${Date.now().toString(36)}_${collectionIdSeq++}`;
+
+// The collections are one document in the person's account (users/{uid}/data/recipeCollections, which the owner may write) next to the
+// copy on the phone. Saving to the account is best effort: a failure is logged and the phone's copy stands, and the next load sends it.
+const writeCollectionsToAccount = (uid, collections, updatedAt) => {
+  if (!uid) return;
+  Promise.resolve()
+    .then(() => setDoc(doc(db, 'users', uid, 'data', 'recipeCollections'), { collections, updatedAt }))
+    .catch((e) => console.warn('[recipeStore] saving collections to the account failed:', e?.message));
+};
+const writeCollectionsToPhone = (collections, updatedAt) => {
+  Promise.resolve()
+    .then(() => AsyncStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify({ collections, updatedAt })))
+    .catch((e) => console.warn('[recipeStore] saving collections to the phone failed:', e?.message));
+};
 
 export const useRecipeStore = create((set, get) => ({
   savedRecipes: [],
@@ -21,6 +44,12 @@ export const useRecipeStore = create((set, get) => ({
   groceryLoaded: false,
   isLoading: false,
   error: null,
+
+  // Collections of saved recipes. collectionsUpdatedAt is when they last changed (ms), which decides whether the phone's copy or the
+  // account's is the newer one.
+  collections: [],
+  collectionsUpdatedAt: 0,
+  collectionsLoaded: false,
 
   // Real cloud sync — previously this store was AsyncStorage-only, meaning
   // a recipe imported on one device (including via the share-to-app flow)
@@ -121,11 +150,91 @@ export const useRecipeStore = create((set, get) => ({
     const updatedRecipes = savedRecipes.filter((recipe) => recipe.id !== recipeId);
     set({ savedRecipes: updatedRecipes });
     get().saveData();
+    // A recipe that is no longer saved leaves its collections too.
+    const { collections } = get();
+    const trimmed = withoutRecipe(collections, recipeId);
+    if (trimmed !== collections) get().changeCollections(trimmed, uid);
     if (uid) {
       deleteDoc(doc(db, 'users', uid, 'recipes', recipeId)).catch((e) =>
         console.warn('[recipeStore] Firestore delete failed:', e?.message)
       );
     }
+  },
+
+  // ---- collections -------------------------------------------------------------------------------------------------------------
+
+  // Keeps a new list of collections: in memory, on the phone, and in the account.
+  changeCollections: (next, uid) => {
+    const updatedAt = Date.now();
+    set({ collections: next, collectionsUpdatedAt: updatedAt });
+    writeCollectionsToPhone(next, updatedAt);
+    writeCollectionsToAccount(uid, next, updatedAt);
+  },
+
+  // Reads the collections kept on the phone, once, then compares them with the account's and keeps the newer. A change made while this was
+  // reading is the newer one and is kept.
+  loadCollections: async (uid) => {
+    try {
+      if (!get().collectionsLoaded) {
+        const before = get().collectionsUpdatedAt;
+        const raw = await AsyncStorage.getItem(STORAGE_KEYS.COLLECTIONS);
+        const saved = raw ? JSON.parse(raw) : null;
+        if (saved && get().collectionsUpdatedAt === before) {
+          set({ collections: sanitizeCollections(saved.collections), collectionsUpdatedAt: Number(saved.updatedAt) || 0 });
+        }
+        set({ collectionsLoaded: true });
+      }
+      if (!uid) return;
+      const snap = await getDoc(doc(db, 'users', uid, 'data', 'recipeCollections'));
+      const cloud = snap && snap.exists() ? snap.data() : null;
+      const { collections, collectionsUpdatedAt } = get();
+      const pick = whichCopy(collectionsUpdatedAt, cloud && cloud.updatedAt, !!cloud);
+      if (pick.from === 'cloud') {
+        const list = sanitizeCollections(cloud.collections);
+        const at = Number(cloud.updatedAt) || 0;
+        set({ collections: list, collectionsUpdatedAt: at });
+        writeCollectionsToPhone(list, at);
+      } else if (pick.send) {
+        writeCollectionsToAccount(uid, collections, collectionsUpdatedAt);
+      }
+    } catch (e) {
+      console.warn('[recipeStore] loadCollections error:', e?.message);
+    }
+  },
+
+  // Each of these gives { ok: true } or { ok: false, reason } so the screen can say what went wrong.
+  createCollection: (name, uid) => {
+    const { collections } = get();
+    const reason = nameProblem(collections, name);
+    if (reason) return { ok: false, reason };
+    const id = newCollectionId();
+    const next = addCollection(collections, name, id);
+    get().changeCollections(next, uid);
+    return { ok: true, collection: next.find((c) => c.id === id) };
+  },
+
+  renameCollection: (id, name, uid) => {
+    const { collections } = get();
+    if (!collections.some((c) => c.id === id)) return { ok: false, reason: 'missing' };
+    const reason = nameProblem(collections, name, id);
+    if (reason) return { ok: false, reason };
+    get().changeCollections(renameCollection(collections, id, name), uid);
+    return { ok: true };
+  },
+
+  deleteCollection: (id, uid) => {
+    const { collections } = get();
+    if (!collections.some((c) => c.id === id)) return { ok: false, reason: 'missing' };
+    get().changeCollections(deleteCollection(collections, id), uid);
+    return { ok: true };
+  },
+
+  setRecipeInCollection: (collectionId, recipeId, inside, uid) => {
+    const { collections } = get();
+    const next = setRecipeInCollection(collections, collectionId, recipeId, inside);
+    if (next === collections || JSON.stringify(next) === JSON.stringify(collections)) return { ok: false, reason: 'unchanged' };
+    get().changeCollections(next, uid);
+    return { ok: true };
   },
 
   toggleFavorite: (recipeId) => {

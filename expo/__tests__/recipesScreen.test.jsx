@@ -48,10 +48,46 @@ jest.mock('@/components/RecipePreviewModal', () => {
     },
   };
 });
+jest.mock('@/components/PromptModal', () => {
+  const mockReact = require('react');
+  const mockRn = require('react-native');
+  return {
+    __esModule: true,
+    default: (props) => {
+      global.__prompt = props;
+      return props.visible ? mockReact.createElement(mockRn.View, { testID: 'name-prompt' }) : null;
+    },
+  };
+});
+let mockCollectionSeq = 0;
 jest.mock('@/store/recipeStore', () => {
   const { create } = require('zustand');
+  // The collections behave as the real store's do (store/recipeStore.js), without the phone and the account.
+  const lib = jest.requireActual('../lib/recipeCollections');
   return {
-    useRecipeStore: create((set) => ({
+    useRecipeStore: create((set, get) => ({
+      collections: [],
+      loadCollections: jest.fn(async () => {}),
+      createCollection: jest.fn((name) => {
+        const reason = lib.nameProblem(get().collections, name);
+        if (reason) return { ok: false, reason };
+        mockCollectionSeq += 1;
+        const id = `col${mockCollectionSeq}`;
+        const next = lib.addCollection(get().collections, name, id);
+        set({ collections: next });
+        return { ok: true, collection: next.find((c) => c.id === id) };
+      }),
+      renameCollection: jest.fn((id, name) => {
+        const reason = lib.nameProblem(get().collections, name, id);
+        if (reason) return { ok: false, reason };
+        set({ collections: lib.renameCollection(get().collections, id, name) });
+        return { ok: true };
+      }),
+      deleteCollection: jest.fn((id) => { set({ collections: lib.deleteCollection(get().collections, id) }); return { ok: true }; }),
+      setRecipeInCollection: jest.fn((collectionId, recipeId, inside) => {
+        set({ collections: lib.setRecipeInCollection(get().collections, collectionId, recipeId, inside) });
+        return { ok: true };
+      }),
       savedRecipes: [],
       loadRecipes: jest.fn(async () => {}),
       removeRecipe: jest.fn((id) => set((st) => ({ savedRecipes: st.savedRecipes.filter((r) => r.id !== id) }))),
@@ -113,7 +149,7 @@ const flush = async () => { for (let i = 0; i < 4; i += 1) await act(async () =>
 const setNow = (ms) => jest.setSystemTime(new Date(ms));
 const text = (utils, value) => utils.queryByText(value);
 
-function setup({ user, nutrition, training, saved, batch, browse } = {}) {
+function setup({ user, nutrition, training, saved, collections, batch, browse } = {}) {
   global.__user = { uid: 'u1', fitnessLevel: 'intermediate', ...user };
   global.__training = { completedWorkouts: [], runs: [], completedHikes: [], ...training };
   global.__push = jest.fn();
@@ -125,8 +161,10 @@ function setup({ user, nutrition, training, saved, batch, browse } = {}) {
     meals: [],
     ...nutrition,
   });
-  useRecipeStore.setState({ savedRecipes: saved || [] });
-  ['addRecipe', 'removeRecipe', 'loadRecipes'].forEach((fn) => useRecipeStore.getState()[fn].mockClear());
+  useRecipeStore.setState({ savedRecipes: saved || [], collections: collections || [] });
+  ['addRecipe', 'removeRecipe', 'loadRecipes', 'loadCollections', 'createCollection', 'renameCollection', 'deleteCollection', 'setRecipeInCollection']
+    .forEach((fn) => useRecipeStore.getState()[fn].mockClear());
+  delete global.__prompt;
   recipeExtractionService.getSpoonacularBrowseBatch.mockReset().mockImplementation(async () => (typeof global.__batch === 'function' ? global.__batch() : global.__batch));
   recipeExtractionService.getSpoonacularBrowse.mockReset().mockImplementation(async (params) => global.__browse(params));
   recipeExtractionService.getSpoonacularById.mockReset().mockImplementation(async (id) => ({ name: `Detail ${id}`, sourceId: String(id), ingredients: [], instructions: [] }));
@@ -692,6 +730,231 @@ describe('saved recipes', () => {
     const hero = within(utils.getByTestId('hero-pick'));
     expect(hero.getByText('Green Thai Curry')).toBeTruthy();
     expect(hero.getByText('Like the thai recipes you saved')).toBeTruthy();
+  });
+});
+
+describe('collections of saved recipes', () => {
+  const lasagne = { id: 's1', title: 'Mum\'s Lasagne', calories: 640 };
+  const stew = { id: 's2', title: 'Imported Stew' };
+  const soup = { id: 's3', title: 'Tomato Soup' };
+  const col = (id, name, recipeIds = []) => ({ id, name, recipeIds, createdAt: 1 });
+  const shown = (utils) => ['s1', 's2', 's3'].filter((id) => utils.queryByTestId(`saved-${id}`));
+
+  it('has no chips when nothing is saved', async () => {
+    const utils = await open({ collections: [col('a', 'Desserts')] });
+    expect(utils.queryByTestId('collection-chip-all')).toBeNull();
+    expect(utils.queryByTestId('collection-new')).toBeNull();
+  });
+
+  it('reads the collections along with the saved recipes, and again when pulled down', async () => {
+    const utils = await open({ saved: [lasagne] });
+    expect(useRecipeStore.getState().loadCollections).toHaveBeenCalledWith('u1');
+    useRecipeStore.getState().loadCollections.mockClear();
+    const refresh = utils.UNSAFE_getAllByType(RefreshControl)[0];
+    await act(async () => { await refresh.props.onRefresh(); });
+    expect(useRecipeStore.getState().loadCollections).toHaveBeenCalledWith('u1');
+  });
+
+  it('shows All, a chip for each collection and a New chip, with All chosen and every saved recipe showing', async () => {
+    const utils = await open({ saved: [lasagne, stew], collections: [col('a', 'Desserts'), col('b', 'Weeknight')] });
+    expect(utils.getByTestId('collection-chip-all').props.accessibilityState).toEqual({ selected: true });
+    expect(utils.getByTestId('collection-chip-a').props.accessibilityState).toEqual({ selected: false });
+    expect(within(utils.getByTestId('collection-chip-b')).getByText('Weeknight')).toBeTruthy();
+    expect(utils.getByTestId('collection-new')).toBeTruthy();
+    expect(utils.getByTestId('saved-count').props.children).toBe('2 saved');
+    expect(shown(utils)).toEqual(['s1', 's2']);
+    expect(utils.queryByTestId('collection-rename')).toBeNull();
+    expect(utils.queryByTestId('collection-delete')).toBeNull();
+  });
+
+  it('shows only the recipes in the collection that is chosen, and counts them', async () => {
+    const utils = await open({ saved: [lasagne, stew, soup], collections: [col('a', 'Desserts', ['s3', 's1']), col('b', 'Weeknight')] });
+    fireEvent.press(utils.getByTestId('collection-chip-a'));
+    expect(shown(utils)).toEqual(['s1', 's3']);
+    expect(utils.getByTestId('saved-count').props.children).toBe('2 in Desserts');
+    expect(utils.getByTestId('collection-chip-a').props.accessibilityState).toEqual({ selected: true });
+    expect(utils.getByTestId('collection-chip-all').props.accessibilityState).toEqual({ selected: false });
+    fireEvent.press(utils.getByTestId('collection-chip-all'));
+    expect(shown(utils)).toEqual(['s1', 's2', 's3']);
+    expect(utils.getByTestId('saved-count').props.children).toBe('3 saved');
+  });
+
+  it('says how to fill an empty collection', async () => {
+    const utils = await open({ saved: [lasagne], collections: [col('b', 'Weeknight')] });
+    fireEvent.press(utils.getByTestId('collection-chip-b'));
+    expect(shown(utils)).toEqual([]);
+    expect(utils.getByTestId('collection-empty-row').props.children.join('')).toBe('Nothing in Weeknight yet. Tap the folder on a saved recipe to add it.');
+    expect(utils.getByTestId('saved-count').props.children).toBe('0 in Weeknight');
+  });
+
+  it('does not show a recipe the collection remembers but that is no longer saved', async () => {
+    const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts', ['gone', 's1'])] });
+    fireEvent.press(utils.getByTestId('collection-chip-a'));
+    expect(shown(utils)).toEqual(['s1']);
+    expect(utils.getByTestId('saved-count').props.children).toBe('1 in Desserts');
+  });
+
+  it('still opens a recipe from inside a collection', async () => {
+    const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts', ['s1'])] });
+    fireEvent.press(utils.getByTestId('collection-chip-a'));
+    fireEvent.press(utils.getByTestId('saved-s1'));
+    expect(global.__push).toHaveBeenCalledWith('/recipe/s1');
+  });
+
+  describe('making, renaming and deleting', () => {
+    it('opens a box for the name from New, and makes the collection and shows it', async () => {
+      const utils = await open({ saved: [lasagne, stew] });
+      expect(utils.queryByTestId('name-prompt')).toBeNull();
+      fireEvent.press(utils.getByTestId('collection-new'));
+      expect(utils.getByTestId('name-prompt')).toBeTruthy();
+      expect(global.__prompt.title).toBe('New collection');
+      expect(global.__prompt.submitLabel).toBe('Create');
+      act(() => { global.__prompt.onSubmit({ name: 'Desserts' }); });
+      expect(useRecipeStore.getState().createCollection).toHaveBeenCalledWith('Desserts', 'u1');
+      expect(utils.queryByTestId('name-prompt')).toBeNull();
+      const made = useRecipeStore.getState().collections[0];
+      expect(utils.getByTestId(`collection-chip-${made.id}`).props.accessibilityState).toEqual({ selected: true });
+      expect(utils.getByTestId('collection-empty-row')).toBeTruthy();
+    });
+
+    it('closes the box without making anything from Cancel', async () => {
+      const utils = await open({ saved: [lasagne] });
+      fireEvent.press(utils.getByTestId('collection-new'));
+      act(() => { global.__prompt.onCancel(); });
+      expect(utils.queryByTestId('name-prompt')).toBeNull();
+      expect(useRecipeStore.getState().createCollection).not.toHaveBeenCalled();
+    });
+
+    it('says why a name was refused, and keeps the box open', async () => {
+      const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts')] });
+      fireEvent.press(utils.getByTestId('collection-new'));
+      act(() => { global.__prompt.onSubmit({ name: 'desserts' }); });
+      expect(Alert.alert).toHaveBeenCalledWith('Could not save the name', 'You already have a collection with that name.');
+      expect(utils.getByTestId('name-prompt')).toBeTruthy();
+      act(() => { global.__prompt.onSubmit({}); });
+      expect(Alert.alert).toHaveBeenLastCalledWith('Could not save the name', 'Type a name for the collection.');
+      expect(useRecipeStore.getState().collections).toHaveLength(1);
+    });
+
+    it('renames the collection that is chosen', async () => {
+      const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts', ['s1'])] });
+      fireEvent.press(utils.getByTestId('collection-chip-a'));
+      fireEvent.press(utils.getByTestId('collection-rename'));
+      expect(global.__prompt.title).toBe('Rename collection');
+      expect(global.__prompt.submitLabel).toBe('Rename');
+      act(() => { global.__prompt.onSubmit({ name: 'Sweet things' }); });
+      expect(useRecipeStore.getState().renameCollection).toHaveBeenCalledWith('a', 'Sweet things', 'u1');
+      expect(utils.queryByTestId('name-prompt')).toBeNull();
+      expect(within(utils.getByTestId('collection-chip-a')).getByText('Sweet things')).toBeTruthy();
+      expect(utils.getByTestId('saved-count').props.children).toBe('1 in Sweet things');
+      expect(useRecipeStore.getState().createCollection).not.toHaveBeenCalled();
+    });
+
+    it('asks before deleting, says the recipes stay, and goes back to All', async () => {
+      const utils = await open({ saved: [lasagne, stew], collections: [col('a', 'Desserts', ['s1'])] });
+      fireEvent.press(utils.getByTestId('collection-chip-a'));
+      fireEvent.press(utils.getByTestId('collection-delete'));
+      const [title, message, buttons] = Alert.alert.mock.calls.pop();
+      expect(title).toBe('Delete "Desserts"?');
+      expect(message).toMatch(/recipes in it stay saved/i);
+      expect(useRecipeStore.getState().deleteCollection).not.toHaveBeenCalled();
+      expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Delete']);
+      act(() => { buttons.find((b) => b.text === 'Delete').onPress(); });
+      expect(useRecipeStore.getState().deleteCollection).toHaveBeenCalledWith('a', 'u1');
+      expect(utils.queryByTestId('collection-chip-a')).toBeNull();
+      expect(utils.getByTestId('collection-chip-all').props.accessibilityState).toEqual({ selected: true });
+      expect(shown(utils)).toEqual(['s1', 's2']);
+      expect(useRecipeStore.getState().removeRecipe).not.toHaveBeenCalled();
+    });
+
+    it('does not delete when the person cancels', async () => {
+      const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts')] });
+      fireEvent.press(utils.getByTestId('collection-chip-a'));
+      fireEvent.press(utils.getByTestId('collection-delete'));
+      const buttons = Alert.alert.mock.calls.pop()[2];
+      expect(buttons.find((b) => b.text === 'Cancel').onPress).toBeUndefined();
+      expect(useRecipeStore.getState().deleteCollection).not.toHaveBeenCalled();
+      expect(utils.getByTestId('collection-chip-a')).toBeTruthy();
+    });
+  });
+
+  describe('the folder on a saved recipe', () => {
+    it('shows an outline folder for a recipe in no collection and a filled one for a recipe that is in one', async () => {
+      const utils = await open({ saved: [lasagne, stew], collections: [col('a', 'Desserts', ['s1'])] });
+      expect(utils.getByTestId('saved-collect-s1').props.accessibilityLabel).toBe('Change collections');
+      expect(utils.getByTestId('saved-collect-s2').props.accessibilityLabel).toBe('Add to a collection');
+      expect(within(utils.getByTestId('saved-collect-s1')).UNSAFE_getByType('Ionicons').props.name).toBe('folder');
+      expect(within(utils.getByTestId('saved-collect-s2')).UNSAFE_getByType('Ionicons').props.name).toBe('folder-outline');
+    });
+
+    it('opens the sheet for that recipe without opening the recipe', async () => {
+      const utils = await open({ saved: [lasagne, stew], collections: [col('a', 'Desserts', ['s1'])] });
+      expect(utils.queryByTestId('collection-sheet')).toBeNull();
+      fireEvent.press(utils.getByTestId('saved-collect-s1'));
+      expect(utils.getByTestId('collection-sheet')).toBeTruthy();
+      expect(utils.getByTestId('collection-recipe').props.children).toBe('Mum\'s Lasagne');
+      expect(utils.getByTestId('collection-row-a').props.accessibilityState).toEqual({ checked: true });
+      expect(global.__push).not.toHaveBeenCalled();
+    });
+
+    it('puts the recipe in a collection and takes it out again from the sheet', async () => {
+      const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts'), col('b', 'Weeknight', ['s1'])] });
+      fireEvent.press(utils.getByTestId('saved-collect-s1'));
+      fireEvent.press(utils.getByTestId('collection-row-a'));
+      expect(useRecipeStore.getState().setRecipeInCollection).toHaveBeenLastCalledWith('a', 's1', true, 'u1');
+      expect(utils.getByTestId('collection-row-a').props.accessibilityState).toEqual({ checked: true });
+      fireEvent.press(utils.getByTestId('collection-row-b'));
+      expect(useRecipeStore.getState().setRecipeInCollection).toHaveBeenLastCalledWith('b', 's1', false, 'u1');
+      expect(utils.getByTestId('collection-row-b').props.accessibilityState).toEqual({ checked: false });
+      fireEvent.press(utils.getByTestId('collection-done'));
+      expect(utils.queryByTestId('collection-sheet')).toBeNull();
+    });
+
+    it('makes a new collection from the sheet and puts the recipe in it', async () => {
+      const utils = await open({ saved: [lasagne] });
+      fireEvent.press(utils.getByTestId('saved-collect-s1'));
+      expect(utils.getByTestId('collection-empty')).toBeTruthy();
+      fireEvent.changeText(utils.getByTestId('collection-input'), 'Sunday dinners');
+      fireEvent.press(utils.getByTestId('collection-create'));
+      const made = useRecipeStore.getState().collections[0];
+      expect(made).toMatchObject({ name: 'Sunday dinners', recipeIds: ['s1'] });
+      expect(utils.getByTestId(`collection-row-${made.id}`).props.accessibilityState).toEqual({ checked: true });
+      expect(utils.queryByTestId('collection-problem')).toBeNull();
+    });
+
+    it('says why the sheet could not make a collection', async () => {
+      const utils = await open({ saved: [lasagne], collections: [col('a', 'Desserts')] });
+      fireEvent.press(utils.getByTestId('saved-collect-s1'));
+      fireEvent.changeText(utils.getByTestId('collection-input'), 'DESSERTS');
+      fireEvent.press(utils.getByTestId('collection-create'));
+      expect(utils.getByTestId('collection-problem').props.children).toMatch(/already have a collection/i);
+      expect(useRecipeStore.getState().setRecipeInCollection).not.toHaveBeenCalled();
+    });
+
+    it('keeps the recipe on the screen after it is taken out of the collection being shown, until the sheet closes', async () => {
+      const utils = await open({ saved: [lasagne, stew], collections: [col('a', 'Desserts', ['s1', 's2'])] });
+      fireEvent.press(utils.getByTestId('collection-chip-a'));
+      fireEvent.press(utils.getByTestId('saved-collect-s1'));
+      fireEvent.press(utils.getByTestId('collection-row-a'));
+      fireEvent.press(utils.getByTestId('collection-done'));
+      expect(shown(utils)).toEqual(['s2']);
+    });
+  });
+
+  it('does not show the folder or ask for collections when the store has none to offer', async () => {
+    setup({ saved: [lasagne] });
+    const original = useRecipeStore.getState().loadCollections;
+    useRecipeStore.setState({ loadCollections: undefined, collections: undefined });
+    try {
+      resetBrowseCacheForTests();
+      const utils = render(<RecipesScreen />);
+      await flush();
+      expect(utils.getByTestId('saved-s1')).toBeTruthy();
+      expect(utils.queryByTestId('saved-collect-s1')).toBeNull();
+      expect(utils.getByTestId('collection-chip-all')).toBeTruthy();
+    } finally {
+      act(() => { useRecipeStore.setState({ loadCollections: original }); });
+    }
   });
 });
 

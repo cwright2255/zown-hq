@@ -153,9 +153,10 @@ export const LOG_OUT_KEYS = [
   'zown-training-feedback-storage',
   'zown-virtual-journeys',
   'zown-virtual-races',
-  // Saved recipes and the grocery list (store/recipeStore.js)
+  // Saved recipes, their collections and the grocery list (store/recipeStore.js)
   RECIPE_KEYS.RECIPES,
   RECIPE_KEYS.GROCERY_LIST,
+  RECIPE_KEYS.COLLECTIONS,
   // Spotify's tokens, and what it keeps while connecting (services/spotifyService.js)
   'spotify_access_token',
   'spotify_refresh_token',
