@@ -2784,6 +2784,20 @@ Check on the phone:
 - **The sign-in and setup screens carry the logo too.** See the next section.
 - **Going back.** `git revert` the commit and `eas update` again.
 
+## The Zown logo, smaller (once, on the first update with it)
+
+The logo on the main screens was 140 points wide, which looked too big beside the logo at the top of other apps (about 75 points wide and 24 high in the one it was compared with, measured from a screenshot). It is now 88 points wide and 22 high: the Zown word is wider than that one, so a little wider and a little shorter looks the same size. It is the one size in `components/ZownLogo.jsx` (`LOGO_WIDTH` and `LOGO_HEIGHT`), so every main screen changed together. The Create account, Reset password and setup screens give the logo their own width and did not change. This replaces the "about 140 points" in the check above. This is an app-only change: nothing to deploy.
+
+Check on the phone:
+
+- [ ] Home: put the Zown logo next to another app's header logo (a screenshot of each is enough). They look the same size. If Zown still looks too big or too small, say which way; the size is one number.
+- [ ] Home, Workouts, Shop, Profile, Health, Progress, Analysis, Battle Pass, Running, Recipes, Challenges and Social: the logo is the same smaller size on each, centred, and the title under it sits a little higher than before (the logo takes 13 points less height). Nothing is cut off or overlaps.
+
+**Things this does not do**
+
+- **It does not change the logo on Create account, Reset password and the first setup step** (112 and 200 points wide).
+- **Going back.** `git revert` the commit and `eas update` again.
+
 ## The logo on Create account, Reset password and the first setup step (once, on the first update with it)
 
 These three screens named the app by typing "ZOWN HQ" or "ZOWN". They now draw the logo, as the sign-in screen already does: 112 points wide in the middle of the header of Create account and Reset password, and 200 points wide above "OWN THE DAY" on the first setup step. A screen reader says "Zown HQ" or "Zown" for it, as it read the text. It is `components/ZownLogo.jsx` again, which now takes a width and a label. This is an app-only change: nothing to deploy.

@@ -1,5 +1,6 @@
 // The Zown logo at the top of the main screens. The square logo picture is mostly empty space, so drawn in a 36-point box the word came out
-// about 34 points wide. Every main screen now draws the cropped wordmark through one component, at one size.
+// about 34 points wide. Every main screen now draws the cropped wordmark through one component, at one size: 88 points wide, since 140 was too big next
+// to the logos at the top of other apps (about 75 wide and 24 high).
 import React from 'react';
 import { Image, StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
@@ -28,14 +29,18 @@ function sourceFiles(dir) {
 }
 
 describe('the logo component', () => {
-  it('draws the cropped wordmark, at least 120 points wide, in a box shaped like the picture', () => {
+  it('draws the cropped wordmark, between 64 and 100 points wide, in a box shaped like the picture', () => {
     const { UNSAFE_getByType } = render(<ZownLogo />);
     const style = StyleSheet.flatten(UNSAFE_getByType(Image).props.style);
     expect(style.width).toBe(LOGO_WIDTH);
     expect(style.height).toBe(LOGO_HEIGHT);
     const png = fs.readFileSync(path.join(root, 'assets', 'branding', 'zown-wordmark.png'));
     const pictureRatio = png.readUInt32BE(16) / png.readUInt32BE(20);
-    expect(LOGO_WIDTH).toBeGreaterThanOrEqual(120);
+    // More than the 34 points the square picture gave, and less than the 140 that was too big.
+    expect(LOGO_WIDTH).toBeGreaterThanOrEqual(64);
+    expect(LOGO_WIDTH).toBeLessThanOrEqual(100);
+    expect(LOGO_WIDTH).toBe(88);
+    expect(LOGO_HEIGHT).toBe(22);
     expect(Math.abs(LOGO_WIDTH / LOGO_HEIGHT - pictureRatio)).toBeLessThan(0.15);
     expect(UNSAFE_getByType(Image).props.resizeMode).toBe('contain');
   });
