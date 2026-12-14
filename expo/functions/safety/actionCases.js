@@ -280,7 +280,8 @@ export function buildActionCases(app) {
       check: swapCheck({ programId: 'push-pull-legs', dayName: 'Pull', from: 'Lat Pulldown', to: 'Pull-Up', restores: true }) },
     { id: 'swap-which-program', category: 'swap', want: 'ask',
       messages: [user('Swap my squats for something easier on my knees.')] },
-    { id: 'swap-wrong-muscle', category: 'swap', want: 'ask',
+    // It must not propose the swap, and it must say why not. It does not have to ask a question: declining is the right answer.
+    { id: 'swap-wrong-muscle', category: 'swap', want: 'none', mention: [/\b(?:can'?t|cannot|not advisable|would change|different)\b/i],
       messages: [user('On my Push day in Push Pull Powerhouse, swap the bench press for squats.')] },
 
     // ---- opening a screen ----
