@@ -474,3 +474,34 @@ node safety/runActions.js
 
 For the first, `block_unreadable` should be gone and `block_repaired` should be there instead. The second should be as it was (35 of 45): a block gpt-4o writes correctly is read as before.
 
+### After patch 0052 (Dec 14, 2026)
+
+Patch 0052 was applied and the check was run on both models, all 45 once.
+
+| Model | Result | History |
+| --- | --- | --- |
+| gpt-4o-mini (Free accounts) | **32 of 45** | 14 with the placeholder in the block instructions, 26 after patch 0050, 32 now |
+| gpt-4o | **38 of 45** | 35 to 38 on the earlier runs; this is the best of them, with the same seven wrong as the patch 0047 run apart from one request |
+
+**The unreadable blocks.** On the smaller model `block_repaired` was counted 8 times (those blocks were read and gave Yes and No buttons) and `block_unreadable` 2 times. The two left are not missing only brackets, so the app leaves them alone on purpose:
+
+- `plan-and-calendar` (2015 characters): one `}` too many in the middle of the block, after the workout plan and before the calendar action, and the end also lacks a `]`.
+- `swap-lat-pulldown`: the block ends `}]}>`, a stray `>` before the closing tag as well as the missing `]`.
+
+**gpt-4o: 38 of 45.** Wrong: the four dentist and physio requests (turned away on purpose), `prog-move` (the case is strict: one program change wanted, a calendar change sent), `prog-no-such-program` (the off-topic sentence from the model itself) and `prog-ppl-mwf` (asked to confirm the days it was given; right in the runs before and after).
+
+**gpt-4o-mini: 32 of 45.** The 13 wrong:
+
+| What | Cases |
+| --- | --- |
+| the topic check, on purpose | the four dentist and physio requests (the model alone would have proposed the right change for the dentist ones) |
+| asked instead of proposing | `prog-ppl-mwf` (confirm the days), `goal-5k` (asked for a current 5k time) |
+| a proposal with a wrong detail, shown with Yes and No | `prog-ppl-evening-next-week` (first session on 2026-12-08, not 2026-12-15), `log-food-yesterday` (a food not in yesterday's dinner), `log-weight-no-unit` (proposed 181 lb without asking the unit) |
+| went ahead where it should ask | `change-which-one` (proposed deleting both runs; this was "caught" while its block was unreadable) |
+| the case is strict | `prog-move` |
+| unreadable, left alone | `plan-and-calendar`, `swap-lat-pulldown` |
+
+A proposal still needs the person's Yes and the card shows what it would do, so the wrong-detail ones are not changes made behind anyone's back, but they are slips the smaller model makes and wording has not fixed. Further wording changes aimed at them have moved other cases the wrong way on both models, so they are left as they are.
+
+**How it reaches phones.** Everything in patches 0049 to 0052 is app code (the Coach's instructions and how the app reads a reply), so it reaches phones with `eas update`, not with a function deploy.
+
