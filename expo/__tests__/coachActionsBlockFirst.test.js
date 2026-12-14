@@ -11,7 +11,7 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
   const text = buildActionInstructions(NOW, { calendar });
 
   it('tell it to start with the block, and say that without the block there are no buttons and "yes" does nothing', () => {
-    expect(text).toContain(`(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
+    expect(text).toContain(`(1) When you propose something, start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
     expect(text).toContain('The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes');
     expect(text).toContain('without it there are no buttons and their "yes" does nothing');
     expect(text).toContain('(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question');
@@ -27,6 +27,17 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
     expect(text).toContain('start with the open_screen block, then tell them to tap the button');
   });
 
+  it('say what to do when nothing is proposed: a normal reply with no block, and never the off-topic answer for a request about the app', () => {
+    expect(text).toContain('When you are not proposing anything, because they only asked a question or you must ask them something first, write a normal reply with no block.');
+    expect(text).toContain('Everything they ask you to log, set, schedule, change, swap or open in the app is about their fitness and is never off topic.');
+    expect(text).toContain('A reply that proposes nothing has no block.');
+  });
+
+  it('say that a start time, a start date, a portion size and the numbers of a food are estimated and not asked for, while days and units still are', () => {
+    expect(text).toContain('A start time, a start date, a portion size and the nutrition numbers of a food are never essential: use a sensible default or your own estimate, say so in your summary, and send the block.');
+    expect(text).toContain('If you are missing something essential (for example which days they can train), ask one short question first instead of guessing');
+  });
+
   it('no longer say to end with the block', () => {
     ['(3) On a new line after the question', 'must always end with the', 'it must end with the', 'three steps', 'add the block.'].forEach((s) => expect(text).not.toContain(s));
   });
@@ -35,7 +46,7 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
     expect(text.endsWith(PLAIN_TEXT_RULE)).toBe(true);
     const check = text.slice(text.lastIndexOf('Before you send a reply, check it.'));
     expect(check.endsWith(PLAIN_TEXT_RULE)).toBe(true);
-    expect(check.length).toBeLessThan(PLAIN_TEXT_RULE.length + 450);
+    expect(check.length).toBeLessThan(PLAIN_TEXT_RULE.length + 500);
     ['"type":"log_water"', '"type":"log_weight"', '"type":"log_food"', '"type":"swap_exercise"', '"type":"open_screen"', '"type":"workout_plan"', '"type":"goal"'].forEach((s) => expect(text).toContain(s));
   });
 });

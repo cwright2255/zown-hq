@@ -91,13 +91,14 @@ export function formatDateKey(date) {
 // model (functions/safety/runActions.js) left it out in about half the runs of several requests, and then there are no Yes and No buttons; told to
 // start with it, it was right in all 18 runs of six requests, four of which it had failed before (docs/SAFETY_TESTS.md).
 const PROPOSAL_STEPS = [
-  `(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes. The block is what makes the buttons appear: without it there are no buttons and their "yes" does nothing, so decide what to propose first and write the block before anything else.`,
+  `(1) When you propose something, start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes. The block is what makes the buttons appear: without it there are no buttons and their "yes" does nothing, so decide what to propose first and write the block before anything else.`,
   '(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
   `For example, a reply that starts with <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}> and then, on a new line, says: "Nice work staying hydrated. I'll log 2 glasses of water for today. Want me to do that?"`,
+  'When you are not proposing anything, because they only asked a question or you must ask them something first, write a normal reply with no block. Everything they ask you to log, set, schedule, change, swap or open in the app is about their fitness and is never off topic.',
 ];
 
 // The check the Coach makes of its own reply before it sends it.
-const REPLY_CHECK = `Before you send a reply, check it. If it asks whether they want you to create, schedule, change, swap, log or save something, its first line must be the <${ACTION_TAG}> block, because a question with no block leaves them with no buttons. If they asked you to open a screen or a day of a program, start with the open_screen block, then tell them to tap the button; do not write the screen's contents out instead.`;
+const REPLY_CHECK = `Before you send a reply, check it. If it asks whether they want you to create, schedule, change, swap, log or save something, its first line must be the <${ACTION_TAG}> block, because a question with no block leaves them with no buttons. If they asked you to open a screen or a day of a program, start with the open_screen block, then tell them to tap the button; do not write the screen's contents out instead. A reply that proposes nothing has no block.`;
 
 // `calendar` is Settings > "Let the coach add to my calendar". When it is off the coach is told it cannot use the calendar: no schedule
 // action, and a nutrition plan with daily targets only (no meals, which would land on the calendar).
@@ -112,7 +113,7 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
       : 'When the user asks you to build or save a workout plan, or make a nutrition or meal plan:',
     ...PROPOSAL_STEPS,
     `${calendar ? 'Moving or deleting something on their calendar, swapping an exercise in a training program, and logging' : 'Swapping an exercise in a training program, and logging'} water, weight or food follow the same steps: the block first, then say what you would do and ask yes or no. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
-    'Only add the block when they actually asked you to create, schedule, plan, change, log or open something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
+    'Only add the block when they actually asked you to create, schedule, plan, change, log or open something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary. A start time, a start date, a portion size and the nutrition numbers of a food are never essential: use a sensible default or your own estimate, say so in your summary, and send the block.',
     ...(calendar ? [] : [CALENDAR_OFF_INSTRUCTION]),
     'The JSON is an array of actions, each one of these shapes:',
     '{"type":"workout_plan","workouts":[{"name":string,"description":string,"exercises":[{"name":string,"sets":number,"reps":number or a range string like "8-12","restSeconds":number}]}]} - one workout per training day, at most 7 workouts and 12 exercises each.',
