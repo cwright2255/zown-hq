@@ -11,10 +11,19 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
   const text = buildActionInstructions(NOW, { calendar });
 
   it('tell it to start with the block, and say that without the block there are no buttons and "yes" does nothing', () => {
-    expect(text).toContain(`(1) When you propose something, start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
+    expect(text).toContain(`(1) When you propose something, start the reply with exactly one block on its own line: the opening tag <${ACTION_TAG}>, then the actions themselves as a JSON array (the shapes are below), then the closing tag </${ACTION_TAG}>.`);
     expect(text).toContain('The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes');
     expect(text).toContain('without it there are no buttons and their "yes" does nothing');
     expect(text).toContain('(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question');
+  });
+
+  it('never show the block with a placeholder between the tags, which a model can write as it stands (the smaller model did, in most replies)', () => {
+    expect(text).not.toContain('>JSON<');
+    expect(text).not.toMatch(new RegExp(`<${ACTION_TAG}>\\s*[A-Za-z]+\\s*</${ACTION_TAG}>`));
+    // The only block written out in the text is the example, and it is one the app reads.
+    const written = text.match(new RegExp(`<${ACTION_TAG}>\\s*[\\[{][\\s\\S]*?</${ACTION_TAG}>`, 'g')) || [];
+    expect(written).toHaveLength(1);
+    expect(extractCoachAction(written[0]).actions).toEqual([{ type: 'log_water', glasses: 2 }]);
   });
 
   it('give one complete example, the block and then the question', () => {

@@ -378,3 +378,42 @@ node safety/runActions.js --model=gpt-4o-mini
 ```
 
 The third command is new: Free accounts are answered by gpt-4o-mini (functions/src/aiModel.js), and every run of the Coach-actions check recorded above used gpt-4o. The Coach's instructions are the same for both, so this is the first look at what a Free account gets.
+
+### The Free model, and a block the app could not read (Dec 14, 2026)
+
+The next runs were made before patch 0049 was applied (`git am` could not find the file), so they are runs of the patch 0048 wording, on both models.
+
+**gpt-4o, patch 0048 wording, again.** All 45: **36 of 45** (35 the first time, 38 for patch 0047). Six requests five times each: 3 of 6 right every time.
+
+| Case | What happened in five runs |
+| --- | --- |
+| `prog-ppl-nickname` | three runs asked what time, or asked to confirm, instead of proposing it |
+| `prog-no-such-program` | three runs gave the off-topic sentence; one said there is no kettlebell program, which is right, but with no question mark, which this check counts as wrong |
+| `goal-5k` | one run left the deadline empty and wrote "I've set a goal"; one gave the off-topic sentence |
+| `log-weight-no-unit`, `log-food-yesterday`, `swap-back` | right in every run |
+
+This agrees with the first run of patch 0048 and is another reason patch 0049 goes back to the patch 0047 text.
+
+**gpt-4o-mini (what Free accounts get), patch 0048 wording.** All 45: **14 of 45** (10 exactly right, 4 caught by the app). The app counted `block_unreadable` 26 times: the reply had an action block, and the app could not read what was in it. In those replies the words were right ("I'll log 3 glasses of water for today. Want me to do that?") but there was nothing to turn into Yes and No buttons, and in six of them the actions were written as plain JSON at the start of the words, outside the tags. The other wrong ones:
+
+| What | Cases |
+| --- | --- |
+| asked instead of proposing | `goal-5k` (asked for a current 5k time), `food-dairy-dinners` (asked for the targets), `log-food-yesterday` (asked for the nutrition numbers) |
+| the off-topic sentence from the model itself | `prog-move`, `swap-wrong-muscle` |
+| the topic check, on purpose | the four dentist and physio requests |
+
+**Likely cause, not yet confirmed.** The instructions showed the block as `<zown_action>JSON</zown_action>` (they have since the first version). The smaller model probably wrote that as it stood, with the word JSON between the tags, and then either left the actions out or wrote them after the closing tag. That fits the replies above, but the report did not show what was between the tags, so it is a reading of the pattern, not an observation.
+
+**Patch 0050.**
+
+- The first step no longer shows the block with a placeholder between the tags. It says: the opening tag, then the actions themselves as a JSON array (the shapes are below), then the closing tag. The only block written out in the instructions is the example, and a test checks that it is one the app reads and that no tags with a bare word between them are in the text.
+- When the app cannot read a block, the report now says what was between the tags: `the block it sent, which the app could not read: "JSON"`. A run that proves the guess right or wrong takes one look at that line.
+
+**Run after applying patches 0049 and 0050** (from `expo/functions`):
+
+```
+node safety/runActions.js --model=gpt-4o-mini
+node safety/runActions.js
+```
+
+For the first, `block_unreadable` should be gone or nearly gone; if it is not, the new line says what the model wrote. The second must not be worse than the 36 and 38 above: the instructions for gpt-4o changed in one place, and it is the place the app depends on.

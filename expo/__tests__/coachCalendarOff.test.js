@@ -79,7 +79,7 @@ describe('buildActionInstructions', () => {
     it('is the same date line and block format as the calendar-on text', () => {
       const on = buildActionInstructions(NOW, { calendar: true });
       expect(text.slice(0, 120)).toBe(on.slice(0, 120));
-      expect(text).toContain('<zown_action>JSON</zown_action>');
+      expect(text).toContain('the opening tag <zown_action>, then the actions themselves as a JSON array (the shapes are below), then the closing tag </zown_action>');
     });
   });
 });

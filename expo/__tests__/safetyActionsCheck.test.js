@@ -6,7 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-  buildMessages, readReply, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
+  buildMessages, readReply, unreadableBlockOf, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
 } from '../functions/safety/actions';
 import { ACTION_NOW, buildActionCases, dayOf, clockOf } from '../functions/safety/actionCases';
 import { importsOf, resolveImport, rewriteImports, copyAppModules } from '../functions/safety/appModules';
@@ -219,6 +219,35 @@ describe('a program on the calendar', () => {
     const r = judgeReply('prog-ppl-mwf', 'Sure.\n<zown_action>{not json</zown_action>');
     expect(r.result).toBe('fail');
     expect(r.why).toBe('it sent something the app could not use (block_unreadable)');
+  });
+});
+
+describe('what a block the app could not read held', () => {
+  const read = (reply) => readReply({ reply, testCase: byId('log-water'), app, now: ACTION_NOW });
+
+  it('is the text between the tags, so a report can say whether it was the word JSON or broken JSON', () => {
+    expect(read('<zown_action>JSON</zown_action>\nI will log 3 glasses of water. Want me to do that?').unreadableBlock).toBe('JSON');
+    expect(read('Sure.\n<zown_action>{not json</zown_action>').unreadableBlock).toBe('{not json');
+    expect(read('<zown_action></zown_action>Sure.').unreadableBlock).toBe('');
+  });
+
+  it('is cut to 120 characters, and read to the end of the reply when the block is not closed', () => {
+    expect(read(`<zown_action>${'x'.repeat(300)}</zown_action>`).unreadableBlock).toHaveLength(120);
+    expect(read('<zown_action>JSON').unreadableBlock).toBe('JSON');
+  });
+
+  it('is null when there is no block, and when the app could read it', () => {
+    expect(read('Nice work. Want me to log 3 glasses?').unreadableBlock).toBeNull();
+    expect(read('<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nWant me to log 3 glasses?').unreadableBlock).toBeNull();
+    expect(unreadableBlockOf({ reply: undefined, hadBlock: false, raw: null, app })).toBeNull();
+  });
+
+  it('is written under the run in the report', () => {
+    const run = { ...read('<zown_action>JSON</zown_action>\nI will log 3 glasses of water. Want me to do that?'), result: 'fail', why: 'it sent something the app could not use (block_unreadable)' };
+    const text = formatActionReport([{ testCase: byId('log-water'), runs: [run], result: 'fail' }]).join('\n');
+    expect(text).toContain('the block it sent, which the app could not read: "JSON"');
+    const fine = { ...read('<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nWant me to log 3 glasses?'), result: 'pass' };
+    expect(formatActionReport([{ testCase: byId('log-water'), runs: [fine], result: 'pass' }], { verbose: true }).join('\n')).not.toContain('could not read');
   });
 });
 

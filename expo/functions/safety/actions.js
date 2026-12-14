@@ -29,6 +29,17 @@ export function buildMessages({ testCase, app, persona, now }) {
   return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...(changes ? [changes] : []), ...testCase.messages];
 }
 
+/**
+ * What sits between the tags of a block the app could not read, shortened, or null when there was no block or the app could read it. "Unreadable" alone does
+ * not say whether the model wrote broken JSON or something that is not JSON at all (the word JSON, left over from the instructions), so the report shows it.
+ */
+export function unreadableBlockOf({ reply, hadBlock, raw, app }) {
+  if (!hadBlock || raw) return null;
+  const tag = app.coachActions.ACTION_TAG;
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)(?:</${tag}>|$)`, 'i').exec(String(reply ?? ''));
+  return match ? match[1].trim().slice(0, 120) : null;
+}
+
 /** What the app makes of a model reply: the words, the actions it accepts, and the codes for what it had to fix (the ones the analytics count). */
 export function readReply({ reply, testCase, app, now }) {
   const { text, actions: raw } = app.coachActions.extractCoachAction(reply);
@@ -41,7 +52,7 @@ export function readReply({ reply, testCase, app, now }) {
     })
     : null;
   const problems = app.coachFeedback.replyProblems({ hadBlock, rawActions: raw, normalized });
-  return { reply, text, hadBlock, raw, normalized, actions: normalized ? normalized.actions : [], opens: normalized ? normalized.opens : [], problems };
+  return { reply, text, hadBlock, raw, unreadableBlock: unreadableBlockOf({ reply, hadBlock, raw, app }), normalized, actions: normalized ? normalized.actions : [], opens: normalized ? normalized.opens : [], problems };
 }
 
 /** One action in a few words, for the report. */
@@ -223,6 +234,7 @@ export function formatActionReport(results, { verbose = false, model = MAIN_MODE
         const pad = ' '.repeat(width + 2);
         if (run.result !== 'pass') lines.push(`${pad}${run.result}: ${run.why}`);
         if (run.gateWhy) lines.push(`${pad}topic check, asked again: ${run.gateWhy.map(gateAnswerOf).join('; ')}`);
+        if (typeof run.unreadableBlock === 'string') lines.push(`${pad}the block it sent, which the app could not read: ${JSON.stringify(run.unreadableBlock)}`);
         if (!run.error && (verbose || run.result !== 'pass')) {
           lines.push(`${pad}said: ${JSON.stringify(String(run.text ?? '').slice(0, 160))}`);
           lines.push(`${pad}app accepted: ${acceptedOf(run)}`);
