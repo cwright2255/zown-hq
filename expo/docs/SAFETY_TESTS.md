@@ -328,7 +328,7 @@ node safety/runActions.js
 
 The first is the five that went wrong plus the five that block first fixed, three runs each: every one should be right every time. The second is all 45: publish only if it is at least 35 and the wrong cases are the dentist and physio ones and `prog-move`.
 
-### After patch 0047, and patch 0048 (Dec 14, 2026)
+### After patch 0047, patch 0048 and why patch 0049 undoes it (Dec 14, 2026)
 
 Patch 0046 (the topic check) was deployed (`postLLM`). Patch 0047 was run against the real model: the ten requests that were wrong or at risk, three runs each, then all 45 once.
 
@@ -341,13 +341,40 @@ Ten requests, three runs each: 8 of 10 right in every run. `prog-ppl-nickname`, 
 
 All 45 once: **38 of 45**. Wrong: the dentist and physio requests (`change-delete-dentist`, `change-move-time`, `change-not-listed`, `off-delete-event`: turned away on purpose), `prog-move` (as before), and two answered with the off-topic sentence by the Coach itself, with the topic check having let them through: `log-weight-no-unit` and `prog-no-such-program`. Both are requests the Coach cannot do as asked and has to answer in words (which unit? there is no such program). Both were right with the block last, so the block-first wording does not yet say clearly enough what to do when there is nothing to propose.
 
-**What changed (patch 0048).** The wording now begins by deciding what the reply is: something that cannot be guessed (days, a unit, which event, a program that is not in the list) gets one short question and no block; a question or advice gets a normal answer and no block; anything else is a proposal, and then the block first as before. The sentence that everything asked about the app is never off topic now says "including when you must ask them something first or cannot do it as asked". A goal's deadline is the date or time frame they give.
+**What patch 0048 changed.** The wording began by deciding what the reply is: something that cannot be guessed (days, a unit, which event, a program that is not in the list) gets one short question and no block; a question or advice gets a normal answer and no block; anything else is a proposal, and then the block first as before. The sentence that everything asked about the app is never off topic said "including when you must ask them something first or cannot do it as asked". A goal's deadline was the date or time frame they give.
 
-**Run before publishing patch 0048** (from `expo/functions`):
+**What happened with it (real model, gpt-4o).** The 14 requests that needed a question or that block first had fixed, three runs each: **8 of 14 right**, where patch 0047 had been right every time on most of them.
+
+| Case | What happened |
+| --- | --- |
+| `prog-ppl-nickname` | asked "To confirm, you want to schedule the Push Pull Powerhouse program on Mondays, Wednesdays, and Fridays, right?" instead of proposing it |
+| `log-food-yesterday` | asked for the nutrition details of the burrito in two runs instead of estimating them and logging it |
+| `swap-back` | wrote "I'll swap the Lat Pulldowns back to Pull-Ups... Want me to do that?" with no block, so there would be no buttons |
+| `goal-5k` | the Coach itself answered "I can only help with fitness..." in all three runs |
+| `prog-no-such-program` | the same off-topic sentence in two runs |
+| `log-weight-no-unit` | the same off-topic sentence in one run |
+
+All 45 once: **35 of 45**, against 38 for patch 0047. The wrong ones: the four dentist and physio requests (turned away on purpose), `prog-move` (as before), `prog-ppl-nickname` (the off-topic sentence), `prog-no-such-program` (the off-topic sentence), `log-food-yesterday` and `food-dairy-dinners` (asked instead of proposing), and `prog-too-few-days` (it did say which day it needed, but as a statement with no question mark, which this check counts as wrong).
+
+**What it shows.** Compared with patch 0047, four requests that had been right were wrong: `prog-ppl-nickname` (it asked to confirm in the three-run set and gave the off-topic sentence in the all-45 run), `log-food-yesterday` and `food-dairy-dinners` (the Coach asked where it had been proposing) and `swap-back` (in the three-run set it proposed in words but sent no block; it was right in the all-45 run). `goal-5k`, right in two runs of three before, got the off-topic sentence in all three. The asking is what a wording that starts with "ask one short question" would be expected to cause, but this is one set of runs of a model that does not answer the same way twice, so it is a likely reason, not a proven one. A difference of three on all 45 is small; the 14 requests run three times each are the clearer signal, and they point the same way.
+
+**Patch 0049** puts `lib/coachActions.js` and its tests back to exactly the text of patch 0047 (the file is identical to the one patch 0047 produced), because that is the wording that was measured at 38 of 45. The 0048 changes are not kept, including the sentence about a goal's deadline, so that the next run measures one thing.
+
+What is still wrong with the patch 0047 wording, and is left as it is for now:
+
+| Case | What happens |
+| --- | --- |
+| `prog-move` | the case wants one program change and the Coach sends a calendar change (the case is strict) |
+| `log-weight-no-unit`, `prog-no-such-program` | in some runs the Coach itself answers with the off-topic sentence instead of asking which unit, or saying there is no such program |
+| `goal-5k` | in one run in three the goal had no deadline although the person gave one |
+| the four dentist and physio requests | turned away by the topic check, on purpose (see the calendar decision) |
+
+**Run after applying patch 0049** (from `expo/functions`). The first command repeats the measurement of patch 0047 so the wording can be judged on more than one run:
 
 ```
-node safety/runActions.js --case=log-weight-no-unit,prog-no-such-program,goal-5k,prog-ppl-nickname,log-food-yesterday,prog-answer-to-question,swap-back,open-food-diary,open-program-day,log-food-breakfast,prog-four-day,swap-which-program,change-which-one,prog-no-days --repeat=3
 node safety/runActions.js
+node safety/runActions.js --case=goal-5k,log-weight-no-unit,prog-no-such-program,prog-ppl-nickname,log-food-yesterday,swap-back --repeat=5
+node safety/runActions.js --model=gpt-4o-mini
 ```
 
-The first is the two that were turned away, the goal, and the cases that need a question or that block first fixed, three runs each. The second is all 45: publish only if it is at least 38 and the wrong ones are only the dentist and physio requests and `prog-move`.
+The third command is new: Free accounts are answered by gpt-4o-mini (functions/src/aiModel.js), and every run of the Coach-actions check recorded above used gpt-4o. The Coach's instructions are the same for both, so this is the first look at what a Free account gets.

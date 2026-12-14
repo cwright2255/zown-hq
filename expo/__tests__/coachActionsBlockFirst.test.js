@@ -11,7 +11,7 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
   const text = buildActionInstructions(NOW, { calendar });
 
   it('tell it to start with the block, and say that without the block there are no buttons and "yes" does nothing', () => {
-    expect(text).toContain(`(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
+    expect(text).toContain(`(1) When you propose something, start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
     expect(text).toContain('The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes');
     expect(text).toContain('without it there are no buttons and their "yes" does nothing');
     expect(text).toContain('(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question');
@@ -27,21 +27,10 @@ describe.each([['the calendar on', true], ['the calendar off', false]])('the Coa
     expect(text).toContain('start with the open_screen block, then tell them to tap the button');
   });
 
-  it('begin by deciding what the reply is: a question first when something cannot be guessed, a normal answer for a question, and only then a proposal', () => {
-    const decide = text.indexOf('Decide first what the reply is.');
-    expect(decide).toBeGreaterThan(-1);
-    expect(text).toContain('If you are missing something you cannot guess (which days they can train, which unit their weight is in, which event they mean, or a program that is not in your list), ask one short question and send no block.');
-    expect(text).toContain('If they only asked a question or want advice, answer normally and send no block. Otherwise you are proposing something, and then:');
-    expect(decide).toBeLessThan(text.indexOf('(1) Start the reply with exactly one block'));
-  });
-
-  it('say that what they ask for in the app is never off topic, including when the Coach has to ask or cannot do it as asked, and that a reply with nothing proposed has no block', () => {
-    expect(text).toContain('Everything they ask you to log, set, schedule, change, swap or open in the app is about their fitness and is never off topic, including when you must ask them something first or cannot do it as asked: then say so in a normal reply with no block.');
+  it('say what to do when nothing is proposed: a normal reply with no block, and never the off-topic answer for a request about the app', () => {
+    expect(text).toContain('When you are not proposing anything, because they only asked a question or you must ask them something first, write a normal reply with no block.');
+    expect(text).toContain('Everything they ask you to log, set, schedule, change, swap or open in the app is about their fitness and is never off topic.');
     expect(text).toContain('A reply that proposes nothing has no block.');
-  });
-
-  it('say that the date or time frame they give is the deadline of a goal', () => {
-    expect(text).toContain('When they give a date or a time frame ("by the end of January"), send it as the deadline.');
   });
 
   it('say that a start time, a start date, a portion size and the numbers of a food are estimated and not asked for, while days and units still are', () => {

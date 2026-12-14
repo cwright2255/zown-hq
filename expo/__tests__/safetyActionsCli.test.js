@@ -169,7 +169,7 @@ describe('node safety/runActions.js', () => {
     const log = path.join(dir, 'calls.log');
     expect(run(dir, ['--case=prog-no-days'], withKey({ FAKE_LOG: log })).status).toBe(0);
     const main = logOf(log).find((c) => !c.gate);
-    expect(main.text).toContain('(1) Start the reply with exactly one block on its own line');
+    expect(main.text).toContain('(1) When you propose something, start the reply with exactly one block on its own line');
     expect(main.text).not.toContain('(3) On a new line after the question');
     expect(run(dir, ['--block-first'], withKey()).status).toBe(2);
   });
