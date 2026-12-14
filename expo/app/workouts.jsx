@@ -21,6 +21,7 @@ import { COMMUNITY_CATEGORIES } from '@/data/communityWorkouts';
 import {
   communityWorkoutsFor, communityWorkoutMinutes, levelLabel, workoutFromCommunity, communityWorkoutId,
 } from '@/lib/communityWorkouts';
+import { allRoutines, areasLabel, routineMinutes } from '@/lib/stretchRoutines';
 
 // The plan shows this many days until the person asks for all of them.
 const PLAN_DAYS_SHOWN = 3;
@@ -47,13 +48,13 @@ function StatBox({ value, label }) {
   );
 }
 
-// The one card the My Workouts row, the Training Program row and the Community Workouts row all use, so they cannot drift apart.
-// `busy` dims it while the workout it opens is being saved.
-function WorkoutTile({ title, subtitle, details, onPress, testID, busy }) {
+// The one card the My Workouts row, the Training Program row, the Community Workouts row and the Stretch & Mobility row all use, so they
+// cannot drift apart. `busy` dims it while the workout it opens is being saved; `icon` is the picture on the tile.
+function WorkoutTile({ title, subtitle, details, onPress, testID, busy, icon = 'clipboard-outline' }) {
   return (
     <Pressable style={[styles.programCard, busy && styles.tileBusy]} onPress={onPress} testID={testID}>
       <View style={styles.programImage}>
-        <Ionicons name="clipboard-outline" size={28} color="#999" />
+        <Ionicons name={icon} size={28} color="#999" />
       </View>
       <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
       <Text style={styles.cardSubtitle} numberOfLines={1}>{subtitle}</Text>
@@ -110,6 +111,20 @@ function CommunityCard({ workout, onPress, busy }) {
       onPress={onPress}
       testID={`community-card-${workout.slug}`}
       busy={busy}
+    />
+  );
+}
+
+// A stretch routine (data/stretchRoutines.js): its length on the line under the name, then where it works. It opens the routine's page.
+function StretchCard({ routine }) {
+  return (
+    <WorkoutTile
+      title={routine.title}
+      subtitle={`${routineMinutes(routine)} min`}
+      details={[areasLabel(routine)]}
+      icon="body-outline"
+      onPress={() => router.push(`/workout/stretch/${routine.id}`)}
+      testID={`stretch-card-${routine.id}`}
     />
   );
 }
@@ -351,6 +366,19 @@ export default function WorkoutsScreen() {
               busy={openingCommunity === item.slug}
               onPress={() => openCommunityWorkout(item)}
             />
+          ))}
+        </ScrollView>
+
+        {/* Stretch & Mobility -- guided, timed routines from data/stretchRoutines.js. View All has them by focus and length. */}
+        <SectionHeader title="Stretch & Mobility" onViewAll={() => router.push('/workout/stretch')} />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.carousel}
+          testID="stretch-row"
+        >
+          {allRoutines().map((routine) => (
+            <StretchCard key={routine.id} routine={routine} />
           ))}
         </ScrollView>
 

@@ -24,6 +24,7 @@ import { formatDistanceTight, formatDistanceValue, distanceUnitLabel } from '@/l
 import { journeyById } from '@/lib/virtualJourneys';
 import JourneyFinishedCard from '@/components/JourneyFinishedCard';
 import { newestOf } from '@/lib/workoutOrder';
+import { coolDownLink } from '@/lib/stretchRoutines';
 
 function StatCard({ icon, number, label }) {
   return (
@@ -283,6 +284,7 @@ export default function WorkoutCompleteScreen() {
   const handleClose = () => {
     router.replace(isHikeCompletion || isRunCompletion ? '/running/program' : '/workouts');
   };
+  const coolDown = coolDownLink(isRunCompletion ? 'run' : isHikeCompletion ? 'hike' : 'workout');
 
   return (
     <View style={styles.container}>
@@ -416,6 +418,16 @@ export default function WorkoutCompleteScreen() {
             <Text style={styles.shareButtonText}>View route & details</Text>
           </Pressable>
         )}
+
+        {/* A stretch for afterward (app/workout/stretch): the routine for a run or a hike, the list for a workout */}
+        <Pressable
+          style={styles.shareButton}
+          onPress={() => router.push(coolDown.route)}
+          testID="cool-down-stretch"
+        >
+          <Ionicons name="body-outline" size={18} color="#000" />
+          <Text style={styles.shareButtonText}>{coolDown.label}</Text>
+        </Pressable>
 
         {/* Share to Community — real post, via store/communityStore.js */}
         <Pressable

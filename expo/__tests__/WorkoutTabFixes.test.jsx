@@ -85,10 +85,10 @@ beforeEach(() => {
 });
 
 describe('1 and 2: the order of the page', () => {
-  it('puts Quick Workout and Today\'s Session first, then Your Stats, the plan, Community Workouts, the program, My Workouts and the movements link', () => {
+  it('puts Quick Workout and Today\'s Session first, then Your Stats, the plan, Community Workouts, Stretch & Mobility, the program, My Workouts and the movements link', () => {
     mockWorkouts = [{ id: 'w1', name: 'Iron Hour', duration: 45, difficulty: 'Intermediate' }];
     const t = texts(render(<WorkoutsScreen />));
-    const order = ['Workouts', 'Quick Workout', "Today's Session", 'Your Stats', 'Recommended For You', 'Community Workouts', 'Training Program', 'My Workouts', 'Browse all movements'];
+    const order = ['Workouts', 'Quick Workout', "Today's Session", 'Your Stats', 'Recommended For You', 'Community Workouts', 'Stretch & Mobility', 'Training Program', 'My Workouts', 'Browse all movements'];
     const places = order.map((label) => t.indexOf(label));
     expect(places.every((i) => i >= 0)).toBe(true);
     expect([...places].sort((a, b) => a - b)).toEqual(places);
@@ -375,11 +375,12 @@ describe('6: Community Workouts', () => {
     expect(router.push).toHaveBeenCalledWith('/workout/community-goblet-gang');
   });
 
-  it('no longer shows the movement browser: no Browse Exercises, no search, no body-part choices, no Recent, no View All', () => {
+  it('no longer shows the movement browser: no Browse Exercises, no search, no body-part choices, no Recent, and no View All but the one for Stretch & Mobility', () => {
     const utils = render(<WorkoutsScreen />);
     const t = texts(utils);
     expect(t).not.toContain('Browse Exercises');
-    expect(t).not.toContain('View All');
+    expect(t.filter((x) => x === 'View All')).toHaveLength(1);
+    expect(t[t.indexOf('Stretch & Mobility') + 1]).toBe('View All');
     expect(t).not.toContain('Recent');
     expect(utils.queryByTestId('exercise-search')).toBeNull();
     expect(utils.queryByTestId('chip-Recent')).toBeNull();

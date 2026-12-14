@@ -132,6 +132,17 @@ describe('the Community Workouts cards', () => {
   });
 });
 
+describe('the Stretch & Mobility cards', () => {
+  it('are built the same way as a My Workouts card: the same size, picture box, title and line under it', () => {
+    const utils = render(<WorkoutsScreen />);
+    const workout = shape(utils.getByTestId('workout-card-w1'));
+    const stretch = shape(utils.getByTestId('stretch-card-after-a-run'));
+    expect(stretch.style).toEqual(workout.style);
+    expect(stretch.children.slice(0, 3)).toEqual(workout.children.slice(0, 3));
+    expect(StyleSheet.flatten(utils.getByTestId('stretch-card-after-a-run').props.style).width).toBe(160);
+  });
+});
+
 describe('the My Workouts cards', () => {
   it('still show the name, "N min · level", and open the workout when tapped', () => {
     const utils = render(<WorkoutsScreen />);
@@ -146,8 +157,8 @@ describe('the My Workouts cards', () => {
 describe('one card for both rows', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'app', 'workouts.jsx'), 'utf8');
 
-  it('is written once: all three kinds of card are made by WorkoutTile, and the card styles are used nowhere else', () => {
-    expect((source.match(/<WorkoutTile\b/g) || []).length).toBe(3); // My Workouts, Training Program, Community Workouts
+  it('is written once: all four kinds of card are made by WorkoutTile, and the card styles are used nowhere else', () => {
+    expect((source.match(/<WorkoutTile\b/g) || []).length).toBe(4); // My Workouts, Training Program, Community Workouts, Stretch & Mobility
     expect((source.match(/styles\.programCard\b/g) || []).length).toBe(1);
     expect((source.match(/styles\.programImage\b/g) || []).length).toBe(1);
   });
