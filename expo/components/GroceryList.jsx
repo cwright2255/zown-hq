@@ -8,6 +8,7 @@ import FoodIcon from '@/components/FoodIcon';
 import { useRecipeStore } from '@/store/recipeStore';
 import { formatGroceryLine, isRecipeOnList } from '@/lib/groceryList';
 import { orderItems, orderLabel, orderErrorText, trimmedNote } from '@/lib/instacartOrder';
+import { INSTACART_ORDERING_ON } from '@/lib/instacartSwitch';
 import { createOrderLink } from '@/services/instacartService';
 
 
@@ -212,7 +213,7 @@ export default function GroceryList({ visible, onClose }) {
         }
       </View>
 
-      {toOrder.length > 0 && !showRecipeSelector &&
+      {INSTACART_ORDERING_ON && toOrder.length > 0 && !showRecipeSelector &&
       <View style={styles.orderRow}>
           <Button
           testID="grocery-instacart"

@@ -10,6 +10,8 @@ jest.mock('react-native-safe-area-context', () => {
 }, { virtual: true });
 jest.mock('@/store/recipeStore', () => ({ useRecipeStore: () => global.__recipes }));
 jest.mock('@/services/instacartService', () => ({ createOrderLink: jest.fn() }));
+// The switch is read when the list is drawn, so a test can turn it off. It is on unless a test says otherwise.
+jest.mock('@/lib/instacartSwitch', () => ({ get INSTACART_ORDERING_ON() { return global.__instacartOrdering !== false; } }));
 
 import GroceryListButton from '../components/GroceryListButton';
 import { createOrderLink } from '@/services/instacartService';
@@ -39,6 +41,7 @@ const open = (extra = {}) => {
 let alert;
 let openURL;
 beforeEach(() => {
+  global.__instacartOrdering = true;
   createOrderLink.mockReset();
   createOrderLink.mockResolvedValue({ url: PAGE, count: 1, trimmed: false });
   alert = jest.spyOn(Alert, 'alert');
@@ -54,6 +57,16 @@ afterEach(() => { jest.restoreAllMocks(); });
 const press = async (utils) => {
   await act(async () => { fireEvent.press(utils.getByTestId('grocery-instacart')); });
 };
+
+describe('the Order with Instacart button, switched off', () => {
+  it('is not shown, with items still to buy, until Instacart ordering is switched on', () => {
+    global.__instacartOrdering = false;
+    const utils = open({ groceryList: [line(), line({ id: 'g2', ingredient: 'milk' })] });
+    expect(utils.queryByTestId('grocery-instacart')).toBeNull();
+    expect(utils.queryByTestId('grocery-instacart-note')).toBeNull();
+    expect(utils.queryByText(/flour/i)).toBeTruthy(); // the list itself is still there
+  });
+});
 
 describe('the Order with Instacart button', () => {
   it('is there when something is still to buy, and says what is sent', () => {

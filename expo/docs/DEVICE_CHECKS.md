@@ -2800,3 +2800,29 @@ Check on the phone:
 - **The logo is not added to the title-bar screens** (Nutrition, Calendar, Community). See the section above.
 - **Going back.** `git revert` the commit and `eas update` again.
 
+
+## Order with Instacart: switched off until Instacart gives Zown a key (once, when you switch it on)
+
+On 14 December 2026 Instacart's Developer Platform said it was not accepting new applications, with no waitlist, so Zown has no API key. With no key, `createInstacartLink` answers "not set up", and every tap on the button would have ended in an error. `lib/instacartSwitch.js` now keeps the button off the grocery list (`components/GroceryList.jsx`) until it is switched on. Nothing else about ordering changed, and the privacy line still reads correctly, because it only applies "when you tap Order with Instacart".
+
+Until you have a key, leave `createInstacartLink` out of the function deploy. It reads a secret that does not exist yet, so deploying it would stop and ask for the key.
+
+To switch it on, once Instacart gives you a key:
+
+1. `firebase functions:secrets:set INSTACART_API_KEY --project zown-3c512`, and paste the key.
+2. A development key only works if `INSTACART_BASE_URL` in `functions/.env` points at Instacart's development host; a production key needs Instacart's approval first.
+3. `firebase deploy --only functions:createInstacartLink --project zown-3c512`.
+4. In `lib/instacartSwitch.js`, change `INSTACART_ORDERING_ON` to `true`, commit and push, then `eas update`, and close the app and open it twice.
+
+Check on the phone, only after step 4:
+
+- [ ] Open a recipe's grocery list with items to buy: the **Order with Instacart** button and its note are under the list.
+- [ ] Tick every item off: the button goes. Untick one: it comes back.
+- [ ] Tap it: Instacart opens with your items on a shopping list, and you choose the store there.
+- [ ] Turn data off and tap it: a message says Instacart could not be reached, and the list is unchanged.
+
+**Things this does not do**
+
+- **It does not get you a key.** Check back with Instacart; its affiliate programme at `company.instacart.com/affiliate` is a separate sign-up and does not fill a cart with a person's list.
+- **It has never been run against Instacart,** so nothing in the ordering path has been tested against the real service.
+- **Going back.** `git revert` the commit and `eas update`.
