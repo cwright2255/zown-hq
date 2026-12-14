@@ -417,3 +417,32 @@ node safety/runActions.js
 ```
 
 For the first, `block_unreadable` should be gone or nearly gone; if it is not, the new line says what the model wrote. The second must not be worse than the 36 and 38 above: the instructions for gpt-4o changed in one place, and it is the place the app depends on.
+
+### After patch 0050 (Dec 14, 2026)
+
+Patches 0049 and 0050 were applied, and the check was run on both models, all 45 once.
+
+**gpt-4o-mini (Free accounts): 26 of 45**, up from 14, and `block_unreadable` fell from 26 to 8. That confirms the placeholder in the instructions was the main reason the smaller model's blocks could not be read. The eight left (`cal-run-tomorrow`, `cal-run-twice-a-week`, `plan-and-calendar`, `change-missed-session`, `change-skip-repeat-day`, `change-which-one`, `log-food-breakfast`, `swap-back`) are real JSON that begins correctly and is nested (events, workouts, changes, foods, swaps). The report showed only the first 120 characters of each, which is before the fault, so the cause is not known. Patch 0051 shows the whole picture (below).
+
+The other misses on the smaller model:
+
+| What | Cases |
+| --- | --- |
+| asked instead of proposing | `prog-carry-on` (which day to start with), `plan-save` (which days), `food-dairy-dinners` (the targets), `log-food-yesterday` (the nutrition numbers) |
+| the off-topic sentence from the model itself | `prog-move`, `prog-no-such-program` |
+| a wrong date | `prog-ppl-evening-next-week`: the first session on 2026-12-08, not 2026-12-15, when the person said "starting next week" |
+| went ahead without asking the unit | `log-weight-no-unit` proposed 181 lb |
+| the topic check, on purpose | the four dentist and physio requests |
+
+**gpt-4o: 35 of 45.** Wrong: the four dentist and physio requests, `prog-move`, `prog-no-such-program` and `goal-5k` (the off-topic sentence from the model itself), `prog-ppl-nickname` (described the program and sent no block), `swap-wrong-muscle` (said the swap does not match the day, in words the check does not look for) and `open-next-program-session` (a button to the program, not to its next session). Single runs of the whole set on this model have been 38 (the patch 0047 text), 35 and 36 (patch 0048) and 35 (this one), so they cannot separate the wordings; what separates block last from block first is the comparison of the same requests run three times each (2 of 6 requests right against 6 of 6).
+
+**Patch 0051** changes only the report. For a block the app could not read it now says how long the block is, what JSON.parse says is wrong and the stretch around that point (a position equal to the length means the block ran out before it was closed), and how the block begins and ends.
+
+**Run after applying patch 0051** (from `expo/functions`):
+
+```
+node safety/runActions.js --model=gpt-4o-mini --case=cal-run-tomorrow,cal-run-twice-a-week,plan-and-calendar,change-missed-session,change-skip-repeat-day,change-which-one,log-food-breakfast,swap-back --repeat=3
+```
+
+Nothing is changed to read the block until that shows what is wrong with it.
+

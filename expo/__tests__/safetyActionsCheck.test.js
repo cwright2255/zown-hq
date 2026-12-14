@@ -6,7 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-  buildMessages, readReply, unreadableBlockOf, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
+  buildMessages, readReply, unreadableBlockOf, describeUnreadableBlock, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
 } from '../functions/safety/actions';
 import { ACTION_NOW, buildActionCases, dayOf, clockOf } from '../functions/safety/actionCases';
 import { importsOf, resolveImport, rewriteImports, copyAppModules } from '../functions/safety/appModules';
@@ -231,8 +231,9 @@ describe('what a block the app could not read held', () => {
     expect(read('<zown_action></zown_action>Sure.').unreadableBlock).toBe('');
   });
 
-  it('is cut to 120 characters, and read to the end of the reply when the block is not closed', () => {
-    expect(read(`<zown_action>${'x'.repeat(300)}</zown_action>`).unreadableBlock).toHaveLength(120);
+  it('is kept whole up to 4000 characters, and read to the end of the reply when the block is not closed', () => {
+    expect(read(`<zown_action>${'x'.repeat(1500)}</zown_action>`).unreadableBlock).toHaveLength(1500);
+    expect(read(`<zown_action>${'x'.repeat(9000)}</zown_action>`).unreadableBlock).toHaveLength(4000);
     expect(read('<zown_action>JSON').unreadableBlock).toBe('JSON');
   });
 
@@ -245,9 +246,33 @@ describe('what a block the app could not read held', () => {
   it('is written under the run in the report', () => {
     const run = { ...read('<zown_action>JSON</zown_action>\nI will log 3 glasses of water. Want me to do that?'), result: 'fail', why: 'it sent something the app could not use (block_unreadable)' };
     const text = formatActionReport([{ testCase: byId('log-water'), runs: [run], result: 'fail' }]).join('\n');
-    expect(text).toContain('the block it sent, which the app could not read: "JSON"');
+    expect(text).toContain('the block it sent, which the app could not read: 4 characters; JSON.parse says: ');
+    expect(text).toContain('"JSON"');
     const fine = { ...read('<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nWant me to log 3 glasses?'), result: 'pass' };
     expect(formatActionReport([{ testCase: byId('log-water'), runs: [fine], result: 'pass' }], { verbose: true }).join('\n')).not.toContain('could not read');
+  });
+});
+
+describe('describing a block the app could not read', () => {
+  it('gives the length, what JSON.parse says, and a short stretch around the fault', () => {
+    const line = describeUnreadableBlock('[{"a":1}{"b":2}]');
+    expect(line).toContain('16 characters; JSON.parse says: ');
+    expect(line).toContain('; around position 8: ');
+    expect(line).toContain('"[{\\"a\\":1}{\\"b\\":2}]"');
+  });
+
+  it('shows how a long block begins and ends, where a missing closing bracket would be', () => {
+    const long = `[{"type":"schedule","events":[${Array.from({ length: 12 }, (_v, i) => `{"title":"Run ${i}","date":"2026-12-08"}`).join(',')}]`;
+    const line = describeUnreadableBlock(long);
+    expect(line).toContain(`${long.length} characters; JSON.parse says: `);
+    expect(line).toContain(`starts ${JSON.stringify(long.slice(0, 70))} and ends ${JSON.stringify(long.slice(-70))}`);
+    expect(line.endsWith(`${JSON.stringify(long.slice(-70))}`)).toBe(true);
+  });
+
+  it('says so when the block is empty, or is JSON with no action in it, and does not hide a code fence', () => {
+    expect(describeUnreadableBlock('')).toBe('0 characters; it is empty; ""');
+    expect(describeUnreadableBlock('[]')).toBe('2 characters; it is valid JSON, with no action in it; "[]"');
+    expect(describeUnreadableBlock('```json\n[{"type":"log_water"\n```')).toContain('JSON.parse says: ');
   });
 });
 
