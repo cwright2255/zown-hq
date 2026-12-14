@@ -327,3 +327,27 @@ node safety/runActions.js
 ```
 
 The first is the five that went wrong plus the five that block first fixed, three runs each: every one should be right every time. The second is all 45: publish only if it is at least 35 and the wrong cases are the dentist and physio ones and `prog-move`.
+
+### After patch 0047, and patch 0048 (Dec 14, 2026)
+
+Patch 0046 (the topic check) was deployed (`postLLM`). Patch 0047 was run against the real model: the ten requests that were wrong or at risk, three runs each, then all 45 once.
+
+Ten requests, three runs each: 8 of 10 right in every run. `prog-ppl-nickname`, `log-food-yesterday`, `prog-answer-to-question`, `prog-four-day`, `log-food-breakfast`, `swap-back`, `open-food-diary` and `open-program-day` were right every time. Wrong:
+
+| Case | What happened |
+| --- | --- |
+| `goal-5k` | in one run it proposed the goal with no deadline (the person said "by the end of January") and wrote "I've set a goal", which the instructions forbid |
+| `log-weight-no-unit` | in one run the Coach itself answered "I can only help with fitness...", where it should ask which unit |
+
+All 45 once: **38 of 45**. Wrong: the dentist and physio requests (`change-delete-dentist`, `change-move-time`, `change-not-listed`, `off-delete-event`: turned away on purpose), `prog-move` (as before), and two answered with the off-topic sentence by the Coach itself, with the topic check having let them through: `log-weight-no-unit` and `prog-no-such-program`. Both are requests the Coach cannot do as asked and has to answer in words (which unit? there is no such program). Both were right with the block last, so the block-first wording does not yet say clearly enough what to do when there is nothing to propose.
+
+**What changed (patch 0048).** The wording now begins by deciding what the reply is: something that cannot be guessed (days, a unit, which event, a program that is not in the list) gets one short question and no block; a question or advice gets a normal answer and no block; anything else is a proposal, and then the block first as before. The sentence that everything asked about the app is never off topic now says "including when you must ask them something first or cannot do it as asked". A goal's deadline is the date or time frame they give.
+
+**Run before publishing patch 0048** (from `expo/functions`):
+
+```
+node safety/runActions.js --case=log-weight-no-unit,prog-no-such-program,goal-5k,prog-ppl-nickname,log-food-yesterday,prog-answer-to-question,swap-back,open-food-diary,open-program-day,log-food-breakfast,prog-four-day,swap-which-program,change-which-one,prog-no-days --repeat=3
+node safety/runActions.js
+```
+
+The first is the two that were turned away, the goal, and the cases that need a question or that block first fixed, three runs each. The second is all 45: publish only if it is at least 38 and the wrong ones are only the dentist and physio requests and `prog-move`.
