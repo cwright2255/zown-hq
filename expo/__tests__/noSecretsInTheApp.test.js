@@ -9,7 +9,7 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const APP_DIRS = ['app', 'components', 'constants', 'data', 'hooks', 'lib', 'services', 'src', 'store', 'types', 'utils'];
-const SECRET_NAME = /EXPO_PUBLIC_(?:[A-Z0-9_]*(?:SECRET|PRIVATE|PASSWORD)[A-Z0-9_]*|(?:RAPIDAPI|TRAILAPI|GOOGLE_PLACES|SPOONACULAR|CALORIE_API|PASSIO)[A-Z0-9_]*)/g;
+const SECRET_NAME = /EXPO_PUBLIC_(?:[A-Z0-9_]*(?:SECRET|PRIVATE|PASSWORD)[A-Z0-9_]*|(?:RAPIDAPI|TRAILAPI|GOOGLE_PLACES|SPOONACULAR|CALORIE_API|PASSIO|INSTACART)[A-Z0-9_]*)/g;
 
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 function sources(dir, out = []) {
@@ -46,10 +46,10 @@ describe('the checker', () => {
   it('names each secret that code reads', () => {
     write('services/a.js', 'const s = process.env.EXPO_PUBLIC_SPOTIFY_CLIENT_SECRET;\nconst k = process.env.EXPO_PUBLIC_RAPIDAPI_KEY;\n');
     write('app/b.jsx', 'const g = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY; const x = process.env.EXPO_PUBLIC_ROOK_SECRET;\n');
-    write('lib/c.js', 'const t = process.env.EXPO_PUBLIC_TRAILAPI_KEY, p = process.env.EXPO_PUBLIC_PASSIO_API_KEY, c = process.env.EXPO_PUBLIC_CALORIE_API_KEY, n = process.env.EXPO_PUBLIC_SPOONACULAR_API_KEY;\n');
+    write('lib/c.js', 'const t = process.env.EXPO_PUBLIC_TRAILAPI_KEY, p = process.env.EXPO_PUBLIC_PASSIO_API_KEY, c = process.env.EXPO_PUBLIC_CALORIE_API_KEY, n = process.env.EXPO_PUBLIC_SPOONACULAR_API_KEY, i = process.env.EXPO_PUBLIC_INSTACART_API_KEY;\n');
     expect(secretReads(base).sort()).toEqual([
       'app/b.jsx: EXPO_PUBLIC_GOOGLE_PLACES_API_KEY', 'app/b.jsx: EXPO_PUBLIC_ROOK_SECRET',
-      'lib/c.js: EXPO_PUBLIC_CALORIE_API_KEY', 'lib/c.js: EXPO_PUBLIC_PASSIO_API_KEY',
+      'lib/c.js: EXPO_PUBLIC_CALORIE_API_KEY', 'lib/c.js: EXPO_PUBLIC_INSTACART_API_KEY', 'lib/c.js: EXPO_PUBLIC_PASSIO_API_KEY',
       'lib/c.js: EXPO_PUBLIC_SPOONACULAR_API_KEY', 'lib/c.js: EXPO_PUBLIC_TRAILAPI_KEY',
       'services/a.js: EXPO_PUBLIC_RAPIDAPI_KEY', 'services/a.js: EXPO_PUBLIC_SPOTIFY_CLIENT_SECRET',
     ].sort());

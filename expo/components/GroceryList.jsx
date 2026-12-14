@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, Linking } from 'react-native';
 import { Check, X, ShoppingCart, Trash2, Plus } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 
@@ -7,6 +7,8 @@ import Button from '@/components/Button';
 import FoodIcon from '@/components/FoodIcon';
 import { useRecipeStore } from '@/store/recipeStore';
 import { formatGroceryLine, isRecipeOnList } from '@/lib/groceryList';
+import { orderItems, orderLabel, orderErrorText, trimmedNote } from '@/lib/instacartOrder';
+import { createOrderLink } from '@/services/instacartService';
 
 
 export default function GroceryList({ visible, onClose }) {
@@ -20,6 +22,7 @@ export default function GroceryList({ visible, onClose }) {
 
   const [selectedRecipes, setSelectedRecipes] = useState([]);
   const [showRecipeSelector, setShowRecipeSelector] = useState(false);
+  const [ordering, setOrdering] = useState(false);
 
   useEffect(() => {
     // Bring the saved list back from the phone the first time it is opened.
@@ -56,6 +59,26 @@ export default function GroceryList({ visible, onClose }) {
     setShowRecipeSelector(false);
     setSelectedRecipes([]);
     Alert.alert('Added', 'The ingredients are on your grocery list.');
+  };
+
+  // Order what is still to buy through Instacart: the person picks a store and checks out there (lib/instacartOrder.js).
+  const toOrder = orderItems(groceryList);
+  const handleOrder = async () => {
+    if (ordering) return;
+    if (toOrder.length === 0) {
+      Alert.alert('Nothing to order', 'Everything on your list is ticked off.');
+      return;
+    }
+    setOrdering(true);
+    try {
+      const { url, count, trimmed } = await createOrderLink(toOrder);
+      await Linking.openURL(url);
+      if (trimmed) Alert.alert('Part of your list', trimmedNote(count));
+    } catch (e) {
+      Alert.alert('Could not open Instacart', orderErrorText(e));
+    } finally {
+      setOrdering(false);
+    }
   };
 
   const handleClearList = () => {
@@ -189,6 +212,20 @@ export default function GroceryList({ visible, onClose }) {
         }
       </View>
 
+      {toOrder.length > 0 && !showRecipeSelector &&
+      <View style={styles.orderRow}>
+          <Button
+          testID="grocery-instacart"
+          title="Order with Instacart"
+          onPress={handleOrder}
+          loading={ordering} />
+
+          <Text testID="grocery-instacart-note" style={styles.orderNote}>
+            Sends the names and amounts of the {orderLabel(groceryList)} you still need to Instacart. You pick the store and check out there.
+          </Text>
+        </View>
+      }
+
       {showRecipeSelector ?
       <View style={styles.recipeSelectorContainer}>
           <Text style={styles.selectorTitle}>Select Recipes</Text>
@@ -302,6 +339,16 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1
+  },
+  orderRow: {
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+    gap: 8
+  },
+  orderNote: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.text.secondary
   },
   content: {
     flex: 1

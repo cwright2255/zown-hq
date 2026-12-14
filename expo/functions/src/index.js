@@ -20,6 +20,7 @@ import { runUnlocks, claimTier } from './unlocks.js';
 import { settleExpiredDuels, countsNow } from './duelSettle.js';
 import { numberInRange, trailServiceId, placePhotoName, foodSearchText } from './proxyInput.js';
 import { trimUsdaFoods } from './usdaFoods.js';
+import { instacartBody, instacartLink } from './instacartList.js';
 import { trimBrowseResults } from './recipeBrowseTrim.js';
 import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
 import { readRecipe } from './recipeReply.js';
@@ -991,6 +992,49 @@ export const lookupCalorieApiBarcode = onCall(
 
     const data = await res.json();
     return { found: true, ...data };
+  }
+);
+
+// Order the grocery list through Instacart. The phone sends the lines it still has to buy; this asks Instacart's Developer Platform for a
+// shopping list page and sends back only its address, which the phone opens (the person picks a store and checks out on Instacart).
+// The key is Instacart's API key, held here as a secret and never in the app: firebase functions:secrets:set INSTACART_API_KEY.
+// A development key only works on Instacart's development host, so INSTACART_BASE_URL (functions/.env) can name it while testing;
+// anything else, or nothing, is the production host. What goes to Instacart is built in instacartList.js, from the lines alone.
+const INSTACART_API_KEY = defineSecret('INSTACART_API_KEY');
+const INSTACART_PRODUCTION_URL = 'https://connect.instacart.com';
+const INSTACART_DEVELOPMENT_URL = 'https://connect.dev.instacart.tools';
+
+export const createInstacartLink = onCall(
+  { secrets: [INSTACART_API_KEY], region: 'us-central1', maxInstances: 10, timeoutSeconds: 20 },
+  async (req) => {
+    requireAuth(req.auth);
+    const body = instacartBody(req.data?.items);
+    if (body === null) throw new HttpsError('invalid-argument', 'items required');
+    const key = INSTACART_API_KEY.value();
+    if (!key) throw new HttpsError('failed-precondition', 'Instacart is not set up on the server');
+    const base = process.env.INSTACART_BASE_URL === INSTACART_DEVELOPMENT_URL ? INSTACART_DEVELOPMENT_URL : INSTACART_PRODUCTION_URL;
+
+    let res;
+    try {
+      res = await fetch(`${base}/idp/v1/products/products_link`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body.request),
+      });
+    } catch {
+      console.warn('[createInstacartLink] could not be reached');
+      throw new HttpsError('unavailable', 'Instacart could not be reached');
+    }
+    if (!res.ok) {
+      console.warn('[createInstacartLink] request failed', { status: res.status });
+      throw new HttpsError('internal', `Instacart request failed: ${res.status}`);
+    }
+    const url = instacartLink(await res.json().catch(() => null));
+    if (url === null) {
+      console.warn('[createInstacartLink] no usable link in the answer');
+      throw new HttpsError('internal', 'Instacart sent no link');
+    }
+    return { url, count: body.count, trimmed: body.trimmed };
   }
 );
 
