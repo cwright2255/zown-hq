@@ -2805,7 +2805,7 @@ Check on the phone:
 
 On 14 December 2026 Instacart's Developer Platform said it was not accepting new applications, with no waitlist, so Zown has no API key. With no key, `createInstacartLink` answers "not set up", and every tap on the button would have ended in an error. `lib/instacartSwitch.js` now keeps the button off the grocery list (`components/GroceryList.jsx`) until it is switched on. Nothing else about ordering changed, and the privacy line still reads correctly, because it only applies "when you tap Order with Instacart".
 
-Until you have a key, leave `createInstacartLink` out of the function deploy. It reads a secret that does not exist yet, so deploying it would stop and ask for the key.
+The function deploy checks every secret the code declares, even when you deploy only some of the functions. With no value for `INSTACART_API_KEY` in Secret Manager, every deploy stops with "Cloud Secret Manager has no latest version of the secret defined by param INSTACART_API_KEY". Until you have a key, put a placeholder in it once: `firebase functions:secrets:set INSTACART_API_KEY --project zown-3c512`, and type `not-set-yet` when it asks for the value. Then deploy the other functions as usual and leave `createInstacartLink` out of the deploy, so nothing reads the placeholder. Step 1 below replaces it with the real key.
 
 To switch it on, once Instacart gives you a key:
 
