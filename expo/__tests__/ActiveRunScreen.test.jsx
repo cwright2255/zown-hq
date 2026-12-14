@@ -55,6 +55,7 @@ import ActiveRunScreen from '../app/running/active';
 import { useRunTrackerStore } from '../store/runTrackerStore';
 import { trackedMs } from '../lib/runTracker';
 import { getSessionIntervals } from '../data/runningPrograms';
+import { easeIntervals } from '../lib/runningAdapt';
 import { useSettingsStore } from '../store/settingsStore';
 
 beforeEach(() => { useSettingsStore.setState({ units: 'metric' }); });
@@ -101,6 +102,7 @@ describe('ActiveRunScreen', () => {
     global.__runningStore = {
       endRun: jest.fn((uid, data) => (data.duration >= 10 ? { id: 'run-1', ...data } : null)),
       completeProgramSession: jest.fn(),
+      recordProgramEffort: jest.fn(),
     };
     store().reset();
     Location.requestForegroundPermissionsAsync.mockClear();
@@ -549,6 +551,113 @@ describe('ActiveRunScreen', () => {
       expect(endRun.mock.calls[0][1].duration).toBeLessThanOrEqual(total + 1);
       expect(completeProgramSession).toHaveBeenCalledWith('c25k', expect.any(Number), 'u1');
       expect(global.__router.replace).toHaveBeenCalledTimes(1);
+    });
+
+    describe('plans that adapt', () => {
+      const endFromMenu = (utils) => {
+        fireEvent.press(utils.getByTestId('run-menu-button'));
+        fireEvent.press(utils.getByText('End Run'));
+      };
+
+      it('remembers how a finished session went, for the next one to follow', async () => {
+        await mount();
+        await tick(total - 5);
+        for (let i = 0; i < 10; i += 1) await tick(1);
+        const { recordProgramEffort } = global.__runningStore;
+        expect(recordProgramEffort).toHaveBeenCalledTimes(1);
+        expect(recordProgramEffort).toHaveBeenCalledWith('c25k', {
+          runId: 'run-1', week: 1, sessionIndex: 0, at: expect.any(String), fraction: 1, counted: true,
+        }, 'u1');
+        expect(Number.isNaN(Date.parse(recordProgramEffort.mock.calls[0][1].at))).toBe(false);
+      });
+
+      it('remembers a session that was ended early as not counted, with how much was done', async () => {
+        const utils = await mount();
+        await tick(300);
+        endFromMenu(utils);
+        fireEvent.press(utils.getByTestId('run-end-anyway'));
+        const { recordProgramEffort, completeProgramSession } = global.__runningStore;
+        expect(completeProgramSession).not.toHaveBeenCalled();
+        expect(recordProgramEffort).toHaveBeenCalledTimes(1);
+        expect(recordProgramEffort.mock.calls[0][1]).toMatchObject({
+          runId: 'run-1', week: 1, sessionIndex: 0, counted: false, fraction: Math.round((300 / total) * 100) / 100,
+        });
+      });
+
+      it('remembers nothing for a free run', async () => {
+        global.__params = {};
+        const utils = await mount();
+        await tick(20);
+        endFromMenu(utils);
+        expect(global.__runningStore.endRun).toHaveBeenCalledTimes(1);
+        expect(global.__runningStore.recordProgramEffort).not.toHaveBeenCalled();
+      });
+
+      it('remembers nothing when the run was too short to be saved', async () => {
+        const utils = await mount();
+        await tick(5);
+        endFromMenu(utils);
+        fireEvent.press(utils.getByTestId('run-end-anyway'));
+        expect(global.__runningStore.endRun).toHaveBeenCalledTimes(1);
+        expect(global.__runningStore.recordProgramEffort).not.toHaveBeenCalled();
+      });
+
+      it('still saves the run and credits the session when the store has no way to remember', async () => {
+        delete global.__runningStore.recordProgramEffort;
+        await mount();
+        await tick(total - 5);
+        for (let i = 0; i < 10; i += 1) await tick(1);
+        expect(global.__runningStore.endRun).toHaveBeenCalledTimes(1);
+        expect(global.__runningStore.completeProgramSession).toHaveBeenCalledTimes(1);
+        expect(global.__addExp).toHaveBeenCalledTimes(1);
+      });
+
+      it('runs the easier plan it was given: shorter, and the session ends when that plan ends', async () => {
+        global.__params = { programId: 'c25k', week: '1', sessionIndex: '0', ease: '1' };
+        const easier = easeIntervals(intervals, 1);
+        const easierTotal = easier.reduce((sum, i) => sum + i.seconds, 0);
+        expect(easierTotal).not.toBe(total);
+        await mount();
+        await tick(easierTotal - 5);
+        expect(global.__runningStore.endRun).not.toHaveBeenCalled();
+        for (let i = 0; i < 10; i += 1) await tick(1);
+        const { endRun, completeProgramSession, recordProgramEffort } = global.__runningStore;
+        expect(endRun).toHaveBeenCalledTimes(1);
+        expect(endRun.mock.calls[0][1].duration).toBeGreaterThanOrEqual(easierTotal);
+        expect(endRun.mock.calls[0][1].duration).toBeLessThanOrEqual(easierTotal + 1);
+        expect(completeProgramSession).toHaveBeenCalledWith('c25k', expect.any(Number), 'u1');
+        // measured against the plan that was run, not the written one
+        expect(recordProgramEffort.mock.calls[0][1]).toMatchObject({ fraction: 1, counted: true });
+      });
+
+      it('shows the eased first interval', async () => {
+        global.__params = { programId: 'c25k', week: '1', sessionIndex: '0', ease: '2' };
+        const easier = easeIntervals(intervals, 2);
+        const utils = await mount();
+        expect(utils.getByText(easier[0].cue.toUpperCase())).toBeTruthy();
+        // the first run is shorter than the written one, and the walk is called when the shorter run is over
+        expect(easier[0].seconds).toBeLessThan(intervals[0].seconds);
+        await tick(easier[0].seconds - 2);
+        expect(Speech.speak).not.toHaveBeenCalled();
+        await tick(3);
+        expect(Speech.speak).toHaveBeenCalledTimes(1);
+        expect(Speech.speak.mock.calls[0][0]).toMatch(/Walk now/);
+      });
+
+      it('runs the written plan when ease is missing, zero or nonsense', async () => {
+        for (const ease of [undefined, '0', 'abc', '-3']) {
+          global.__runningStore.endRun.mockClear();
+          store().reset();
+          global.__params = { programId: 'c25k', week: '1', sessionIndex: '0', ...(ease === undefined ? {} : { ease }) };
+          const utils = await mount();
+          await tick(total - 5);
+          expect(global.__runningStore.endRun).not.toHaveBeenCalled();
+          for (let i = 0; i < 10; i += 1) await tick(1);
+          expect(global.__runningStore.endRun).toHaveBeenCalledTimes(1);
+          expect(global.__runningStore.endRun.mock.calls[0][1].duration).toBeGreaterThanOrEqual(total);
+          utils.unmount();
+        }
+      });
     });
 
     describe('ending early', () => {

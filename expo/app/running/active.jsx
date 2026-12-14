@@ -25,6 +25,7 @@ import { useUserStore } from '@/store/userStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { radarService } from '@/services/radarService';
 import { getSessionIntervals, getProgramWeek } from '@/data/runningPrograms';
+import { easeIntervals, clampEase, fractionDone } from '@/lib/runningAdapt';
 import { useRunTrackerStore } from '@/store/runTrackerStore';
 import { startTracking, stopTracking } from '@/services/runTracking';
 import {
@@ -90,7 +91,7 @@ export default function ActiveRunScreen() {
   const raceKind = !programId && activity === 'run' ? params.raceKind : null;
   const race = useMemo(() => currentRace(raceKind), [raceKind]); // null unless it names a race
 
-  const { endRun, completeProgramSession } = useRunningStore();
+  const { endRun, completeProgramSession, recordProgramEffort } = useRunningStore();
   const { addExpActivity } = useExpStore();
   const { user } = useUserStore();
   const endedRef = useRef(false);
@@ -104,9 +105,12 @@ export default function ActiveRunScreen() {
   // in the UI but there were no voice cues anywhere for it to control).
   // The countdown now follows the run's moving time (the tracker), so it
   // stays right when the screen is off and stops while the run is paused.
+  // `ease` (0 to 2) comes from the session screen when the plan was made a little easier for this person (lib/runningAdapt.js);
+  // 0, or nothing, runs the session as written.
+  const ease = clampEase(params.ease);
   const programIntervals = useMemo(
-    () => (programId && weekNumber ? getSessionIntervals(programId, weekNumber, sessionIndex) : null),
-    [programId, weekNumber, sessionIndex],
+    () => (programId && weekNumber ? easeIntervals(getSessionIntervals(programId, weekNumber, sessionIndex), ease) : null),
+    [programId, weekNumber, sessionIndex, ease],
   );
   const programWeek = programId && weekNumber ? getProgramWeek(programId, weekNumber) : null;
   const isProgramRun = !!programIntervals;
@@ -328,6 +332,17 @@ export default function ActiveRunScreen() {
         if (countsForProgram) {
           completeProgramSession(programId, programWeek.sessionsPerWeek, user?.uid);
         }
+        // How it went, counted or not, so the next session can follow it (lib/runningAdapt.js).
+        if (isProgramRun && programWeek) {
+          recordProgramEffort?.(programId, {
+            runId: completed.id,
+            week: weekNumber,
+            sessionIndex,
+            at: new Date().toISOString(),
+            fraction: fractionDone(plannedSeconds(programIntervals), summary.duration),
+            counted: countsForProgram,
+          }, user?.uid);
+        }
         addExpActivity?.({
           id: Date.now().toString(),
           type: 'running',
@@ -348,7 +363,7 @@ export default function ActiveRunScreen() {
       console.warn('Failed to save run:', e?.message);
     }
     router.replace(`/workout/complete?type=run&runId=${savedRunId}${finishedJourneys ? `&journeys=${finishedJourneys}` : ''}`);
-  }, [router, endRun, addExpActivity, user, isProgramRun, programWeek, programIntervals, programId, weekNumber, sessionIndex, completeProgramSession, activity, units]);
+  }, [router, endRun, addExpActivity, user, isProgramRun, programWeek, programIntervals, programId, weekNumber, sessionIndex, completeProgramSession, recordProgramEffort, activity, units]);
 
   // End Run from the menu or the pause panel. Ending a program session before
   // it has counted would quietly lose the credit, so stop the clock and ask.

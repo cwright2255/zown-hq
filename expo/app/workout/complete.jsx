@@ -23,6 +23,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { formatDistanceTight, formatDistanceValue, distanceUnitLabel } from '@/lib/distanceUnits';
 import { journeyById } from '@/lib/virtualJourneys';
 import JourneyFinishedCard from '@/components/JourneyFinishedCard';
+import ProgramFeelCard from '@/components/ProgramFeelCard';
 import { newestOf } from '@/lib/workoutOrder';
 import { coolDownLink } from '@/lib/stretchRoutines';
 
@@ -394,6 +395,9 @@ export default function WorkoutCompleteScreen() {
             ))}
           </ScrollView>
         </View>
+
+        {/* A run that was a session of a running program: how it felt, so the next session follows it (lib/runningAdapt.js) */}
+        {isRunCompletion && savedRunId && <ProgramFeelCard runId={savedRunId} uid={user?.uid} />}
 
         {/* The route, pace and splits of the run that was just saved */}
         {isRunCompletion && lastRun && lastRun.id !== undefined && (

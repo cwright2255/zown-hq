@@ -20,13 +20,16 @@
 // making that text genuinely invisible (same color as its own
 // background) regardless of what that token actually resolved to.
 
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
 import { getProgram, getProgramWeek, getSessionIntervals } from '@/data/runningPrograms';
+import { useRunningStore } from '@/store/runningStore';
+import { easeFor, easeIntervals } from '@/lib/runningAdapt';
 
 function formatMinSec(totalSeconds) {
   const m = Math.floor(totalSeconds / 60);
@@ -42,7 +45,15 @@ export default function RunningSessionDetailScreen() {
 
   const program = getProgram(programId);
   const week = getProgramWeek(programId, weekNumber);
-  const intervals = getSessionIntervals(programId, weekNumber, sessionIndex);
+  const written = getSessionIntervals(programId, weekNumber, sessionIndex);
+
+  // The plan follows the person (lib/runningAdapt.js): when the last session was ended early or felt hard, the one they are up to
+  // has less running in it, and this screen says why. They can always run it as written.
+  const { programProgress } = useRunningStore();
+  const adapt = easeFor(programProgress && programProgress[programId], weekNumber, sessionIndex);
+  const [asWritten, setAsWritten] = useState(false);
+  const ease = written && !asWritten ? adapt.steps : 0;
+  const intervals = easeIntervals(written, ease);
 
   const audioCuesDefault = params.audioCues !== 'false';
 
@@ -52,6 +63,7 @@ export default function RunningSessionDetailScreen() {
       params: {
         programId, week: String(weekNumber), sessionIndex: String(sessionIndex),
         audioCues: String(audioCuesDefault),
+        ...(ease > 0 ? { ease: String(ease) } : {}),
       },
     });
   };
@@ -80,6 +92,26 @@ export default function RunningSessionDetailScreen() {
           Session {sessionIndex + 1} of {week.sessionsPerWeek} • {formatMinSec(totalSeconds)} total
           {runSeconds > 0 && `, ${formatMinSec(runSeconds)} running`}
         </Text>
+
+        {written && adapt.steps > 0 && (
+          <View style={styles.adaptCard} testID="adapt-card">
+            <View style={styles.adaptHeader}>
+              <Ionicons name="options-outline" size={18} color="#000" />
+              <Text style={styles.adaptTitle}>{asWritten ? 'Plan as written' : 'Adjusted for you'}</Text>
+            </View>
+            <Text style={styles.adaptText} testID="adapt-reason">
+              {asWritten ? 'You chose to run this session exactly as the program has it.' : adapt.reason}
+            </Text>
+            <Pressable
+              onPress={() => setAsWritten((v) => !v)}
+              hitSlop={8}
+              accessibilityRole="button"
+              testID="adapt-toggle"
+            >
+              <Text style={styles.adaptLink}>{asWritten ? 'Use the adjusted plan' : 'Run it as written'}</Text>
+            </Pressable>
+          </View>
+        )}
 
         {intervals ? (
           <View style={styles.card}>
@@ -130,6 +162,11 @@ const styles = StyleSheet.create({
   intervalText: { flex: 1, color: '#000', fontSize: 14, fontWeight: '600' },
   intervalDuration: { color: '#999', fontSize: 13 },
   distanceGoal: { color: '#000', fontSize: 24, fontWeight: '700' },
+  adaptCard: { backgroundColor: '#F5F5F5', borderRadius: 14, padding: 16, marginBottom: 12 },
+  adaptHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  adaptTitle: { color: '#000', fontSize: 14, fontWeight: '700' },
+  adaptText: { color: '#444', fontSize: 13, lineHeight: 19 },
+  adaptLink: { color: '#000', fontSize: 13, fontWeight: '700', marginTop: 10, textDecorationLine: 'underline' },
   // Real fix: this screen's path (/running/session/[id], two segments)
   // doesn't match app/_layout.jsx's nav-bar exclusion regex for
   // /running/ (which only excludes single-segment paths), so the bottom

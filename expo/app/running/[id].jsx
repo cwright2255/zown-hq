@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRunningStore } from '@/store/runningStore';
 import { useUserStore } from '@/store/userStore';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
+import { suggestionFor } from '@/lib/runningAdapt';
 
 function summarizeIntervals(intervals) {
   const runIv = intervals.find((iv) => iv.type === 'run');
@@ -107,6 +108,9 @@ export default function RunPreviewScreen() {
     + (progress?.completedSessionIndexes?.length || 0);
   const progressPercent = totalSessions > 0 ? Math.min(100, Math.round((completedSessions / totalSessions) * 100)) : 0;
 
+  // A change of week the plan offers after a long break, hard sessions in a row or easy ones (lib/runningAdapt.js). The person decides.
+  const suggestion = hasStarted ? suggestionFor(progress, { now: Date.now(), weekCount }) : null;
+
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -162,6 +166,40 @@ export default function RunPreviewScreen() {
             </View>
             <View style={styles.progressTrack}>
               <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+            </View>
+          </View>
+        )}
+
+        {suggestion && (
+          <View style={styles.section}>
+            <View style={styles.suggestCard} testID="program-suggestion">
+              <View style={styles.suggestHeader}>
+                <Ionicons name="options-outline" size={18} color="#000" />
+                <Text style={styles.suggestTitle}>
+                  {suggestion.kind === 'ahead' ? 'Ready for more?' : 'Ease back in?'}
+                </Text>
+              </View>
+              <Text style={styles.suggestText} testID="program-suggestion-text">{suggestion.text}</Text>
+              <View style={styles.suggestActions}>
+                <Pressable
+                  style={styles.suggestPrimary}
+                  onPress={() => useRunningStore.getState().moveProgramToWeek(programId, suggestion.toWeek, user?.uid)}
+                  accessibilityRole="button"
+                  testID="program-suggestion-accept"
+                >
+                  <Text style={styles.suggestPrimaryText}>
+                    {suggestion.kind === 'ahead' ? `Move up to week ${suggestion.toWeek}` : `Go back to week ${suggestion.toWeek}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => useRunningStore.getState().dismissProgramSuggestion(programId, suggestion.key, user?.uid)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  testID="program-suggestion-dismiss"
+                >
+                  <Text style={styles.suggestSecondaryText}>Keep my plan</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         )}
@@ -277,6 +315,15 @@ const styles = StyleSheet.create({
   progressCount: { fontSize: 14, color: '#999' },
   progressTrack: { height: 6, borderRadius: 3, backgroundColor: '#E5E5E5', overflow: 'hidden' },
   progressFill: { height: 6, borderRadius: 3, backgroundColor: '#000' },
+
+  suggestCard: { backgroundColor: '#F5F5F5', borderRadius: 14, padding: 16 },
+  suggestHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  suggestTitle: { fontSize: 15, fontWeight: '700', color: '#000' },
+  suggestText: { fontSize: 13, lineHeight: 19, color: '#444' },
+  suggestActions: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 12 },
+  suggestPrimary: { backgroundColor: '#000', borderRadius: 18, paddingHorizontal: 16, paddingVertical: 9 },
+  suggestPrimaryText: { fontSize: 13, fontWeight: '700', color: '#FFF' },
+  suggestSecondaryText: { fontSize: 13, fontWeight: '700', color: '#000', textDecorationLine: 'underline' },
 
   coachCard: { backgroundColor: '#F5F5F5', borderRadius: 14, padding: 16, marginTop: 10 },
   coachDesc: { fontSize: 13, color: '#666' },

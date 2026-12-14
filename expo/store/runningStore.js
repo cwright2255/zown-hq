@@ -7,6 +7,7 @@ import { RUNNING_PROGRAMS as STATIC_RUNNING_PROGRAMS } from '@/data/runningProgr
 import {
   MAX_SAVED_RUNS, newestRuns, fitRunsToSize, buildSavedRun, shouldSaveRun, personalRecords, summarizeRuns,
 } from '../lib/runStats';
+import { cleanHistory, addEffort, rateEffort } from '../lib/runningAdapt';
 
 export const useRunningStore = create(
   persist(
@@ -41,7 +42,9 @@ export const useRunningStore = create(
       // user has started, and how far through it they are. Real content
       // lives in data/runningPrograms.js, not duplicated here.
       activeProgramId: null,
-      programProgress: {}, // { [programId]: { currentWeek, completedSessionIndexes: [] } }
+      // { [programId]: { currentWeek, completedSessionIndexes: [], history?, movedAt?, dismissedSuggestion? } }
+      // history, movedAt and dismissedSuggestion are what lib/runningAdapt.js reads to adapt the plan.
+      programProgress: {},
       favoriteProgramIds: [],
 
       loadRuns: async (uid) => {
@@ -126,11 +129,68 @@ export const useRunningStore = create(
             programProgress: {
               ...s.programProgress,
               [programId]: advancesWeek
-                ? { currentWeek: progress.currentWeek + 1, completedSessionIndexes: [] }
+                ? { ...progress, currentWeek: progress.currentWeek + 1, completedSessionIndexes: [] }
                 : { ...progress, completedSessionIndexes },
             },
           };
         });
+        get()._persist(uid);
+      },
+
+      // --- Plans that adapt (lib/runningAdapt.js) ---
+
+      // Remembers how a program session went: { runId, week, sessionIndex, at, fraction, counted }. Called when a program
+      // session ends, whether or not it counted. Needs the program to have been started (there is nothing to attach it to
+      // otherwise).
+      recordProgramEffort: (programId, entry, uid) => {
+        const progress = get().programProgress[programId];
+        if (!progress) return;
+        const history = addEffort(cleanHistory(progress), entry);
+        set((s) => ({
+          programProgress: { ...s.programProgress, [programId]: { ...s.programProgress[programId], history } },
+        }));
+        get()._persist(uid);
+      },
+
+      // What the person said about a session afterward: 'easy', 'right' or 'hard'.
+      rateProgramSession: (programId, runId, felt, uid) => {
+        const progress = get().programProgress[programId];
+        if (!progress) return;
+        const history = rateEffort(cleanHistory(progress), runId, felt);
+        set((s) => ({
+          programProgress: { ...s.programProgress, [programId]: { ...s.programProgress[programId], history } },
+        }));
+        get()._persist(uid);
+      },
+
+      // The person accepting a suggestion to go to another week. The rest of the saved progress stays; sessions from before the
+      // move stop counting toward further suggestions.
+      moveProgramToWeek: (programId, week, uid) => {
+        const progress = get().programProgress[programId];
+        const target = Math.floor(Number(week));
+        if (!progress || !Number.isFinite(target) || target < 1) return;
+        set((s) => ({
+          programProgress: {
+            ...s.programProgress,
+            [programId]: {
+              ...s.programProgress[programId],
+              currentWeek: target,
+              completedSessionIndexes: [],
+              movedAt: new Date().toISOString(),
+              dismissedSuggestion: null,
+            },
+          },
+        }));
+        get()._persist(uid);
+      },
+
+      // The person turning a suggestion down. It stays quiet until something new happens.
+      dismissProgramSuggestion: (programId, key, uid) => {
+        const progress = get().programProgress[programId];
+        if (!progress || typeof key !== 'string' || !key) return;
+        set((s) => ({
+          programProgress: { ...s.programProgress, [programId]: { ...s.programProgress[programId], dismissedSuggestion: key } },
+        }));
         get()._persist(uid);
       },
 
