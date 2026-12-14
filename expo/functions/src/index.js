@@ -26,6 +26,7 @@ import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
 import { readRecipe } from './recipeReply.js';
 import { NUTRITION_EVIDENCE_NOTES } from './nutritionKnowledge.js';
 import { recoveryDay } from './recoveryDay.js';
+import { stravaDays, stravaActivities, eventsIn, onlyStrava, withoutStrava } from './stravaActivities.js';
 import { sanitizeTrainingState, trainingStateText } from './trainingState.js';
 import { getSpotifyAppToken as fetchSpotifyAppToken } from './spotifyAppToken.js';
 import { checkFeature, tierOf, takeAiQuota, takeDailyCap, giveBackAiQuota, aiRequestPlan, NUTRITION_DAILY_CAP, INSTAGRAM_DAILY_CAP } from './aiQuota.js';
@@ -613,13 +614,15 @@ export const getRookRecoveryData = onCall(
     const sleepData = sleepRes.status === 204 ? null : await sleepRes.json();
     const physicalData = physicalRes.status === 204 ? null : await physicalRes.json();
 
-    const sleepHr = sleepData?.sleep_health?.summary?.sleep_summary?.heart_rate;
-    const sleepScores = sleepData?.sleep_health?.summary?.sleep_summary?.scores;
-    const sleepDuration = sleepData?.sleep_health?.summary?.sleep_summary?.duration;
-    const physicalHr = physicalData?.physical_health?.summary?.physical_summary?.heart_rate;
-    const sourcesUsed = sleepData?.sleep_health?.summary?.sleep_summary?.metadata?.sources_of_data_array
-      || physicalData?.physical_health?.summary?.physical_summary?.metadata?.sources_of_data_array
-      || [];
+    // Strava's data is for the athlete's own Strava screen only (stravaActivities.js), so a reading that comes only from Strava is ignored:
+    // recovery goes on to the Coach and the Today brief.
+    const sleepSources = sleepData?.sleep_health?.summary?.sleep_summary?.metadata?.sources_of_data_array;
+    const physicalSources = physicalData?.physical_health?.summary?.physical_summary?.metadata?.sources_of_data_array;
+    const sleepHr = onlyStrava(sleepSources) ? undefined : sleepData?.sleep_health?.summary?.sleep_summary?.heart_rate;
+    const sleepScores = onlyStrava(sleepSources) ? undefined : sleepData?.sleep_health?.summary?.sleep_summary?.scores;
+    const sleepDuration = onlyStrava(sleepSources) ? undefined : sleepData?.sleep_health?.summary?.sleep_summary?.duration;
+    const physicalHr = onlyStrava(physicalSources) ? undefined : physicalData?.physical_health?.summary?.physical_summary?.heart_rate;
+    const sourcesUsed = withoutStrava(sleepSources || physicalSources || []);
 
     if (!sleepHr && !physicalHr) return null;
 
@@ -664,6 +667,54 @@ export const getRookSdkCredentials = onCall(
       // this when the app actually moves to a production ROOK account.
       environment: 'sandbox',
     };
+  }
+);
+
+// The signed-in person's Strava activities, through ROOK, for the Strava activities screen (app/strava-activities.jsx) and nothing else.
+// Strava's API agreement lets an app show a person's Strava data to that person only, so this returns the activities to the caller and
+// forgets them: nothing is written to Firestore, nothing about an activity is logged (only a status code when ROOK refuses), and no other
+// function reads them. They are not counted for XP, challenges or leaderboards, and the Coach never sees them (stravaActivities.js).
+// ROOK answers one day per request, so the app sends the days it wants (up to 31, 14 at a time). Seeing them is part of Pro, as
+// connecting Strava is.
+export const getRookActivities = onCall(
+  { secrets: [ROOK_CLIENT_UUID, ROOK_CLIENT_SECRET], region: 'us-central1', maxInstances: 10, timeoutSeconds: 60 },
+  async (req) => {
+    const uid = requireAuth(req.auth);
+    await requireFeature(uid, 'wearableSync');
+    const days = stravaDays(req.data?.days);
+    if (days.length === 0) throw new HttpsError('invalid-argument', 'days required');
+    const headers = rookBasicAuthHeader();
+
+    const events = [];
+    let failedDays = 0;
+    let lastStatus = 0;
+    for (let i = 0; i < days.length; i += 7) {
+      const answers = await Promise.all(days.slice(i, i + 7).map(async (day) => {
+        try {
+          const res = await fetch(
+            `${ROOK_API_BASE}/v2/processed_data/physical_health/events/activity?user_id=${encodeURIComponent(uid)}&date=${day}`,
+            { headers }
+          );
+          // 204: nothing for that day. 422: a day ROOK has no data for, or a person it does not know (not connected yet). Neither is a failure.
+          if (res.status === 204 || res.status === 422) return { events: [] };
+          if (!res.ok) return { status: res.status };
+          return { events: eventsIn(await res.json()) };
+        } catch {
+          return { status: 0 };
+        }
+      }));
+      for (const answer of answers) {
+        if (answer.events) events.push(...answer.events);
+        else { failedDays += 1; lastStatus = answer.status; }
+      }
+    }
+
+    if (failedDays === days.length) {
+      console.warn('[getRookActivities] request failed', { status: lastStatus });
+      if (lastStatus === 0) throw new HttpsError('unavailable', 'ROOK could not be reached');
+      throw new HttpsError('internal', `ROOK activity request failed: ${lastStatus}`);
+    }
+    return { activities: stravaActivities(events), failedDays };
   }
 );
 

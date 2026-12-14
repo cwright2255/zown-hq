@@ -1,5 +1,7 @@
 // What the "Order with Instacart" button sends and says (lib/instacartOrder.js) and how the app asks for the page (services/instacartService.js).
 import { MOST_LINES, orderItems, orderLabel, isInstacartUrl, orderErrorText, trimmedNote } from '../lib/instacartOrder';
+import * as callProxyModule from '../services/callProxy';
+import { createOrderLink } from '../services/instacartService';
 import { MOST_ITEMS } from '../functions/src/instacartList.js';
 
 const line = (extra) => ({ id: 'g1', ingredient: 'flour', amount: 2, unit: 'cup', recipes: ['Pancakes'], recipeIds: ['r1'], checked: false, category: 'Grains & Bread', ...extra });
@@ -106,15 +108,11 @@ describe('the limit', () => {
 });
 
 describe('createOrderLink', () => {
-  let createOrderLink;
+  // callProxy is replaced on the module itself rather than with jest.mock: another test file that loads the real service first would
+  // leave this file's mock unused, depending on the order the files run in.
   let callProxy;
-  beforeEach(() => {
-    jest.resetModules();
-    jest.doMock('@/services/callProxy', () => ({ callProxy: jest.fn() }), { virtual: true });
-    callProxy = require('@/services/callProxy').callProxy;
-    ({ createOrderLink } = require('../services/instacartService'));
-  });
-  afterEach(() => { jest.dontMock('@/services/callProxy'); });
+  beforeEach(() => { callProxy = jest.spyOn(callProxyModule, 'callProxy'); });
+  afterEach(() => { callProxy.mockRestore(); });
 
   const items = [{ name: 'flour', quantity: 2, unit: 'cup' }, { name: 'salt', quantity: null, unit: '' }];
   const PAGE = 'https://www.instacart.com/store/shopping_lists/1234';

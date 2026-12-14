@@ -70,6 +70,7 @@ export default function PrivacyPolicy() {
         <Text style={styles.bulletItem}>• <Text style={styles.bold}>Our 3D body-model service</Text>: your height, weight, gender, body-fat estimate and waist and hip measurements, to draw your body model.</Text>
         <Text style={styles.bulletItem}>• <Text style={styles.bold}>Spotify and Apple Music</Text>: only if you connect them, to control playback.</Text>
         <Text style={styles.bulletItem}>• <Text style={styles.bold}>Apple Health and ROOK</Text>: only if you connect them, to bring in health and wearable data you choose to share.</Text>
+        <Text style={styles.bulletItem}>• <Text style={styles.bold}>Strava, through ROOK</Text>: only if you connect it, and only when you open Strava activities, we ask ROOK for your Strava activities and show them to you. They are not saved on our servers, shared, or used for XP, challenges, leaderboards or Coach Z.</Text>
         <Text style={styles.bulletItem}>• <Text style={styles.bold}>Instacart</Text>: only when you tap Order with Instacart, the names and amounts of the grocery items you still need, to build the shopping page you are sent to. Your name and account are not sent; once you open the page, Instacart's own privacy policy applies.</Text>
 
         <Text style={styles.sectionTitle}>5. What Other Users Can See</Text>

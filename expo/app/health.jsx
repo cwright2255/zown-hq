@@ -321,7 +321,7 @@ export default function HealthScreen() {
         <View style={h.card}>
           <Text style={s.syncTitle}>Connect Your Device</Text>
           <Text style={s.syncSubtitle}>
-            Sync real heart rate, HRV, and sleep data from Garmin, Fitbit, WHOOP, Oura, Polar, Withings, Dexcom, or Strava.
+            Sync real heart rate, HRV, and sleep data from Garmin, Fitbit, WHOOP, Oura, Polar, Withings, or Dexcom. Strava shows your activities on their own screen.
           </Text>
           <Pressable style={s.syncBtn} onPress={() => router.push('/rook-connect')}>
             <Text style={s.syncBtnText}>Manage Devices</Text>

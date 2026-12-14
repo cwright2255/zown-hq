@@ -234,6 +234,7 @@ function RootLayoutInner() {
         <Stack.Screen name="messages" />
         <Stack.Screen name="messages/[id]" />
         <Stack.Screen name="rook-connect" />
+        <Stack.Screen name="strava-activities" />
         <Stack.Screen name="leaderboard" />
         <Stack.Screen name="recipes" />
         <Stack.Screen name="auth/login" />

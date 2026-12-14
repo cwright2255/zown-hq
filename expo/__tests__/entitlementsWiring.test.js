@@ -166,6 +166,8 @@ describe('the functions that enforce the plan', () => {
     const between = (from, to) => index.slice(index.indexOf(`export const ${from}`), index.indexOf(`export const ${to}`));
     expect(between('getRookAuthorizerUrl', 'getRookConnectedSources')).toMatch(/requireAuth\(req\.auth\);(?:\s*\/\/[^\n]*)*\s*await requireFeature\(uid, 'wearableSync'\);/);
     expect(between('getRookRecoveryData', 'getRookSdkCredentials')).toMatch(/requireAuth\(req\.auth\);\s*await requireFeature\(uid, 'wearableSync'\);/);
+    // Seeing the Strava activities (the athlete's own screen) is part of Pro, as connecting Strava is.
+    expect(index.slice(index.indexOf('export const getRookActivities'), index.indexOf('const CADENCE_GUIDANCE'))).toMatch(/requireAuth\(req\.auth\);\s*await requireFeature\(uid, 'wearableSync'\);/);
     expect(between('getRookConnectedSources', 'revokeRookDataSource')).not.toContain('requireFeature');
     expect(between('revokeRookDataSource', 'getRookRecoveryData')).not.toContain('requireFeature');
   });

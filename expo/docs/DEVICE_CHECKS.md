@@ -2721,3 +2721,48 @@ Check on the phone:
 - **It cannot start a workout.** It opens the screen; you tap Start.
 - **A swap follows the program's id, the day's place in it and the program's own exercise name.** If a later update changes the exercises of a day, a swap whose exercise is no longer there does nothing; if an update reorders the days, the swap stays with the day now in that place.
 - **Going back.** `git revert` the commit and `eas update` again. Swaps already saved stay in your account's `users/<uid>/data/programChanges` document and are not shown by the older version; delete that document in the console to clear them.
+
+## Strava activities, through ROOK, for the person who connected them (once: the functions first, then the update)
+
+If you connect Strava in ROOK (Settings, Wearable Devices, or Manage Devices on Health), the app can now show your Strava activities on their own screen, `app/strava-activities.jsx`, for you only. Two parts, and the screen needs both:
+
+1. `firebase deploy --only functions:getRookActivities,functions:getRookRecoveryData --project zown-3c512` (`getRookActivities` is new; `getRookRecoveryData` now ignores readings that come only from Strava).
+2. `eas update --branch main --environment production --message "Strava activities"` (from inside `expo/`; put your own words in the message), then close the app completely and open it twice.
+
+The privacy page also has one new line. Deploy it once, after the last patch that changes it: `cd site && firebase deploy --only hosting --project zown-3c512` (from inside `expo/`).
+
+Before any of this can work, ROOK needs a Strava connection of your own. ROOK's Strava page says it needs a Strava developer account on the paid Standard Tier, set up in the ROOK dashboard. That is yours to do, not something the app can do.
+
+What it does:
+
+- **Where.** Settings, Wearable Devices (the "Connect Health Data" screen): when Strava is connected, an "Activities" link sits beside Disconnect. It opens "Strava activities", a list of the last 14 days by day, with "Show earlier" for 14 more days at a time (up to 6 pages).
+- **What a row shows.** The type, the time of day, the distance in your unit (km or mi), the time, the pace for runs, walks and hikes, calories and the average heart rate when Strava sent them.
+- **Who sees it.** Only the person signed in. The function asks ROOK for that person's own id; it takes no id from the app. It needs Pro, like connecting a wearable.
+- **Where it is kept.** Nowhere. The phone holds the list in memory while the screen is open, and the function stores and logs nothing. Closing the screen empties it.
+- **What it stays out of.** The Coach, the Today brief, XP, challenges, leaderboards, shares and the recovery numbers. `__tests__/stravaStaysApart.test.js` checks that no file in those areas can reach the Strava code.
+- **Strava's name.** The screen says "Powered by Strava" in text and uses no Strava logo.
+
+Check on the phone:
+
+- [ ] Settings, Wearable Devices, with Strava not connected: the Strava row says "Shows your Strava activities, for you only. It adds no heart rate, HRV or sleep." and there is no Activities link.
+- [ ] Connect Strava through ROOK. The row now shows Disconnect and an **Activities** link.
+- [ ] Tap Activities. The screen is "Strava activities", with the line "Only you can see these. Zown does not use them for XP, challenges, leaderboards, sharing or Coach Z." and the days under it, newest first.
+- [ ] Compare the last run or ride with Strava itself: the day, the start time, the distance, the time and the calories match. The pace is only on runs, walks and hikes.
+- [ ] Switch your distance unit in Settings and come back: the distances change between km and mi.
+- [ ] Tap **Show earlier**: 14 more days appear below, and the button goes away after the sixth page.
+- [ ] Pull down to refresh: the list reloads and a new Strava activity shows up.
+- [ ] Do an activity in Strava that is a run. Check that it does not appear on Today, in the Coach's answers (ask "what did I do this week?"), in your XP or streak, on a leaderboard, or in anything you can share.
+- [ ] Open Health and Recovery: the sleep and heart numbers do not change because Strava is connected.
+- [ ] Turn Wi-Fi and data off and open the screen: it says it could not reach ROOK, with **Try again**. Turn data on and tap **Try again**: the list loads.
+- [ ] On a free plan: the screen says it needs Pro, with **See plans**.
+- [ ] Disconnect Strava in ROOK: the Activities link goes.
+- [ ] Settings, Privacy Policy: the Strava line is there. After the hosting deploy, the same line is on the public privacy page.
+
+**Things this does not do**
+
+- **It has never been run against ROOK.** The field names come from ROOK's API reference. Whether Strava events arrive marked as Strava, and how a day with nothing comes back, are checked in the code against that reference and not against a real account. If the list is empty with Strava connected, look at what ROOK returns first.
+- **It uses the ROOK sandbox address,** the same as the other ROOK functions in the app. Move all of them together when you go to production.
+- **It does not add a "View on Strava" link.** ROOK gives no Strava activity id, so there is nothing to link to. Check Strava's brand guide before a store release.
+- **Strava activities that reach the app another way are not changed.** If Strava writes to Apple Health and Apple Health is imported, those runs still count as they did. This change does not touch that path.
+- **It shows activities and nothing else.** ROOK's Strava connection has no heart-rate series, HRV or sleep.
+- **Going back.** `git revert` the commit, `firebase deploy` the two functions again, and `eas update`. Nothing is saved anywhere, so there is nothing to undo in the database.

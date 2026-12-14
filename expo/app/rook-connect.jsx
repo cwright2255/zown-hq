@@ -37,6 +37,10 @@ import { planRedirect } from '@/lib/upgradePrompt';
 // (functions/src/index.js's getRookAuthorizerUrl).
 const PROVIDERS = ['Garmin', 'Oura', 'Polar', 'Fitbit', 'Withings', 'Whoop', 'Dexcom', 'Strava'];
 
+// What Strava brings, said under its row: its activities, on their own screen. It gives no heart rate, HRV or sleep, so it adds nothing to
+// recovery (functions/src/stravaActivities.js).
+const STRAVA_NOTE = 'Shows your Strava activities, for you only. It adds no heart rate, HRV or sleep.';
+
 function normalizeSource(item) {
   return {
     name: item.data_source ?? item.source ?? item.name ?? 'Unknown',
@@ -199,19 +203,29 @@ export default function RookConnectScreen() {
           <Text style={styles.emptyText}>No devices connected yet.</Text>
         ) : (
           connectedSources.filter((s) => s.authorized).map((s) => (
-            <View key={s.name} style={styles.sourceRow}>
-              <View style={styles.sourceInfo}>
-                <Ionicons name="checkmark-circle" size={18} color={colors.green} />
-                <Text style={styles.sourceName}>{s.name}</Text>
+            <View key={s.name}>
+              <View style={styles.sourceRow}>
+                <View style={styles.sourceInfo}>
+                  <Ionicons name="checkmark-circle" size={18} color={colors.green} />
+                  <Text style={styles.sourceName}>{s.name}</Text>
+                </View>
+                <View style={styles.sourceActions}>
+                  {s.name === 'Strava' && (
+                    <Pressable testID="rook-strava-activities" accessibilityRole="button" onPress={() => router.push('/strava-activities')}>
+                      <Text style={styles.linkText}>Activities</Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => handleDisconnect(s.name)}
+                    disabled={revoking === s.name}
+                  >
+                    <Text style={styles.disconnectText}>
+                      {revoking === s.name ? 'Removing…' : 'Disconnect'}
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
-              <Pressable
-                onPress={() => handleDisconnect(s.name)}
-                disabled={revoking === s.name}
-              >
-                <Text style={styles.disconnectText}>
-                  {revoking === s.name ? 'Removing…' : 'Disconnect'}
-                </Text>
-              </Pressable>
+              {s.name === 'Strava' && <Text testID="rook-strava-note" style={styles.providerNote}>{STRAVA_NOTE}</Text>}
             </View>
           ))
         )}
@@ -219,16 +233,19 @@ export default function RookConnectScreen() {
         <Text style={styles.sectionTitle}>Available</Text>
         {locked && <Text testID="wearables-locked" style={styles.lockedText}>Wearable sync is part of Pro. Apple Health stays free.</Text>}
         {PROVIDERS.filter((p) => !connectedNames.has(p)).map((provider) => (
-          <View key={provider} style={styles.sourceRow}>
-            <Text style={styles.sourceName}>{provider}</Text>
-            <PrimaryButton
-              title={connecting === provider ? 'Connecting…' : (locked ? 'Upgrade' : 'Connect')}
-              onPress={() => handleConnect(provider)}
-              loading={connecting === provider}
-              disabled={connecting != null && connecting !== provider}
-              fullWidth={false}
-              style={styles.connectBtn}
-            />
+          <View key={provider}>
+            <View style={styles.sourceRow}>
+              <Text style={styles.sourceName}>{provider}</Text>
+              <PrimaryButton
+                title={connecting === provider ? 'Connecting…' : (locked ? 'Upgrade' : 'Connect')}
+                onPress={() => handleConnect(provider)}
+                loading={connecting === provider}
+                disabled={connecting != null && connecting !== provider}
+                fullWidth={false}
+                style={styles.connectBtn}
+              />
+            </View>
+            {provider === 'Strava' && <Text testID="rook-strava-note" style={styles.providerNote}>{STRAVA_NOTE}</Text>}
           </View>
         ))}
       </ScrollView>
@@ -250,5 +267,8 @@ const styles = StyleSheet.create({
   sourceInfo: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   sourceName: { ...typography.body, color: colors.text },
   disconnectText: { ...typography.bodySmall, color: colors.red },
+  sourceActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  linkText: { ...typography.bodySmall, color: colors.text, fontWeight: '600' },
+  providerNote: { ...typography.bodySmall, color: colors.textSecondary, paddingBottom: spacing.sm },
   connectBtn: { height: 40, paddingHorizontal: spacing.lg },
 });
