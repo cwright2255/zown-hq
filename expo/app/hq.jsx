@@ -841,8 +841,8 @@ export default function HQScreen() {
         {/* Zown logo */}
         <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 12 }}>
           <Image
-            source={require('@/assets/branding/zown-logo-512.png')}
-            style={{ width: 120, height: 36 }}
+            source={require('@/assets/branding/zown-wordmark.png')}
+            style={{ width: 140, height: 35 }}
             resizeMode="contain"
           />
         </View>
