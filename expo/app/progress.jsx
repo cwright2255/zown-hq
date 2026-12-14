@@ -10,7 +10,7 @@ import PromptModal from '@/components/PromptModal';
 import React, { useState, useEffect, useRef } from 'react';
 import { router } from 'expo-router';
 import { View, Text, StyleSheet, ScrollView,
-  RefreshControl, Image, Platform, Alert } from 'react-native';
+  RefreshControl, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useHealthStore } from '@/store/healthStore';
@@ -27,6 +27,7 @@ import { useActivityStreak } from '@/services/streakService';
 import { LEVEL_CAP } from '@/lib/xpRules';
 import { trackedGoalUpdates } from '@/lib/goalTracking';
 import { monthlyTotals, weekStrip, weekSummary } from '@/lib/progressInsights';
+import ZownLogo from '@/components/ZownLogo';
 // WEIGHT_DATA_LIVE removed - now sourced from useWeightLogStore (real Firestore data)
 // GOALS_LIVE removed - now sourced from useGoalsStore (real Firestore data)
 // MEASUREMENTS removed - now sourced from real scan data (waist/hip/shoulder are the only measurements bodyCompositionService.js actually computes)
@@ -187,7 +188,7 @@ return (
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }>
-        <View style={s.logoRow}><Image source={require('@/assets/branding/zown-logo-512.png')} style={s.logo} resizeMode="contain" /></View>
+        <ZownLogo />
         <Text style={s.pageTitle}>Progress</Text>
 
         <ProgressWeekCard summary={week} strip={strip} streak={streak.current} />
@@ -283,7 +284,6 @@ return (
 
 const s = StyleSheet.create({
   safe:{flex:1,backgroundColor:'#FFFFFF'}, scroll:{flex:1}, scrollContent:{paddingBottom:100},
-  logoRow:{alignItems:'center',marginTop:8,marginBottom:12}, logo:{width:120,height:36},
   pageTitle:{fontSize:24,fontWeight:'800',color:'#000',paddingHorizontal:20,marginBottom:8},
   sectionTitle:{fontSize:18,fontWeight:'700',color:'#000',paddingHorizontal:20,marginTop:16,marginBottom:10},
   sectionRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingHorizontal:20,marginTop:16,marginBottom:10},

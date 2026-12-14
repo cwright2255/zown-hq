@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Image } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,7 @@ import { JOURNEYS } from '@/lib/virtualJourneys';
 import { useVirtualChallengeStore } from '@/store/virtualChallengeStore';
 import VirtualRaceCard from '@/components/VirtualRaceCard';
 import JourneyCard from '@/components/JourneyCard';
+import ZownLogo from '@/components/ZownLogo';
 
 
 
@@ -96,13 +97,7 @@ export default function RunningScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Zown logo */}
-        <View style={styles.logoRow}>
-          <Image
-            source={require('@/assets/branding/zown-logo-512.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-        </View>
+        <ZownLogo />
 
         {/* Page title */}
         <Text style={styles.pageTitle}>Running</Text>
@@ -193,15 +188,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 100,
-  },
-  logoRow: {
-    alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 12,
-  },
-  logo: {
-    width: 120,
-    height: 36,
   },
   pageTitle: {
     fontSize: 24,

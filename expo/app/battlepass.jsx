@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, FlatList, Pressable, Image, Platform, Dimensions, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, FlatList, Pressable, Platform, Dimensions, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +25,7 @@ import { premiumRewardAt } from '@/lib/premiumRewards';
 import { outcomeAlert } from '@/lib/premiumRewardText';
 import BadgeMedal from '@/components/BadgeMedal';
 import PremiumRewards from '@/components/PremiumRewards';
+import ZownLogo from '@/components/ZownLogo';
 
 const SEASON_START = new Date('2026-06-01T00:00:00');
 const SEASON_LENGTH_DAYS = 90;
@@ -228,7 +229,7 @@ export default function BattlePassScreen(){
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={s.logoRow}><Image source={require('@/assets/branding/zown-logo-512.png')} style={s.logo} resizeMode="contain" /></View>
+        <ZownLogo />
 
         <View style={s.banner}>
           <Text style={s.seasonLabel}>SEASON 1</Text>
@@ -332,7 +333,6 @@ export default function BattlePassScreen(){
 
 const s = StyleSheet.create({
   safe:{flex:1,backgroundColor:'#FFFFFF'}, scroll:{flex:1}, scrollContent:{paddingBottom:100},
-  logoRow:{alignItems:'center',marginTop:8,marginBottom:12}, logo:{width:120,height:36},
   banner:{backgroundColor:'#000',borderRadius:16,marginHorizontal:20,padding:20,marginBottom:20},
   seasonLabel:{fontSize:12,color:'#999',textTransform:'uppercase',letterSpacing:2},
   seasonTitle:{fontSize:28,fontWeight:'900',color:'#FFF',marginTop:4},

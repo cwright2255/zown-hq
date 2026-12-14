@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Dimensions, Platform, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Dimensions, Platform, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import ZownLogo from '@/components/ZownLogo';
 
 
 
@@ -90,9 +91,7 @@ export default function ShopScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Logo */}
-        <View style={styles.logoRow}>
-          <Image source={require('@/assets/branding/zown-logo-512.png')} style={styles.logo} resizeMode="contain" />
-        </View>
+        <ZownLogo />
 
         {/* Header row */}
         <View style={styles.headerRow}>
@@ -172,8 +171,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 100 },
-  logoRow: { alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  logo: { width: 120, height: 36 },
 
   /* Header */
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 16 },

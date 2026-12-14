@@ -36,6 +36,7 @@ import KitchenSheet from '@/components/recipes/KitchenSheet';
 import CollectionSheet from '@/components/recipes/CollectionSheet';
 import PromptModal from '@/components/PromptModal';
 import { collectionsOfRecipe, nameProblemMessage, recipesInCollection } from '@/lib/recipeCollections';
+import ZownLogo from '@/components/ZownLogo';
 
 const NAV_BAR_CLEARANCE = Platform.OS === 'ios' ? 120 : 110;
 
@@ -563,6 +564,7 @@ export default function RecipesScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }>
+        <ZownLogo style={{ marginBottom: 4 }} />
         <View style={s.pageTitleRow}>
           <Text style={s.pageTitleText}>Recipes</Text>
           <GroceryListButton />

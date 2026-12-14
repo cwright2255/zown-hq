@@ -1,7 +1,7 @@
 import EmptyState from '@/src/components/EmptyState';
 import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView,
-  RefreshControl, Pressable, Image, Platform } from 'react-native';
+  RefreshControl, Pressable, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useWorkoutStore } from '@/store/workoutStore';
@@ -12,6 +12,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { formatDistance, paceIn, paceUnitLabel } from '@/lib/distanceUnits';
 import { activityStreak, sessionsOf } from '@/lib/activity';
 import PaywallGate from '@/components/PaywallGate';
+import ZownLogo from '@/components/ZownLogo';
 
 /* -- Real calendar boundaries, same logic already proven correct in
    store/challengeStore.js / functions/src/index.js's generateChallenges
@@ -404,9 +405,7 @@ function AnalysisScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }>
         {/* Logo */}
-        <View style={styles.logoRow}>
-          <Image source={require('@/assets/branding/zown-logo-512.png')} style={styles.logo} resizeMode="contain" />
-        </View>
+        <ZownLogo />
 
         <Text style={styles.pageTitle}>Analysis</Text>
 
@@ -588,8 +587,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 100 },
-  logoRow: { alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  logo: { width: 120, height: 36 },
   pageTitle: { fontSize: 24, fontWeight: '800', color: '#000', paddingHorizontal: 20 },
 
   /* Filters */

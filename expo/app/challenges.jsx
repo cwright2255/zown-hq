@@ -11,6 +11,7 @@ import { useUserStore } from '@/store/userStore';
 import AudienceFilter from '@/components/AudienceFilter';
 import { useAudience } from '@/store/useAudience';
 import { emptyAudienceMessage } from '@/lib/audience';
+import ZownLogo from '@/components/ZownLogo';
 
 const DIFFICULTY_COLOR = {
   beginner: '#22C55E',
@@ -220,6 +221,7 @@ export default function ChallengesScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }
       >
+        <ZownLogo />
         <View style={styles.headerRow}>
           <Text style={styles.header}>Challenges</Text>
           {isGenerating && (

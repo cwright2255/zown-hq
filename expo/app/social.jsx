@@ -31,6 +31,7 @@ import { isBlocked, withoutBlocked, postTarget, commentTarget } from '@/lib/mode
 import { isTextAllowed, isContentNotAllowed, NOT_ALLOWED_MESSAGE } from '@/lib/wordFilter';
 import { MAX_POST_LENGTH, MAX_COMMENT_LENGTH } from '@/lib/communityLimits';
 import { useLikes } from '@/hooks/useLikes';
+import ZownLogo from '@/components/ZownLogo';
 
 const MEDAL_COLORS = ['#FFD700', '#C0C0C0', '#CD7F32'];
 const TABS = ['Feed', 'Leaderboard', 'Duels', 'Community'];
@@ -631,6 +632,8 @@ export default function SocialScreen() {
     <SafeAreaView style={s.safe} edges={['top']}>
       <ScrollView style={s.scroll} contentContainerStyle={s.scrollPad} showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />}>
+
+        <ZownLogo style={{ marginBottom: 4 }} />
 
         {/* Header */}
         <View style={s.header}>

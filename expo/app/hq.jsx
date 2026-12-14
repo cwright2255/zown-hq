@@ -72,6 +72,7 @@ import RankChallengeWidget from '@/components/RankChallengeWidget';
 import MacrosWidget from '@/components/MacrosWidget';
 import WeightWidget from '@/components/WeightWidget';
 import WidgetEditorModal from '@/components/WidgetEditorModal';
+import ZownLogo from '@/components/ZownLogo';
 
 // Enable LayoutAnimation for Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -839,13 +840,7 @@ export default function HQScreen() {
         }
       >
         {/* Zown logo */}
-        <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 12 }}>
-          <Image
-            source={require('@/assets/branding/zown-wordmark.png')}
-            style={{ width: 140, height: 35 }}
-            resizeMode="contain"
-          />
-        </View>
+        <ZownLogo />
 
         {/* Header row */}
         <View style={styles.headerRow}>

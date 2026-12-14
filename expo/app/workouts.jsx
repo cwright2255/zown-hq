@@ -1,7 +1,7 @@
 import EmptyState from '@/src/components/EmptyState';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView,
-  RefreshControl, Pressable, Image, ActivityIndicator } from 'react-native';
+  RefreshControl, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +22,7 @@ import {
   communityWorkoutsFor, communityWorkoutMinutes, levelLabel, workoutFromCommunity, communityWorkoutId,
 } from '@/lib/communityWorkouts';
 import { allRoutines, areasLabel, routineMinutes } from '@/lib/stretchRoutines';
+import ZownLogo from '@/components/ZownLogo';
 
 // The plan shows this many days until the person asks for all of them.
 const PLAN_DAYS_SHOWN = 3;
@@ -253,13 +254,7 @@ export default function WorkoutsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }
       >
-        <View style={styles.logoRow}>
-          <Image
-            source={require('@/assets/branding/zown-logo-512.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-        </View>
+        <ZownLogo />
 
         <Text style={styles.pageTitle}>Workouts</Text>
 
@@ -438,8 +433,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 100 },
-  logoRow: { alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  logo: { width: 120, height: 36 },
   pageTitle: { fontSize: 24, fontWeight: '800', color: '#000', marginBottom: 20, paddingHorizontal: 20 },
 
   sectionHeader: {

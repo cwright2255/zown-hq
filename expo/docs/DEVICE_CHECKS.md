@@ -2766,3 +2766,20 @@ Check on the phone:
 - **Strava activities that reach the app another way are not changed.** If Strava writes to Apple Health and Apple Health is imported, those runs still count as they did. This change does not touch that path.
 - **It shows activities and nothing else.** ROOK's Strava connection has no heart-rate series, HRV or sleep.
 - **Going back.** `git revert` the commit, `firebase deploy` the two functions again, and `eas update`. Nothing is saved anywhere, so there is nothing to undo in the database.
+
+## The Zown logo on the main screens (once, on the first update with it)
+
+The logo at the top of the main screens was the square logo picture drawn in a box 36 points high, so the word came out about 34 points wide. Every main screen now draws the cropped wordmark through `components/ZownLogo.jsx`, 140 points wide, in the same space. Recipes, Challenges and Social had no logo and now have it above their title, the way Workouts and Shop do. This is an app-only change: nothing to deploy.
+`__tests__/zownLogo.test.jsx` checks the size and that each screen below draws it; it cannot say how the spacing looks on a phone, which is what these checks are for.
+
+Check on the phone:
+
+- [ ] Home, Workouts, Shop, Profile, Health, Progress, Analysis, Battle Pass and Running (Workouts, then Running): the Zown word is about 140 points wide, the same on each, centred, and the title under it has the gap it had before.
+- [ ] Recipes, Challenges and Social: the logo is at the top, centred, above "Recipes", "Challenges" and the "Hello <name>!" row. Nothing is pushed off the screen and the gap under the logo looks like the one on Workouts.
+- [ ] Pull down to refresh on each of them: the logo stays put and the spinner is not covered by it.
+
+**Things this does not do**
+
+- **Nutrition, Calendar and Community have no logo.** They are built with a title bar (a back arrow or icons beside the title) and not with the logo above a page title, so adding it there would change their layout. Say if you want it.
+- **Sign-up, Forgot password and the first onboarding step show "ZOWN" as text,** not the logo picture. They are unchanged.
+- **Going back.** `git revert` the commit and `eas update` again.

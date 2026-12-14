@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView,
-  RefreshControl, Pressable, Image, Platform, TouchableOpacity } from 'react-native';
+  RefreshControl, Pressable, Platform, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -30,6 +30,7 @@ import ReadinessCard from '@/components/ReadinessCard';
 import MuscleHeatmapCard from '@/components/MuscleHeatmapCard';
 import HealthTrends from '@/components/HealthTrends';
 import { h, QUIET, TONE_COLOR } from '@/components/healthStyles';
+import ZownLogo from '@/components/ZownLogo';
 
 export default function HealthScreen() {
   const [refreshing, setRefreshing] = useState(false);
@@ -202,7 +203,7 @@ export default function HealthScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#000" />
         }>
-        <View style={s.logoRow}><Image source={require('@/assets/branding/zown-logo-512.png')} style={s.logo} resizeMode="contain" /></View>
+        <ZownLogo />
         <Text style={s.pageTitle}>Health</Text>
 
         <Text style={h.sectionTitle}>Today</Text>
@@ -334,7 +335,6 @@ export default function HealthScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' }, scroll: { flex: 1 }, scrollContent: { paddingBottom: 100 },
-  logoRow: { alignItems: 'center', marginTop: 8, marginBottom: 12 }, logo: { width: 120, height: 36 },
   pageTitle: { fontSize: 24, fontWeight: '800', color: '#000', paddingHorizontal: 20, marginBottom: 16 },
   statsRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginBottom: 8 },
   recoveryCaption: { fontSize: 12, color: '#777', paddingHorizontal: 20, marginBottom: 16 },

@@ -29,6 +29,7 @@ import BadgeMedal from '@/components/BadgeMedal';
 /* âââ Placeholder data âââ */
 
 import { useAchievementStore } from '@/store/achievementStore';
+import ZownLogo from '@/components/ZownLogo';
 
 const LOCKED_BADGES_UNUSED = [
   { icon: 'medal', label: 'Marathon' },
@@ -254,13 +255,7 @@ return (
         }
       >
         {/* Logo */}
-        <View style={styles.logoRow}>
-          <Image
-            source={require('@/assets/branding/zown-logo-512.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-        </View>
+        <ZownLogo />
 
         {/* Header */}
         <View style={styles.headerRow}>
@@ -368,8 +363,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FFFFFF' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 100 },
-  logoRow: { alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  logo: { width: 120, height: 36 },
 
   /* Header */
   headerRow: {
