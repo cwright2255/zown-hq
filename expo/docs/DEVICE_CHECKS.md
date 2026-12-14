@@ -2840,3 +2840,25 @@ Check on the phone, only after step 4:
 - **It does not get you a key.** Check back with Instacart; its affiliate programme at `company.instacart.com/affiliate` is a separate sign-up and does not fill a cart with a person's list.
 - **It has never been run against Instacart,** so nothing in the ordering path has been tested against the real service.
 - **Going back.** `git revert` the commit and `eas update`.
+
+
+## The Coach keeps its Yes and No buttons later in a chat (once, on the first update with it)
+
+With every message the Coach is sent the chat so far, and it reads its own earlier replies as examples of how it answers. Each of its earlier proposals used to reach it with the block cut out, so what it was shown was a question ("Want me to do that?") with no block, the one thing it is told never to send, and a reply later in a chat could come back with no Yes and No buttons. A reply that came with buttons (a Yes / No card, or a screen to open) is now kept with the actions the Coach wrote, and the chat it is sent starts the latest three of those with their block again, in the form it is told to write: the block on its own line, then the words. Nothing on the screen changes, and nothing is shown that was not shown before.
+
+The actions are saved with the reply, in one extra field (`block`) on that reply's document in `coachMessages`, so the chat is sent the same way after you close the Coach and open it again. The rules accept any fields on a document you add to your own chat and an account's chat is erased with the account as before, so there is nothing to deploy: this is an app-only change.
+
+Check on the phone, on a Free account if you have one (it is the model that slipped most), and on your own account:
+
+- [ ] Open the Coach and tell it "I just drank 3 glasses of water". Yes and No buttons come under its reply. Tap Yes: 3 glasses are logged.
+- [ ] In the same chat, one after the other: "I just had 2 more glasses of water", "log my weight, 180 lb", and "I had two eggs and toast for breakfast". Each reply has Yes and No buttons. (Earlier, these are the replies that came back with words and no buttons.)
+- [ ] Close the app, open the Coach again (the chat is still there) and ask it to log something else: the reply has buttons.
+- [ ] Ask it something that is only a question ("how much protein should I eat?"): a plain answer, with no buttons.
+- [ ] Nowhere in the chat, before or after you reopen it, is there any text like `zown_action` or `{"type"`.
+
+**Things this does not do**
+
+- **It has not been tried against the real model.** The safety checks send a request with little or no chat before it (nearly every case is one message, and none has an earlier proposal), so no run of them can show whether the earlier replies in a chat change what the Coach does. The check above is the test; send me a screenshot of any reply that comes back with no buttons.
+- **Replies saved before this update have no block**, so they reach the Coach as words only, as before. Only replies from now on are kept with one.
+- **Only the latest three are sent with their block**, and a block longer than 8,000 characters (a very large plan) is not kept. Each block adds a few hundred characters to what is sent.
+- **Going back.** `git revert` the commit and `eas update` again. The field stays on the documents saved meanwhile, where nothing reads it.

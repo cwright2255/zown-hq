@@ -14,6 +14,7 @@ import {
 } from '@/src/services/analytics';
 import {
   extractCoachAction, hasActionBlock, normalizeActions, describeActions, buildQuestion, endsWithQuestion, classifyReply, CALENDAR_OFF_NOTE,
+  blockToKeep, chatForModel,
 } from '@/lib/coachActions';
 import { actionTypesOf, pressThumb, replyProblems } from '@/lib/coachFeedback';
 import { executeCoachActions } from '@/services/coachActionService';
@@ -268,8 +269,9 @@ export default function CoachScreen() {
       content: text.trim().slice(0, 500),
     };
 
-    // Snapshot of the conversation BEFORE this message, for the model.
-    const historyForModel = chatRef.current.filter((m) => m.id !== 'welcome');
+    // Snapshot of the conversation BEFORE this message, for the model. The latest replies that came with buttons start with their block again,
+    // as the Coach is told to write them (lib/coachActions.js chatForModel); the chat on the screen is not changed.
+    const historyForModel = chatForModel(chatRef.current.filter((m) => m.id !== 'welcome'));
 
     // Anything else typed means the old proposal is being changed or
     // dropped; its buttons go away so a stale one can't be tapped later.
@@ -359,10 +361,14 @@ export default function CoachScreen() {
       // A program the coach asked to put on the calendar that could not be (the wrong number of days, a bad date): say what is needed.
       if (notes.length > 0) content = content ? `${content}\n\n${notes.join(' ')}` : notes.join(' ');
 
+      // The actions as the Coach wrote them, kept with a reply that came with buttons (a Yes / No card, or a screen to open), so the next
+      // messages show the model that reply the way it wrote it. Never shown.
+      const keptBlock = proposal || opens.length > 0 ? blockToKeep(rawActions) : '';
       const assistantMsg = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
         content,
+        ...(keptBlock ? { block: keptBlock } : {}),
         // Open to a thumb. What is kept for the analytics is only the kind of answer and the kinds of action in it.
         rateable: true,
         feedbackKind: proposal ? 'proposal' : 'chat',
@@ -374,7 +380,7 @@ export default function CoachScreen() {
       setChatHistory((prev) => [...prev, assistantMsg]);
 
       if (user?.uid) {
-        saveCoachMessage(user.uid, 'assistant', assistantMsg.content).catch((e) =>
+        saveCoachMessage(user.uid, 'assistant', assistantMsg.content, keptBlock ? { block: keptBlock } : undefined).catch((e) =>
           console.warn('[Coach] failed to save assistant message:', e?.message)
         );
       }

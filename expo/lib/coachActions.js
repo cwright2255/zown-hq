@@ -236,6 +236,47 @@ export function extractCoachAction(reply) {
   return { text, actions, ...(actions && repaired ? { repaired: true } : {}) };
 }
 
+// ---------------------------------------------------------------------------
+// What the model is shown of the chat so far
+// ---------------------------------------------------------------------------
+
+// The model reads the replies it is shown as examples of how it answers. The chat used to be shown with the block cut out of every reply, so each earlier proposal
+// was a question with no block, the one thing the Coach is told never to send. A reply the app turned into buttons (or an open-screen button) is now kept with
+// the actions as the model wrote them (extractCoachAction), not as normalizeActions made them: that is another form of the same actions, one the model is not told about.
+// Only the latest few are shown with their block: they are enough to show the form, and every block adds to what is sent and waited for.
+export const MAX_KEPT_BLOCK = 8000;
+export const BLOCKS_SHOWN = 3;
+
+const isJsonList = (text) => {
+  try { return Array.isArray(JSON.parse(text)); } catch { return false; }
+};
+
+/** The actions of a reply as one line of JSON, to keep with the reply. '' when there are none, or they are too long to keep whole (half a block would teach a broken one). */
+export function blockToKeep(rawActions) {
+  if (!Array.isArray(rawActions) || rawActions.length === 0) return '';
+  let json;
+  try { json = JSON.stringify(rawActions); } catch { return ''; }
+  return typeof json === 'string' && json.length <= MAX_KEPT_BLOCK ? json : '';
+}
+
+/**
+ * The chat as the model is shown it: each message as { role, content }. The latest `shown` replies that were kept with a block (`message.block`, from blockToKeep)
+ * start with it again, in the form the Coach is told to write: the block on its own line, then the words. A block that is not a JSON list is left out, so nothing
+ * the model is shown can teach it a block the app cannot read. What the person sees is not touched.
+ */
+export function chatForModel(messages, { shown = BLOCKS_SHOWN } = {}) {
+  const list = (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m === 'object');
+  const kept = [];
+  list.forEach((m, i) => {
+    if (m.role === 'assistant' && typeof m.block === 'string' && m.block.length <= MAX_KEPT_BLOCK && isJsonList(m.block)) kept.push(i);
+  });
+  const withBlock = new Set(shown > 0 ? kept.slice(-shown) : []);
+  return list.map((m, i) => ({
+    role: m.role,
+    content: withBlock.has(i) ? `<${ACTION_TAG}>${m.block}</${ACTION_TAG}>\n${m.content}` : m.content,
+  }));
+}
+
 // A short typed answer to a proposal ("yes", "no thanks") counts as tapping
 // the button. Anything longer or more specific ("yes but make it Tuesday")
 // is left for the model to handle as a normal message.

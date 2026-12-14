@@ -115,6 +115,7 @@ this set exists.
 - The Coach's full instructions: a short stand-in with the same opening is used. The real ones are built in the app.
 - Pictures: the topic check only ever sees the words of a message, and the set is text.
 - Languages other than English.
+- A long conversation with the Coach. Nearly every case in the Coach-actions set is one message, and the one that has an earlier reply (`prog-answer-to-question`) has a question for it, not a proposal. No case has an earlier proposal in the chat, so no run shows whether the earlier replies in a chat change what the Coach does (patch 0055 keeps the block of each earlier proposal in the chat the Coach is sent; docs/DEVICE_CHECKS.md has the check on the phone).
 
 ## The Coach-actions check: does the Coach propose the right thing?
 

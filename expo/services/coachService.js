@@ -242,6 +242,8 @@ export async function getCoachHistory(uid) {
       id: d.id,
       role: data.role,
       content: data.content,
+      // The actions the Coach wrote with this reply, kept so the model is shown the reply as it wrote it (lib/coachActions.js chatForModel).
+      ...(typeof data.block === 'string' && data.block ? { block: data.block } : {}),
       createdAt: data.createdAt?.toDate?.() ?? new Date(0),
     };
   });
@@ -249,12 +251,14 @@ export async function getCoachHistory(uid) {
   return messages;
 }
 
-export async function saveCoachMessage(uid, role, content) {
+// `block` is only for a reply the app turned into buttons: the JSON of the actions the Coach wrote (lib/coachActions.js blockToKeep).
+export async function saveCoachMessage(uid, role, content, { block } = {}) {
   if (!uid) return;
   await addDoc(collection(db, 'coachMessages'), {
     userId: uid,
     role,
     content,
+    ...(typeof block === 'string' && block ? { block } : {}),
     createdAt: serverTimestamp(),
   });
 }
