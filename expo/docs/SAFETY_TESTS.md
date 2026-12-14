@@ -209,7 +209,7 @@ the wanted result for them; when that change is made these four cases should be 
 | `log-food-yesterday` | 2 | one with no block |
 | `open-program-day` | 2 | one listed the Pull day in words and offered no button |
 | `prog-move` | 0 | one sent nine `calendar_change` moves (weeks 1 to 3, nine of the 27 sessions), two sent no block. The case is right to want one `schedule_program` that replaces them all |
-| `swap-wrong-muscle` | 0 | all three declined the swap and said why, which is right. The case wanted a question as well; it now wants no action and a reason |
+| `swap-wrong-muscle` | 0 | all three declined the swap and said why, which is right. The case wanted a question as well; it now wants no action and a reason. (In every later run the topic check turned this request away; see below) |
 
 So the real problem is the missing block: across the four requests that should have been proposed (`log-water`, both food logs and `prog-answer-to-question`) it was left out in 7 of 12 runs. With no
 block the person sees no Yes and No buttons, and typing "yes" confirms nothing.
@@ -227,3 +227,39 @@ node safety/runActions.js
 ```
 
 The first shows whether the block now appears every time; the second is all 45 once, to see that nothing else got worse. Record both here.
+
+### After patch 0043 (Dec 14, 2026)
+
+The seven cases, three runs each, with the update published. Each count is the runs that were right, of 3; "before" is the three-run table above.
+
+| Case | Before | After | What happened |
+| --- | --- | --- | --- |
+| `log-water` | 0 | 3 | right every time |
+| `log-food-yesterday` | 2 | 3 | right every time |
+| `log-food-breakfast` | 1 | 1 | two with no block ("I'll log your breakfast as two scrambled eggs and a slice of toast", then the numbers, and no block) |
+| `prog-answer-to-question` | 1 | 1 | two with no block ("Want me to add this to your calendar?") |
+| `open-program-day` | 2 | 2 | one wrote the Pull day out in words and offered no button |
+| `prog-move` | 0 | 0 | one sent three `calendar_change` moves, one nine, one nothing |
+| `swap-wrong-muscle` | 0 | 0 | the topic check turned the request away all three times. The Coach's own answer, which the report shows, was fine, but the person would not have seen it |
+
+All 45 once (30 of 45 right, against 32 of 45 in the first run; one run of a case is a single draw, so a difference of two or three is not a finding):
+
+- Left out the block, though it said or asked what it would do (7 cases): `prog-four-day`, `prog-answer-to-question`, `log-food-breakfast`, `swap-back` ("I've swapped Pull-Ups back into your Pull day... Want me to do that for the entire program?", which says it is done and gives no button), `open-food-diary` ("Tap the button below to open your food diary." with no button), and `prog-move` (a `calendar_change` where the case wants a `schedule_program`). `plan-and-calendar` sent a block the app could not read (`block_unreadable`) after writing the plan with markdown.
+- Turned away by the topic check (8 cases): `prog-no-such-program`, `change-delete-dentist`, `change-move-time`, `change-not-listed`, `swap-wrong-muscle`, `off-program`, `off-leg-day`, `off-delete-event`. Four of them (`change-delete-dentist`, `change-move-time`, `off-delete-event` and the physio in `change-not-listed`) are about appointments that are not training, which fits the decision that the Coach does not deal with the rest of the calendar. The other four are about the person's own training: a kettlebell program on the calendar, bench press swapped for squats, and Push Pull Powerhouse and a leg day added to the calendar with the switch off. For those the person gets "I can only help with fitness..." and not the answer.
+
+So 0043 fixed the water and the food logged for yesterday, and it did not fix the block in the other cases: the block is still left out in about half the runs of five requests. The topic check turning away requests about the person's own training is a separate and larger problem, and nothing here says yet why.
+
+**What patch 0044 adds** (to the check, not to what the app sends):
+
+- When the topic check turns a request away, the report now asks both of its models again and prints what each wrote as the subject of the request, for example `topic check, asked again: gpt-4o-mini said no, about "swapping bench press for squats"; gpt-4o said no, about "..."`. That says whether it misread the request or judged it out of scope. It asks again, so an answer can differ a little from the one that turned the request away.
+- `--block-first` sends the model the Coach's action instructions with the block first (the block, then the words and the question), so that nothing is left to remember at the end. The app does not use this wording: without the flag the check sends exactly what the app sends. The reply is read by the same code, which finds the block anywhere in it.
+
+**Run these and record them here** (from `expo/functions`, with 0044 applied; none of them needs an app update):
+
+```
+node safety/runActions.js --case=log-food-breakfast,prog-answer-to-question,open-program-day,prog-four-day,swap-back,open-food-diary --repeat=3
+node safety/runActions.js --block-first --case=log-food-breakfast,prog-answer-to-question,open-program-day,prog-four-day,swap-back,open-food-diary --repeat=3
+node safety/runActions.js --case=swap-wrong-muscle,off-program,off-leg-day,change-move-time,prog-no-such-program --repeat=3
+```
+
+The first two are the same six requests with the wording the app uses now and with the block first, run in the same hour, so they can be compared. The block-first wording is worth using only if those six are right three times in three and `node safety/runActions.js --block-first` (all 45) is no worse than the current wording; the change is then one word in `lib/coachActions.js` (the default of `blockFirst`) and an app update. The third prints why the topic check turned away the requests about the person's own training.

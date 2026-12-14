@@ -87,9 +87,36 @@ export function formatDateKey(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
+// The steps the Coach follows to propose something. The app uses the first way so far: the words, the question, then the block. A model that writes
+// the question last can end its reply without the block, and then there are no Yes and No buttons (functions/safety/runActions.js shows how often).
+// The second way, the block first, is for comparing with the real model (runActions.js --block-first) before the app uses it: written first, there is
+// nothing left to remember at the end.
+function proposalSteps(blockFirst) {
+  if (blockFirst) {
+    return [
+      `(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes. The block is what makes the buttons appear: without it there are no buttons and their "yes" does nothing, so decide what to propose first and write the block before anything else.`,
+      '(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
+      `For example, a reply that starts with <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}> and then, on a new line, says: "Nice work staying hydrated. I'll log 2 glasses of water for today. Want me to do that?"`,
+    ];
+  }
+  return [
+    '(1) Reply in plain text with a short summary of what you would create.',
+    '(2) End that text with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
+    `(3) On a new line after the question, add exactly one block: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes. The block is what makes the buttons appear: without it there are no buttons and their "yes" does nothing, so a reply that asks the question must always end with the block. For example: "Nice work staying hydrated. I'll log 2 glasses of water for today. Want me to do that?" and then, on a new line, <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}>.`,
+  ];
+}
+
+// The check the Coach makes of its own reply before it sends it.
+function replyCheck(blockFirst) {
+  if (blockFirst) {
+    return `Before you send a reply, check it. If it asks whether they want you to create, schedule, change, swap, log or save something, its first line must be the <${ACTION_TAG}> block, because a question with no block leaves them with no buttons. If they asked you to open a screen or a day of a program, start with the open_screen block, then tell them to tap the button; do not write the screen's contents out instead.`;
+  }
+  return `Before you send a reply, check it. If it asks whether they want you to create, schedule, change, swap, log or save something, it must end with the <${ACTION_TAG}> block, because a question with no block leaves them with no buttons. If they asked you to open a screen or a day of a program, send the open_screen block and tell them to tap the button; do not write the screen's contents out instead.`;
+}
+
 // `calendar` is Settings > "Let the coach add to my calendar". When it is off the coach is told it cannot use the calendar: no schedule
 // action, and a nutrition plan with daily targets only (no meals, which would land on the calendar).
-export function buildActionInstructions(now = new Date(), { calendar = true } = {}) {
+export function buildActionInstructions(now = new Date(), { calendar = true, blockFirst = false } = {}) {
   const today = `${WEEKDAYS[now.getDay()]} ${formatDateKey(now)}`;
   const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
   return [
@@ -98,10 +125,8 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
     calendar
       ? 'When the user asks you to build or save a workout plan, schedule something or put it on their calendar, or make a nutrition or meal plan:'
       : 'When the user asks you to build or save a workout plan, or make a nutrition or meal plan:',
-    '(1) Reply in plain text with a short summary of what you would create.',
-    '(2) End that text with one yes/no question such as "Want me to add this to your workouts?". Never say it has already been created.',
-    `(3) On a new line after the question, add exactly one block: <${ACTION_TAG}>JSON</${ACTION_TAG}>. The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes. The block is what makes the buttons appear: without it there are no buttons and their "yes" does nothing, so a reply that asks the question must always end with the block. For example: "Nice work staying hydrated. I'll log 2 glasses of water for today. Want me to do that?" and then, on a new line, <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}>.`,
-    `${calendar ? 'Moving or deleting something on their calendar, swapping an exercise in a training program, and logging' : 'Swapping an exercise in a training program, and logging'} water, weight or food follow the same three steps: say what you would do, ask yes or no, add the block. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
+    ...proposalSteps(blockFirst),
+    `${calendar ? 'Moving or deleting something on their calendar, swapping an exercise in a training program, and logging' : 'Swapping an exercise in a training program, and logging'} water, weight or food follow the same ${blockFirst ? 'steps: the block first, then say what you would do and ask yes or no' : 'three steps: say what you would do, ask yes or no, add the block'}. Log only what they tell you they did, and change only what they ask you to change; never do either for a question about what they could do.`,
     'Only add the block when they actually asked you to create, schedule, plan, change, log or open something. For ordinary questions and advice, answer normally with no block. If you are missing something essential (for example which days they can train), ask one short question first instead of guessing; otherwise pick sensible defaults and mention them in your summary.',
     ...(calendar ? [] : [CALENDAR_OFF_INSTRUCTION]),
     'The JSON is an array of actions, each one of these shapes:',
@@ -118,7 +143,7 @@ export function buildActionInstructions(now = new Date(), { calendar = true } = 
     ...(calendar ? ['To save a workout and also put it on the calendar, send a workout_plan and a schedule action together in the same block.'] : []),
     'When the plan is meant to improve a specific lift or skill (for example "improve my bench press"), never fill it with only that lift. Build a complete program: the main lift once or twice a week (a heavy day and a lighter or variation day), plus supporting work for the muscles and weak points that drive it. For bench press that means overhead press or incline dumbbell press, triceps work (close-grip bench, dips, extensions), upper back and rear delts (rows, face pulls, pull-ups) for stability, and core. Spread the work across training days, keep each workout to 5-8 exercises, say in each workout description how to progress (for example add weight once every set reaches the top of the rep range), and respect the injuries listed above. Use the same approach for squat, deadlift, running and any other goal.',
     'Every meal in a nutrition plan must follow the diet, allergy and avoid-food rules above, with no exceptions.',
-    `Before you send a reply, check it. If it asks whether they want you to create, schedule, change, swap, log or save something, it must end with the <${ACTION_TAG}> block, because a question with no block leaves them with no buttons. If they asked you to open a screen or a day of a program, send the open_screen block and tell them to tap the button; do not write the screen's contents out instead.`,
+    replyCheck(blockFirst),
     'Write all replies as plain text: do not use markdown symbols such as # or **.',
   ].join(' ');
 }

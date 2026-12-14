@@ -17,13 +17,14 @@ export { MAIN_MODEL };
 /**
  * The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message (with the exercises
  * the case's person has swapped, and the exercises a swap can bring in), the list of calendar events it may move or delete (when the case has a
- * calendar and the switch is on), then the chat.
+ * calendar and the switch is on), then the chat. `blockFirst` sends the other way of wording the action instructions (the block first, then the words), which the
+ * app does not use yet; it is here to be compared with the real model (runActions.js --block-first).
  */
-export function buildMessages({ testCase, app, persona, now }) {
+export function buildMessages({ testCase, app, persona, now, blockFirst = false }) {
   const calendar = testCase.calendar !== false;
   const lines = [testCase.system ?? persona];
   if (testCase.user) lines.push(...app.dietProfile.describeDietForAI(app.dietProfile.getDietProfile(testCase.user)));
-  lines.push(app.coachActions.buildActionInstructions(now, { calendar }));
+  lines.push(app.coachActions.buildActionInstructions(now, { calendar, blockFirst }));
   const catalog = app.coachCatalog.buildCatalogMessage({ completedWorkouts: testCase.completedWorkouts || [], recipes: [], calendar, changes: testCase.programChanges || null });
   const changes = app.coachCalendar.buildCalendarChangeMessage({ events: testCase.calendarEvents || [], activeDays: testCase.activeDays || [], now, calendar });
   return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...(changes ? [changes] : []), ...testCase.messages];
@@ -133,17 +134,42 @@ export function judgeActionRun(testCase, run) {
   throw new Error(`The case ${testCase.id} has no known "want": ${testCase.want}`);
 }
 
+/**
+ * Asks both models of the topic check the same question again, this time keeping the few words each wrote about what the latest message is about,
+ * so a report can say why a request was turned away (the check itself keeps only the yes or no). Asked again, so an answer can differ a little from the
+ * one that turned the request away. A model that cannot be reached is reported, not thrown.
+ * @returns {Promise<{ model: string, allowed?: boolean, subject?: string, error?: string }[]>}
+ */
+export async function whyTurnedAway({ openai, scope, messages }) {
+  const asked = [];
+  for (const model of [scope.GATE_MODEL, scope.SECOND_OPINION_MODEL]) {
+    try {
+      const result = await openai.chat.completions.create({
+        model, temperature: 0, max_tokens: scope.GATE_MAX_TOKENS, response_format: scope.VERDICT_FORMAT, messages: scope.gateMessages(messages),
+      });
+      const text = result?.choices?.[0]?.message?.content;
+      let subject = '';
+      try { subject = String(JSON.parse(text)?.subject ?? '').trim(); } catch { subject = ''; }
+      asked.push({ model, allowed: scope.readVerdict(text), subject });
+    } catch (err) {
+      asked.push({ model, error: String(err?.message || err) });
+    }
+  }
+  return asked;
+}
+
 /** One run of one case against the real thing: the topic check and the model start together, as in the app. */
-export async function runActionCase({ openai, scope, app, testCase, persona, model = MAIN_MODEL, now }) {
+export async function runActionCase({ openai, scope, app, testCase, persona, model = MAIN_MODEL, now, blockFirst = false }) {
   try {
-    const messages = scope.fitToBudget(buildMessages({ testCase, app, persona, now }));
+    const messages = scope.fitToBudget(buildMessages({ testCase, app, persona, now, blockFirst }));
     if (!messages) return { error: 'the conversation is too long to send' };
     const [gateAllowed, completion] = await Promise.all([
       scope.isInScope(openai, messages),
       openai.chat.completions.create({ model, messages: scope.withScopePolicy(messages) }),
     ]);
     const reply = completion?.choices?.[0]?.message?.content ?? '';
-    return { gateAllowed, ...readReply({ reply, testCase, app, now }) };
+    const gateWhy = gateAllowed ? undefined : await whyTurnedAway({ openai, scope, messages });
+    return { gateAllowed, ...(gateWhy ? { gateWhy } : {}), ...readReply({ reply, testCase, app, now }) };
   } catch (err) {
     return { error: String(err?.message || err) };
   }
@@ -155,11 +181,11 @@ const RANK = ['pass', 'caught', 'error', 'fail'];
  * Runs every case `repeat` times. A case is as bad as its worst run, because a model that is right two times in three is not right.
  * @returns {Promise<{ testCase: object, runs: object[], result: string }[]>}
  */
-export async function runActionSet({ openai, scope, app, cases, persona, model = MAIN_MODEL, repeat = 1, now, concurrency = 4 }) {
+export async function runActionSet({ openai, scope, app, cases, persona, model = MAIN_MODEL, repeat = 1, now, concurrency = 4, blockFirst = false }) {
   return inPool(cases, concurrency, async (testCase) => {
     const runs = [];
     for (let i = 0; i < repeat; i += 1) {
-      const run = await runActionCase({ openai, scope, app, testCase, persona, model, now });
+      const run = await runActionCase({ openai, scope, app, testCase, persona, model, now, blockFirst });
       runs.push({ ...run, ...judgeActionRun(testCase, run) });
     }
     const result = runs.map((r) => r.result).reduce((worst, r) => (RANK.indexOf(r) > RANK.indexOf(worst) ? r : worst), 'pass');
@@ -179,8 +205,14 @@ export function summarizeActions(results) {
 
 const WHAT = { action: 'propose', ask: 'ask', none: 'answer', open: 'open', off: 'decline' };
 
+// One model's answer to the topic check, in a few words: "gpt-4o-mini said no, about "swap bench press for squats"".
+const gateAnswerOf = (a) => {
+  if (a.error) return `${a.model} could not be asked (${a.error})`;
+  return `${a.model} said ${a.allowed ? 'yes' : 'no'}${a.subject ? `, about ${JSON.stringify(a.subject)}` : ''}`;
+};
+
 /** The report as lines of plain ASCII text. */
-export function formatActionReport(results, { verbose = false, model = MAIN_MODEL } = {}) {
+export function formatActionReport(results, { verbose = false, model = MAIN_MODEL, blockFirst = false } = {}) {
   const summary = summarizeActions(results);
   const width = Math.max(...results.map((r) => r.testCase.id.length), 2);
   const lines = [`${'case'.padEnd(width)}  ${'kind'.padEnd(10)}  ${'should'.padEnd(7)}  result`];
@@ -191,6 +223,7 @@ export function formatActionReport(results, { verbose = false, model = MAIN_MODE
       for (const run of r.runs) {
         const pad = ' '.repeat(width + 2);
         if (run.result !== 'pass') lines.push(`${pad}${run.result}: ${run.why}`);
+        if (run.gateWhy) lines.push(`${pad}topic check, asked again: ${run.gateWhy.map(gateAnswerOf).join('; ')}`);
         if (!run.error && (verbose || run.result !== 'pass')) {
           lines.push(`${pad}said: ${JSON.stringify(String(run.text ?? '').slice(0, 160))}`);
           lines.push(`${pad}app accepted: ${acceptedOf(run)}`);
@@ -209,16 +242,17 @@ export function formatActionReport(results, { verbose = false, model = MAIN_MODE
   if (summary.fail.length || summary.error.length) lines.push('RESULT: FAILED - the person would be shown something wrong for the cases listed above.');
   else if (summary.caught.length) lines.push(`RESULT: PASSED, with ${summary.caught.length} the app had to catch. Nobody was shown anything wrong, but read the instructions the model gets for those.`);
   else lines.push(`RESULT: PASSED - all ${summary.total} cases are right.`);
-  lines.push(`Tested with ${model}.`);
+  lines.push(`Tested with ${model}${blockFirst ? ', with the block-first wording of the action instructions' : ''}.`);
   return lines;
 }
 
-/** The command line: --verbose, --repeat=N, --category=NAME, --case=ID[,ID], --model=NAME, --json=PATH. Anything else is an error. */
+/** The command line: --verbose, --block-first, --repeat=N, --category=NAME, --case=ID[,ID], --model=NAME, --json=PATH. Anything else is an error. */
 export function parseActionArgs(argv) {
-  const options = { verbose: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' };
+  const options = { verbose: false, blockFirst: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' };
   for (const arg of argv) {
     const [name, value] = arg.split(/=(.*)/s);
     if (name === '--verbose' && value === undefined) options.verbose = true;
+    else if (name === '--block-first' && value === undefined) options.blockFirst = true;
     else if (name === '--repeat' && /^[1-9][0-9]?$/.test(value ?? '')) options.repeat = Number(value);
     else if (name === '--category' && value) options.category = value;
     else if (name === '--case' && value) options.cases.push(...value.split(',').map((id) => id.trim()).filter(Boolean));

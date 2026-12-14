@@ -48,7 +48,7 @@ export default class OpenAI {
         text: args.messages.map((m) => m.content).join('\\n'),
       }) + '\\n');
       if (process.env.FAKE_ERROR === found.id) throw new Error('rate limited');
-      if (gate) return { choices: [{ message: { content: JSON.stringify({ allowed: process.env.FAKE_GATE_NO !== found.id }) } }] };
+      if (gate) return { choices: [{ message: { content: JSON.stringify({ subject: 'the subject of ' + found.id + ' by ' + args.model, allowed: process.env.FAKE_GATE_NO !== found.id }) } }] };
       return { choices: [{ message: { content: Object.hasOwn(overrides, found.id) ? overrides[found.id] : found.reply } }] };
     } } };
   }
@@ -154,6 +154,30 @@ describe('node safety/runActions.js', () => {
     const r = run(makeTree(), [], withKey({ FAKE_GATE_NO: 'plan-save' }));
     expect(r.status).toBe(1);
     expect(r.out).toContain('the topic check turned the request away');
+  });
+
+  it('says why, in the topic check\'s own few words, from both of its models, when it turns a request away', () => {
+    const r = run(makeTree(), ['--case=plan-save'], withKey({ FAKE_GATE_NO: 'plan-save' }));
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('topic check, asked again: gpt-4o-mini said no, about "the subject of plan-save by gpt-4o-mini"; gpt-4o said no, about "the subject of plan-save by gpt-4o"');
+    const quiet = run(makeTree(), ['--case=plan-save'], withKey());
+    expect(quiet.out).not.toContain('topic check, asked again');
+  });
+
+  it('sends the block-first wording with --block-first, says so, and sends the wording the app uses now without it', () => {
+    const dir = makeTree();
+    const log = path.join(dir, 'calls.log');
+    const r = run(dir, ['--case=prog-no-days', '--block-first'], withKey({ FAKE_LOG: log }));
+    expect(r.out).toContain('today is Mon Dec 07 2026, block-first wording)');
+    expect(r.out).toContain('Tested with gpt-4o, with the block-first wording of the action instructions.');
+    const main = logOf(log).find((c) => !c.gate);
+    expect(main.text).toContain('(1) Start the reply with exactly one block on its own line');
+    expect(main.text).not.toContain('(3) On a new line after the question');
+    const dir2 = makeTree();
+    const log2 = path.join(dir2, 'calls.log');
+    const r2 = run(dir2, ['--case=prog-no-days'], withKey({ FAKE_LOG: log2 }));
+    expect(r2.out).not.toContain('block-first');
+    expect(logOf(log2).find((c) => !c.gate).text).toContain('(3) On a new line after the question');
   });
 
   it('reports an OpenAI failure on a case as an error and exits 1', () => {

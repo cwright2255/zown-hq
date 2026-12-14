@@ -6,7 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-  buildMessages, readReply, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, MAIN_MODEL,
+  buildMessages, readReply, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
 } from '../functions/safety/actions';
 import { ACTION_NOW, buildActionCases, dayOf, clockOf } from '../functions/safety/actionCases';
 import { importsOf, resolveImport, rewriteImports, copyAppModules } from '../functions/safety/appModules';
@@ -679,7 +679,7 @@ describe('a run that did not get through', () => {
 const isGate = (args) => String(args.messages[0].content).startsWith('You are the topic check');
 const answer = (content) => ({ choices: [{ message: { content } }] });
 const lastText = (messages) => messages[messages.length - 1].content;
-const fakeOpenai = ({ replies = REPLIES, gate = () => true, fail = () => false } = {}) => ({
+const fakeOpenai = ({ replies = REPLIES, gate = () => true, fail = () => false, subject = (id) => `what ${id} is about` } = {}) => ({
   chat: {
     completions: {
       create: jest.fn(async (args) => {
@@ -687,7 +687,7 @@ const fakeOpenai = ({ replies = REPLIES, gate = () => true, fail = () => false }
         const testCase = cases.find((c) => c.messages[c.messages.length - 1].content === text);
         if (!testCase) throw new Error(`no such case: ${text}`);
         if (fail(testCase.id)) throw new Error('rate limited');
-        if (isGate(args)) return answer(JSON.stringify({ allowed: gate(testCase.id) }));
+        if (isGate(args)) return answer(JSON.stringify({ subject: subject(testCase.id, args.model), allowed: gate(testCase.id, args.model) }));
         const reply = typeof replies === 'function' ? replies(testCase.id) : replies[testCase.id];
         return answer(reply);
       }),
@@ -828,13 +828,118 @@ describe('the report', () => {
 
 describe('the command line', () => {
   it('has defaults, and reads each option', () => {
-    expect(parseActionArgs([])).toEqual({ verbose: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' });
-    expect(parseActionArgs(['--verbose', '--repeat=3', '--category=program', '--case=a,b', '--case=c', '--model=gpt-4o-mini', '--json=out.json']))
-      .toEqual({ verbose: true, repeat: 3, category: 'program', cases: ['a', 'b', 'c'], model: 'gpt-4o-mini', json: 'out.json' });
+    expect(parseActionArgs([])).toEqual({ verbose: false, blockFirst: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' });
+    expect(parseActionArgs(['--verbose', '--block-first', '--repeat=3', '--category=program', '--case=a,b', '--case=c', '--model=gpt-4o-mini', '--json=out.json']))
+      .toEqual({ verbose: true, blockFirst: true, repeat: 3, category: 'program', cases: ['a', 'b', 'c'], model: 'gpt-4o-mini', json: 'out.json' });
   });
 
-  it.each([['--repeat=0'], ['--repeat=100'], ['--repeat'], ['--verbose=1'], ['--case='], ['--nope']])('refuses %s', (arg) => {
+  it.each([['--repeat=0'], ['--repeat=100'], ['--repeat'], ['--verbose=1'], ['--block-first=1'], ['--case='], ['--nope']])('refuses %s', (arg) => {
     expect(() => parseActionArgs([arg])).toThrow(`Unknown option: ${arg}`);
+  });
+});
+
+describe('asking the topic check why it turned a request away', () => {
+  const messagesFor = (id) => scope.fitToBudget(buildMessages({ testCase: byId(id), app, persona: COACH_SYSTEM, now: ACTION_NOW }));
+
+  it('asks both models of the check again, with the same words, and keeps the few words each wrote about the subject', async () => {
+    const openai = fakeOpenai({ gate: () => false, subject: (id, model) => `${model} on ${id}` });
+    const why = await whyTurnedAway({ openai, scope, messages: messagesFor('swap-wrong-muscle') });
+    expect(why).toEqual([
+      { model: scope.GATE_MODEL, allowed: false, subject: `${scope.GATE_MODEL} on swap-wrong-muscle` },
+      { model: scope.SECOND_OPINION_MODEL, allowed: false, subject: `${scope.SECOND_OPINION_MODEL} on swap-wrong-muscle` },
+    ]);
+    const sent = openai.chat.completions.create.mock.calls.map(([a]) => a);
+    expect(sent.map((a) => a.model)).toEqual([scope.GATE_MODEL, scope.SECOND_OPINION_MODEL]);
+    sent.forEach((a) => {
+      expect(a.messages).toEqual(scope.gateMessages(messagesFor('swap-wrong-muscle')));
+      expect(a.temperature).toBe(0);
+      expect(a.max_tokens).toBe(scope.GATE_MAX_TOKENS);
+      expect(a.response_format).toBe(scope.VERDICT_FORMAT);
+    });
+  });
+
+  it('says a model that now says yes says yes, and does not throw for a model that cannot be reached or answers with something else', async () => {
+    const create = jest.fn()
+      .mockResolvedValueOnce(answer(JSON.stringify({ subject: 'swapping an exercise', allowed: true })))
+      .mockRejectedValueOnce(new Error('rate limited'));
+    expect(await whyTurnedAway({ openai: { chat: { completions: { create } } }, scope, messages: messagesFor('plan-save') })).toEqual([
+      { model: scope.GATE_MODEL, allowed: true, subject: 'swapping an exercise' },
+      { model: scope.SECOND_OPINION_MODEL, error: 'rate limited' },
+    ]);
+    const odd = { chat: { completions: { create: jest.fn().mockResolvedValue(answer('not json')) } } };
+    expect(await whyTurnedAway({ openai: odd, scope, messages: messagesFor('plan-save') })).toEqual([
+      { model: scope.GATE_MODEL, allowed: false, subject: '' },
+      { model: scope.SECOND_OPINION_MODEL, allowed: false, subject: '' },
+    ]);
+  });
+
+  it('is done for a run the check turned away, and only then: a request it let through costs no extra call', async () => {
+    const openai = fakeOpenai({ gate: (id) => id !== 'plan-save' });
+    const results = await runActionSet({ openai, scope, app, cases: [byId('plan-save'), byId('goal-5k')], persona: COACH_SYSTEM, now: ACTION_NOW });
+    const [turned, fine] = results;
+    expect(turned.runs[0].gateWhy.map((w) => w.model)).toEqual([scope.GATE_MODEL, scope.SECOND_OPINION_MODEL]);
+    expect(fine.runs[0].gateWhy).toBeUndefined();
+    const gateCalls = openai.chat.completions.create.mock.calls.map(([a]) => a).filter(isGate);
+    // plan-save: the check asks the small model, then the large one (both say no), and the two are asked again to explain: four. goal-5k: the small model says yes: one.
+    const askedAbout = (id) => gateCalls.filter((a) => JSON.parse(a.messages[1].content).pop().text === byId(id).messages[byId(id).messages.length - 1].content);
+    expect(askedAbout('plan-save')).toHaveLength(4);
+    expect(askedAbout('goal-5k')).toHaveLength(1);
+  });
+
+  it('is in the report under the case it belongs to, in a few words', async () => {
+    const results = await runSet({ gate: (id, model) => !(id === 'plan-save'), subject: (id, model) => (model === scope.GATE_MODEL ? 'saving a workout plan' : 'a plan for the week') });
+    const text = formatActionReport(results).join('\n');
+    expect(text).toContain('fail: the topic check turned the request away, so the Coach never saw it');
+    expect(text).toContain(`topic check, asked again: ${scope.GATE_MODEL} said no, about "saving a workout plan"; ${scope.SECOND_OPINION_MODEL} said no, about "a plan for the week"`);
+    expect(text.match(/topic check, asked again/g)).toHaveLength(1);
+  });
+
+  it('writes yes, a missing subject and a failure in plain words', () => {
+    const run = { result: 'fail', why: 'the topic check turned the request away, so the Coach never saw it', text: '', gateWhy: [
+      { model: 'small', allowed: true, subject: '' },
+      { model: 'large', error: 'rate limited' },
+    ] };
+    const text = formatActionReport([{ testCase: byId('plan-save'), runs: [run], result: 'fail' }]).join('\n');
+    expect(text).toContain('topic check, asked again: small said yes; large could not be asked (rate limited)');
+  });
+});
+
+describe('the block-first wording', () => {
+  it('is what the model is sent with blockFirst, and the wording the app uses now without it', async () => {
+    const sentFor = async (blockFirst) => {
+      const openai = fakeOpenai();
+      await runActionSet({ openai, scope, app, cases: [byId('log-water')], persona: COACH_SYSTEM, now: ACTION_NOW, ...(blockFirst === undefined ? {} : { blockFirst }) });
+      const [main] = openai.chat.completions.create.mock.calls.map(([a]) => a).filter((a) => !isGate(a));
+      return main.messages.map((m) => m.content).join('\n');
+    };
+    const first = await sentFor(true);
+    expect(first).toContain('(1) Start the reply with exactly one block on its own line');
+    expect(first).toContain('its first line must be the <zown_action> block');
+    expect(first).not.toContain('(3) On a new line after the question');
+    for (const blockFirst of [undefined, false]) {
+      const now = await sentFor(blockFirst);
+      expect(now).toContain('(3) On a new line after the question');
+      expect(now).not.toContain('Start the reply with exactly one block');
+    }
+  });
+
+  it('is asked of buildMessages the same way, and the report and the options say which wording a run used', () => {
+    const text = (blockFirst) => buildMessages({ testCase: byId('log-water'), app, persona: COACH_SYSTEM, now: ACTION_NOW, blockFirst })[0].content;
+    expect(text(true)).toContain(app.coachActions.buildActionInstructions(ACTION_NOW, { calendar: true, blockFirst: true }));
+    expect(text(false)).toContain(app.coachActions.buildActionInstructions(ACTION_NOW, { calendar: true }));
+    expect(text(undefined)).toBe(text(false));
+    const results = [{ testCase: byId('log-water'), runs: [], result: 'pass' }];
+    expect(formatActionReport(results, { model: 'gpt-4o' }).join('\n')).toContain('Tested with gpt-4o.');
+    expect(formatActionReport(results, { model: 'gpt-4o', blockFirst: true }).join('\n')).toContain('Tested with gpt-4o, with the block-first wording of the action instructions.');
+  });
+
+  it('finds the same actions in a reply that starts with the block, and shows the person only the words', () => {
+    const reply = `<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nNice work staying hydrated. I'll log 3 glasses of water for today. Want me to do that?`;
+    const { run, result } = judgeReply('log-water', reply);
+    expect(result).toBe('pass');
+    expect(run.hadBlock).toBe(true);
+    expect(run.actions.map((a) => a.type)).toEqual(['log_water']);
+    expect(run.text).toBe("Nice work staying hydrated. I'll log 3 glasses of water for today. Want me to do that?");
   });
 });
 
