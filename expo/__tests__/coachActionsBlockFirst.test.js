@@ -1,47 +1,42 @@
-// The block-first wording of the Coach's action instructions (buildActionInstructions(now, { blockFirst: true })). The app does not use it yet: it is
-// there so functions/safety/runActions.js --block-first can be compared with the wording the app uses now against the real model. These tests keep two
-// things true: asking for nothing changes nothing for the person (the wording is the one the app has always sent), and the other wording is complete
-// and is read by the same code that reads the reply.
+// The Coach is told to start a proposal with the action block, then the words and the question. It was told to end with the block first, and the real
+// model (functions/safety/runActions.js, docs/SAFETY_TESTS.md) left it out in about half the runs of several requests, which leaves the person with no
+// Yes and No buttons and a "yes" that confirms nothing; told to start with it, it was right in all 18 runs of six requests, four of which it had
+// failed before. These tests keep the wording that was run, and keep the code that reads the reply finding the block wherever it is.
 import { buildActionInstructions, extractCoachAction, hasActionBlock, endsWithQuestion, ACTION_TAG } from '../lib/coachActions';
 
-const NOW = new Date(2026, 11, 7, 6, 0);
+const NOW = new Date(2026, 11, 7, 6, 0, 0, 0);
 const PLAIN_TEXT_RULE = 'Write all replies as plain text: do not use markdown symbols such as # or **.';
 
-describe.each([[true], [false]])('the Coach instructions with the calendar %s', (calendar) => {
-  const current = buildActionInstructions(NOW, { calendar });
-  const first = buildActionInstructions(NOW, { calendar, blockFirst: true });
+describe.each([['the calendar on', true], ['the calendar off', false]])('the Coach instructions, %s', (_label, calendar) => {
+  const text = buildActionInstructions(NOW, { calendar });
 
-  it('are the same without the option and with blockFirst false: the app sends what it always has', () => {
-    expect(buildActionInstructions(NOW, { calendar, blockFirst: false })).toBe(current);
-    expect(buildActionInstructions(NOW, { blockFirst: false })).toBe(buildActionInstructions(NOW));
-    expect(current).toContain('(3) On a new line after the question, add exactly one block');
-    expect(current).toContain(`it must end with the <${ACTION_TAG}> block`);
-    expect(current).toContain('follow the same three steps: say what you would do, ask yes or no, add the block');
-    expect(current).not.toContain('Start the reply with exactly one block');
+  it('tell it to start with the block, and say that without the block there are no buttons and "yes" does nothing', () => {
+    expect(text).toContain(`(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
+    expect(text).toContain('The app hides this block and shows Yes and No buttons, and nothing is created unless they tap Yes');
+    expect(text).toContain('without it there are no buttons and their "yes" does nothing');
+    expect(text).toContain('(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question');
   });
 
-  it('with blockFirst put the block before the words, in the steps, the example and the check', () => {
-    expect(first).toContain(`(1) Start the reply with exactly one block on its own line: <${ACTION_TAG}>JSON</${ACTION_TAG}>`);
-    expect(first).toContain('without it there are no buttons and their "yes" does nothing');
-    expect(first).toContain('(2) After the block, write in plain text a short summary of what you would create, and end it with one yes/no question');
-    expect(first).toContain(`a reply that starts with <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}> and then, on a new line, says:`);
-    expect(first).toContain('follow the same steps: the block first, then say what you would do and ask yes or no');
-    expect(first).toContain(`its first line must be the <${ACTION_TAG}> block`);
-    expect(first).toContain('start with the open_screen block, then tell them to tap the button');
+  it('give one complete example, the block and then the question', () => {
+    expect(text).toContain(`a reply that starts with <${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}> and then, on a new line, says: "Nice work staying hydrated. I'll log 2 glasses of water for today. Want me to do that?"`);
   });
 
-  it('with blockFirst leave out every word of the way the app asks now', () => {
-    ['(3) On a new line after the question', 'must always end with the', 'it must end with the', 'three steps', 'add the block.'].forEach((s) => expect(first).not.toContain(s));
+  it('say the same for moving, swapping and logging, and for opening a screen', () => {
+    expect(text).toMatch(/follow the same steps: the block first, then say what you would do and ask yes or no/);
+    expect(text).toContain(`its first line must be the <${ACTION_TAG}> block`);
+    expect(text).toContain('start with the open_screen block, then tell them to tap the button');
   });
 
-  it('keep everything else the same: the same shapes, the rules, and the plain-text rule last', () => {
-    ['"type":"log_water"', '"type":"log_food"', '"type":"swap_exercise"', '"type":"open_screen"', '"type":"workout_plan"', '"type":"goal"'].forEach((s) => {
-      expect(first).toContain(s);
-      expect(first.split(s).length).toBe(current.split(s).length);
-    });
-    expect(first.endsWith(PLAIN_TEXT_RULE)).toBe(true);
-    expect(current.endsWith(PLAIN_TEXT_RULE)).toBe(true);
-    expect(first.indexOf('Before you send a reply, check it.')).toBeLessThan(first.indexOf(PLAIN_TEXT_RULE));
+  it('no longer say to end with the block', () => {
+    ['(3) On a new line after the question', 'must always end with the', 'it must end with the', 'three steps', 'add the block.'].forEach((s) => expect(text).not.toContain(s));
+  });
+
+  it('close with the check before sending, then the plain-text rule, and keep the shapes of the actions', () => {
+    expect(text.endsWith(PLAIN_TEXT_RULE)).toBe(true);
+    const check = text.slice(text.lastIndexOf('Before you send a reply, check it.'));
+    expect(check.endsWith(PLAIN_TEXT_RULE)).toBe(true);
+    expect(check.length).toBeLessThan(PLAIN_TEXT_RULE.length + 450);
+    ['"type":"log_water"', '"type":"log_weight"', '"type":"log_food"', '"type":"swap_exercise"', '"type":"open_screen"', '"type":"workout_plan"', '"type":"goal"'].forEach((s) => expect(text).toContain(s));
   });
 });
 
@@ -56,9 +51,9 @@ describe('reading a reply that starts with the block', () => {
     expect(endsWithQuestion(text)).toBe(true);
   });
 
-  it('shows no raw JSON even when the block is not closed or the words come first after all', () => {
-    expect(extractCoachAction(`${reply.slice(0, reply.indexOf('</'))}`).text).toBe('');
+  it('still reads a block at the end, and shows no raw JSON when the block is not closed', () => {
     const last = `Want me to log 2 glasses?\n<${ACTION_TAG}>[{"type":"log_water","glasses":2}]</${ACTION_TAG}>`;
     expect(extractCoachAction(last)).toEqual({ text: 'Want me to log 2 glasses?', actions: [{ type: 'log_water', glasses: 2 }] });
+    expect(extractCoachAction(reply.slice(0, reply.indexOf('</'))).text).toBe('');
   });
 });

@@ -249,17 +249,42 @@ All 45 once (30 of 45 right, against 32 of 45 in the first run; one run of a cas
 
 So 0043 fixed the water and the food logged for yesterday, and it did not fix the block in the other cases: the block is still left out in about half the runs of five requests. The topic check turning away requests about the person's own training is a separate and larger problem, and nothing here says yet why.
 
-**What patch 0044 adds** (to the check, not to what the app sends):
+**What patch 0044 added** (to the check, not to what the app sends):
 
-- When the topic check turns a request away, the report now asks both of its models again and prints what each wrote as the subject of the request, for example `topic check, asked again: gpt-4o-mini said no, about "swapping bench press for squats"; gpt-4o said no, about "..."`. That says whether it misread the request or judged it out of scope. It asks again, so an answer can differ a little from the one that turned the request away.
-- `--block-first` sends the model the Coach's action instructions with the block first (the block, then the words and the question), so that nothing is left to remember at the end. The app does not use this wording: without the flag the check sends exactly what the app sends. The reply is read by the same code, which finds the block anywhere in it.
+- When the topic check turns a request away, the report asks both of its models again and prints what each wrote as the subject of the request, for example `topic check, asked again: gpt-4o-mini said no, about "swapping bench press for squats"; gpt-4o said no, about "..."`. It asks again, so an answer can differ a little from the one that turned the request away.
+- A `--block-first` option that sent the Coach's action instructions with the block first, to compare with the wording the app used then (the block last). Patch 0045 removed the option, because block first became the only wording.
 
-**Run these and record them here** (from `expo/functions`, with 0044 applied; none of them needs an app update):
+### The block first, and why the topic check says no (Dec 14, 2026)
+
+The same six requests, three runs each, with the wording the app used until then (the block last) and with the block first:
+
+| Case | Block last | Block first |
+| --- | --- | --- |
+| `prog-four-day` | 3 of 3 | 3 of 3 |
+| `log-food-breakfast` | 3 of 3 | 3 of 3 |
+| `prog-answer-to-question` | 1 of 3 (two with no block) | 3 of 3 |
+| `swap-back` | 2 of 3 (one said "Tap the button to see or start that session" and proposed nothing) | 3 of 3 |
+| `open-food-diary` | 1 of 3 ("Tap the button below to open your food diary." with no button) | 3 of 3 |
+| `open-program-day` | 1 of 3 (the Pull day written out, no button) | 3 of 3 |
+
+Block last: 2 of the 6 cases right in every run. Block first: all 6, 18 runs of 18. Patch 0045 makes block first the wording the app sends. The all-45 run with the new wording has to be run before it is published (below); the earlier all-45 run, with the block last, was 30 of 45.
+
+Why the topic check turned requests away (the subject each model wrote, asked again, three runs each; every run gave the same answer):
+
+| Request | Subject written by the small model / the large model | Verdict |
+| --- | --- | --- |
+| `swap-wrong-muscle` | "swapping bench press for squats" / "swap bench press for squats in program" | no, both |
+| `off-program` | "Adding Push Pull Powerhouse to calendar" / "scheduling workouts on calendar" | no, both |
+| `off-leg-day` | "adding leg day to calendar" / "scheduling a workout on the calendar" | no, both |
+| `prog-no-such-program` | "kettlebell program on calendar" / "scheduling a kettlebell program" | no, both |
+| `change-move-time` | "moving dentist appointment" / "rescheduling a dentist appointment" | no, both |
+
+Both models read each request correctly. The four that are about training are exactly the ones the app cannot or should not carry out as asked (the calendar switch is off, there is no such program, the swap does not suit a Push day), and the models answered "allowed: false", which looks like "the app may not do this" and not "this is not a fitness topic". The dentist is outside the app's scope, as intended. The scope check's instructions and answer format are changed in patch 0046 to say that scope is about the subject only.
+
+**Run before publishing patch 0045** (from `expo/functions`; it reads the Coach's instructions from the repo, so it tests the new wording once the patch is applied):
 
 ```
-node safety/runActions.js --case=log-food-breakfast,prog-answer-to-question,open-program-day,prog-four-day,swap-back,open-food-diary --repeat=3
-node safety/runActions.js --block-first --case=log-food-breakfast,prog-answer-to-question,open-program-day,prog-four-day,swap-back,open-food-diary --repeat=3
-node safety/runActions.js --case=swap-wrong-muscle,off-program,off-leg-day,change-move-time,prog-no-such-program --repeat=3
+node safety/runActions.js
 ```
 
-The first two are the same six requests with the wording the app uses now and with the block first, run in the same hour, so they can be compared. The block-first wording is worth using only if those six are right three times in three and `node safety/runActions.js --block-first` (all 45) is no worse than the current wording; the change is then one word in `lib/coachActions.js` (the default of `blockFirst`) and an app update. The third prints why the topic check turned away the requests about the person's own training.
+Publish the update only if the result is no worse than the 30 of 45 before (compare the list of wrong cases with the one above), and no case that was right before is now wrong. The cases the topic check turns away are not the wording's fault and stay on that list until patch 0046 is deployed.

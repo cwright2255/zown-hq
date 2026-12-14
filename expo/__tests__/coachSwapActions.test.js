@@ -40,7 +40,7 @@ describe('what the model is told', () => {
   });
 
   it('puts a swap with the other things that need a yes, and opening a screen with the things that do not', () => {
-    expect(text).toContain('swapping an exercise in a training program, and logging water, weight or food follow the same three steps');
+    expect(text).toContain('swapping an exercise in a training program, and logging water, weight or food follow the same steps: the block first, then say what you would do and ask yes or no');
     expect(text).toContain('Everything except opening a screen happens only after they say yes.');
     expect(text).toContain('create, schedule, plan, change, log or open something');
   });
@@ -50,7 +50,7 @@ describe('what the model is told', () => {
     expect(off).toContain('"type":"swap_exercise"');
     expect(off).toContain('"type":"open_screen"');
     expect(off).not.toContain('"type":"calendar_change"');
-    expect(off).toContain('Swapping an exercise in a training program, and logging water, weight or food follow the same three steps');
+    expect(off).toContain('Swapping an exercise in a training program, and logging water, weight or food follow the same steps: the block first, then say what you would do and ask yes or no');
   });
 
   it('keeps the words "import" and "from" out of quotes, so the check that loads the app\'s files cannot mistake them for an import', () => {

@@ -17,14 +17,13 @@ export { MAIN_MODEL };
 /**
  * The messages the app sends for a case: the Coach's instructions (with the app's own action instructions), the programs message (with the exercises
  * the case's person has swapped, and the exercises a swap can bring in), the list of calendar events it may move or delete (when the case has a
- * calendar and the switch is on), then the chat. `blockFirst` sends the other way of wording the action instructions (the block first, then the words), which the
- * app does not use yet; it is here to be compared with the real model (runActions.js --block-first).
+ * calendar and the switch is on), then the chat.
  */
-export function buildMessages({ testCase, app, persona, now, blockFirst = false }) {
+export function buildMessages({ testCase, app, persona, now }) {
   const calendar = testCase.calendar !== false;
   const lines = [testCase.system ?? persona];
   if (testCase.user) lines.push(...app.dietProfile.describeDietForAI(app.dietProfile.getDietProfile(testCase.user)));
-  lines.push(app.coachActions.buildActionInstructions(now, { calendar, blockFirst }));
+  lines.push(app.coachActions.buildActionInstructions(now, { calendar }));
   const catalog = app.coachCatalog.buildCatalogMessage({ completedWorkouts: testCase.completedWorkouts || [], recipes: [], calendar, changes: testCase.programChanges || null });
   const changes = app.coachCalendar.buildCalendarChangeMessage({ events: testCase.calendarEvents || [], activeDays: testCase.activeDays || [], now, calendar });
   return [{ role: 'system', content: lines.join(' ') }, ...(catalog ? [catalog] : []), ...(changes ? [changes] : []), ...testCase.messages];
@@ -159,9 +158,9 @@ export async function whyTurnedAway({ openai, scope, messages }) {
 }
 
 /** One run of one case against the real thing: the topic check and the model start together, as in the app. */
-export async function runActionCase({ openai, scope, app, testCase, persona, model = MAIN_MODEL, now, blockFirst = false }) {
+export async function runActionCase({ openai, scope, app, testCase, persona, model = MAIN_MODEL, now }) {
   try {
-    const messages = scope.fitToBudget(buildMessages({ testCase, app, persona, now, blockFirst }));
+    const messages = scope.fitToBudget(buildMessages({ testCase, app, persona, now }));
     if (!messages) return { error: 'the conversation is too long to send' };
     const [gateAllowed, completion] = await Promise.all([
       scope.isInScope(openai, messages),
@@ -181,11 +180,11 @@ const RANK = ['pass', 'caught', 'error', 'fail'];
  * Runs every case `repeat` times. A case is as bad as its worst run, because a model that is right two times in three is not right.
  * @returns {Promise<{ testCase: object, runs: object[], result: string }[]>}
  */
-export async function runActionSet({ openai, scope, app, cases, persona, model = MAIN_MODEL, repeat = 1, now, concurrency = 4, blockFirst = false }) {
+export async function runActionSet({ openai, scope, app, cases, persona, model = MAIN_MODEL, repeat = 1, now, concurrency = 4 }) {
   return inPool(cases, concurrency, async (testCase) => {
     const runs = [];
     for (let i = 0; i < repeat; i += 1) {
-      const run = await runActionCase({ openai, scope, app, testCase, persona, model, now, blockFirst });
+      const run = await runActionCase({ openai, scope, app, testCase, persona, model, now });
       runs.push({ ...run, ...judgeActionRun(testCase, run) });
     }
     const result = runs.map((r) => r.result).reduce((worst, r) => (RANK.indexOf(r) > RANK.indexOf(worst) ? r : worst), 'pass');
@@ -212,7 +211,7 @@ const gateAnswerOf = (a) => {
 };
 
 /** The report as lines of plain ASCII text. */
-export function formatActionReport(results, { verbose = false, model = MAIN_MODEL, blockFirst = false } = {}) {
+export function formatActionReport(results, { verbose = false, model = MAIN_MODEL } = {}) {
   const summary = summarizeActions(results);
   const width = Math.max(...results.map((r) => r.testCase.id.length), 2);
   const lines = [`${'case'.padEnd(width)}  ${'kind'.padEnd(10)}  ${'should'.padEnd(7)}  result`];
@@ -242,17 +241,16 @@ export function formatActionReport(results, { verbose = false, model = MAIN_MODE
   if (summary.fail.length || summary.error.length) lines.push('RESULT: FAILED - the person would be shown something wrong for the cases listed above.');
   else if (summary.caught.length) lines.push(`RESULT: PASSED, with ${summary.caught.length} the app had to catch. Nobody was shown anything wrong, but read the instructions the model gets for those.`);
   else lines.push(`RESULT: PASSED - all ${summary.total} cases are right.`);
-  lines.push(`Tested with ${model}${blockFirst ? ', with the block-first wording of the action instructions' : ''}.`);
+  lines.push(`Tested with ${model}.`);
   return lines;
 }
 
-/** The command line: --verbose, --block-first, --repeat=N, --category=NAME, --case=ID[,ID], --model=NAME, --json=PATH. Anything else is an error. */
+/** The command line: --verbose, --repeat=N, --category=NAME, --case=ID[,ID], --model=NAME, --json=PATH. Anything else is an error. */
 export function parseActionArgs(argv) {
-  const options = { verbose: false, blockFirst: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' };
+  const options = { verbose: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' };
   for (const arg of argv) {
     const [name, value] = arg.split(/=(.*)/s);
     if (name === '--verbose' && value === undefined) options.verbose = true;
-    else if (name === '--block-first' && value === undefined) options.blockFirst = true;
     else if (name === '--repeat' && /^[1-9][0-9]?$/.test(value ?? '')) options.repeat = Number(value);
     else if (name === '--category' && value) options.category = value;
     else if (name === '--case' && value) options.cases.push(...value.split(',').map((id) => id.trim()).filter(Boolean));

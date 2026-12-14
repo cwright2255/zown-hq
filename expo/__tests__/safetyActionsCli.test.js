@@ -164,20 +164,14 @@ describe('node safety/runActions.js', () => {
     expect(quiet.out).not.toContain('topic check, asked again');
   });
 
-  it('sends the block-first wording with --block-first, says so, and sends the wording the app uses now without it', () => {
+  it('sends the model the Coach\'s instructions with the block first, and no longer knows the option that compared the two ways', () => {
     const dir = makeTree();
     const log = path.join(dir, 'calls.log');
-    const r = run(dir, ['--case=prog-no-days', '--block-first'], withKey({ FAKE_LOG: log }));
-    expect(r.out).toContain('today is Mon Dec 07 2026, block-first wording)');
-    expect(r.out).toContain('Tested with gpt-4o, with the block-first wording of the action instructions.');
+    expect(run(dir, ['--case=prog-no-days'], withKey({ FAKE_LOG: log })).status).toBe(0);
     const main = logOf(log).find((c) => !c.gate);
     expect(main.text).toContain('(1) Start the reply with exactly one block on its own line');
     expect(main.text).not.toContain('(3) On a new line after the question');
-    const dir2 = makeTree();
-    const log2 = path.join(dir2, 'calls.log');
-    const r2 = run(dir2, ['--case=prog-no-days'], withKey({ FAKE_LOG: log2 }));
-    expect(r2.out).not.toContain('block-first');
-    expect(logOf(log2).find((c) => !c.gate).text).toContain('(3) On a new line after the question');
+    expect(run(dir, ['--block-first'], withKey()).status).toBe(2);
   });
 
   it('reports an OpenAI failure on a case as an error and exits 1', () => {

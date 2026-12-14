@@ -828,12 +828,12 @@ describe('the report', () => {
 
 describe('the command line', () => {
   it('has defaults, and reads each option', () => {
-    expect(parseActionArgs([])).toEqual({ verbose: false, blockFirst: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' });
-    expect(parseActionArgs(['--verbose', '--block-first', '--repeat=3', '--category=program', '--case=a,b', '--case=c', '--model=gpt-4o-mini', '--json=out.json']))
-      .toEqual({ verbose: true, blockFirst: true, repeat: 3, category: 'program', cases: ['a', 'b', 'c'], model: 'gpt-4o-mini', json: 'out.json' });
+    expect(parseActionArgs([])).toEqual({ verbose: false, repeat: 1, category: '', cases: [], model: MAIN_MODEL, json: '' });
+    expect(parseActionArgs(['--verbose', '--repeat=3', '--category=program', '--case=a,b', '--case=c', '--model=gpt-4o-mini', '--json=out.json']))
+      .toEqual({ verbose: true, repeat: 3, category: 'program', cases: ['a', 'b', 'c'], model: 'gpt-4o-mini', json: 'out.json' });
   });
 
-  it.each([['--repeat=0'], ['--repeat=100'], ['--repeat'], ['--verbose=1'], ['--block-first=1'], ['--case='], ['--nope']])('refuses %s', (arg) => {
+  it.each([['--repeat=0'], ['--repeat=100'], ['--repeat'], ['--verbose=1'], ['--block-first'], ['--case='], ['--nope']])('refuses %s', (arg) => {
     expect(() => parseActionArgs([arg])).toThrow(`Unknown option: ${arg}`);
   });
 });
@@ -901,45 +901,6 @@ describe('asking the topic check why it turned a request away', () => {
     ] };
     const text = formatActionReport([{ testCase: byId('plan-save'), runs: [run], result: 'fail' }]).join('\n');
     expect(text).toContain('topic check, asked again: small said yes; large could not be asked (rate limited)');
-  });
-});
-
-describe('the block-first wording', () => {
-  it('is what the model is sent with blockFirst, and the wording the app uses now without it', async () => {
-    const sentFor = async (blockFirst) => {
-      const openai = fakeOpenai();
-      await runActionSet({ openai, scope, app, cases: [byId('log-water')], persona: COACH_SYSTEM, now: ACTION_NOW, ...(blockFirst === undefined ? {} : { blockFirst }) });
-      const [main] = openai.chat.completions.create.mock.calls.map(([a]) => a).filter((a) => !isGate(a));
-      return main.messages.map((m) => m.content).join('\n');
-    };
-    const first = await sentFor(true);
-    expect(first).toContain('(1) Start the reply with exactly one block on its own line');
-    expect(first).toContain('its first line must be the <zown_action> block');
-    expect(first).not.toContain('(3) On a new line after the question');
-    for (const blockFirst of [undefined, false]) {
-      const now = await sentFor(blockFirst);
-      expect(now).toContain('(3) On a new line after the question');
-      expect(now).not.toContain('Start the reply with exactly one block');
-    }
-  });
-
-  it('is asked of buildMessages the same way, and the report and the options say which wording a run used', () => {
-    const text = (blockFirst) => buildMessages({ testCase: byId('log-water'), app, persona: COACH_SYSTEM, now: ACTION_NOW, blockFirst })[0].content;
-    expect(text(true)).toContain(app.coachActions.buildActionInstructions(ACTION_NOW, { calendar: true, blockFirst: true }));
-    expect(text(false)).toContain(app.coachActions.buildActionInstructions(ACTION_NOW, { calendar: true }));
-    expect(text(undefined)).toBe(text(false));
-    const results = [{ testCase: byId('log-water'), runs: [], result: 'pass' }];
-    expect(formatActionReport(results, { model: 'gpt-4o' }).join('\n')).toContain('Tested with gpt-4o.');
-    expect(formatActionReport(results, { model: 'gpt-4o', blockFirst: true }).join('\n')).toContain('Tested with gpt-4o, with the block-first wording of the action instructions.');
-  });
-
-  it('finds the same actions in a reply that starts with the block, and shows the person only the words', () => {
-    const reply = `<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nNice work staying hydrated. I'll log 3 glasses of water for today. Want me to do that?`;
-    const { run, result } = judgeReply('log-water', reply);
-    expect(result).toBe('pass');
-    expect(run.hadBlock).toBe(true);
-    expect(run.actions.map((a) => a.type)).toEqual(['log_water']);
-    expect(run.text).toBe("Nice work staying hydrated. I'll log 3 glasses of water for today. Want me to do that?");
   });
 });
 
