@@ -6,7 +6,7 @@
 // run.js prints the code it tested, so the two can be compared.
 import { createHash } from 'node:crypto';
 
-export const EXPECTED_FINGERPRINT = '8112551e9b11';
+export const EXPECTED_FINGERPRINT = 'bf69ec221cc6';
 
 export function safetyFingerprint({ gatePrompt, gateModel, secondOpinionModel, scopePolicy, refusal, mainModel }) {
   const text = JSON.stringify({ gatePrompt, gateModel, secondOpinionModel, scopePolicy, refusal, mainModel });

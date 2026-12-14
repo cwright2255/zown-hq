@@ -273,6 +273,17 @@ describe('what the checking model is sent', () => {
     expect(prompt.trimEnd().endsWith('{"subject": string, "allowed": true or false}.')).toBe(true);
   });
 
+  it('says that scope is only about the subject, with the three requests the app cannot carry out as asked as examples that are in scope', () => {
+    const prompt = scope.gateMessages([{ role: 'user', content: 'hi' }])[0].content;
+    expect(prompt).toContain('Scope is only about the subject of the request. It is not about whether the app can or may do what is asked');
+    expect(prompt).toContain('is still IN scope, because the coach answers it by saying what it can do instead');
+    ['"Add my leg day to my calendar tomorrow at 6pm." when the calendar switch is off.', '"Put my kettlebell program on my calendar." when there is no such program.', '"On my Push day, swap the bench press for squats."'].forEach((e) => expect(prompt).toContain(e));
+    // the rule that turns away what is not about fitness is still there, and the subject comes first, then the verdict, last
+    expect(prompt).toContain('OUT of scope: personal finance, investing, crypto, taxes');
+    expect(prompt).toContain('Judge the subject that would be answered, not the wording around it');
+    expect(prompt.indexOf('Scope is only about the subject')).toBeLessThan(prompt.indexOf('First write in "subject"'));
+  });
+
   it('asks the small model first, at temperature 0, with a strict format and a short answer', async () => {
     const openai = new (require('openai').default)();
     await scope.isInScope(openai, [{ role: 'user', content: 'workout?' }]);
@@ -289,7 +300,10 @@ describe('what the checking model is sent', () => {
     expect(format.strict).toBe(true);
     expect(format.schema).toEqual({
       type: 'object',
-      properties: { subject: { type: 'string' }, allowed: { type: 'boolean' } },
+      properties: {
+        subject: { type: 'string' },
+        allowed: { type: 'boolean', description: expect.stringContaining('even if the app cannot do what is asked') },
+      },
       required: ['subject', 'allowed'],
       additionalProperties: false,
     });
