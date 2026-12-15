@@ -1,0 +1,151 @@
+// The demonstration on the active workout screen (app/workout/active.jsx): the video comes from YMove first, through the getYmoveExercise function, and the
+// other video source (AscendAPI) is the backup when YMove has no match, no video or cannot be reached. Played on the real screen with both lookups replaced.
+// What it cannot say is whether YMove's real answers are matched and played well: docs/DEVICE_CHECKS.md, "Exercise videos from YMove".
+import React from 'react';
+import { act, render, screen } from '@testing-library/react-native';
+
+jest.mock('../src/config/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {} }));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined), removeItem: jest.fn(async () => undefined) },
+}));
+jest.mock('expo-location', () => ({}), { virtual: true });
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
+  useLocalSearchParams: () => ({ id: 'w1' }),
+}), { virtual: true });
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}), { virtual: true });
+jest.mock('@expo/vector-icons', () => {
+  const { Text } = require('react-native');
+  return { Ionicons: () => <Text>icon</Text> };
+}, { virtual: true });
+jest.mock('@/services/exerciseDbService', () => ({
+  searchAscendExercise: jest.fn(async () => null),
+  extractExerciseMediaUrl: jest.fn(() => null),
+  extractExerciseVideoUrl: jest.fn(() => null),
+  isBodyweightExercise: jest.fn(() => false),
+}));
+jest.mock('@/services/ymoveService', () => ({ findYmoveDemo: jest.fn(async () => null) }));
+jest.mock('expo-av', () => {
+  const { View } = require('react-native');
+  return { Video: (props) => <View {...props} />, ResizeMode: { CONTAIN: 'contain', COVER: 'cover' } };
+});
+jest.mock('@/services/wearableService', () => ({ getCurrentReadiness: jest.fn(async () => null) }));
+jest.mock('@/src/services/analytics', () => ({ logWorkoutStarted: jest.fn(), logWorkoutCompleted: jest.fn(), logFirstWorkoutCompleted: jest.fn() }));
+jest.mock('@/services/spotifyService', () => ({ spotifyService: {} }));
+jest.mock('@/services/appleMusicService', () => ({ appleMusicService: {} }));
+
+import { searchAscendExercise, extractExerciseMediaUrl, extractExerciseVideoUrl } from '@/services/exerciseDbService';
+import { findYmoveDemo } from '@/services/ymoveService';
+import ActiveWorkoutScreen from '../app/workout/active';
+import { useWorkoutStore } from '../store/workoutStore';
+import { useExpStore } from '../store/expStore';
+import { useUserStore } from '../store/userStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { useSpotifyStore } from '../store/spotifyStore';
+import { useAppleMusicStore } from '../store/appleMusicStore';
+
+const PRESS = { id: 'e1', name: 'Overhead Press', sets: 3, reps: 10, muscleGroups: ['shoulders'] };
+const RAISE = { id: 'e3', name: 'Lateral Raise', sets: 2, reps: 15, muscleGroups: ['shoulders'] };
+const WORKOUT = { id: 'w1', name: 'Shoulders', category: 'strength', difficulty: 'intermediate', exercises: [PRESS, RAISE] };
+
+const YMOVE = { videoUrl: 'https://cdn.example.com/ymove-press.mp4', imageUrl: 'https://img.example.com/ymove-press.jpg' };
+
+const STORES = [useWorkoutStore, useExpStore, useUserStore, useSettingsStore, useSpotifyStore, useAppleMusicStore];
+const INITIAL = STORES.map((store) => store.getState());
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  STORES.forEach((store, i) => store.setState(INITIAL[i], true));
+  findYmoveDemo.mockReset().mockResolvedValue(null);
+  searchAscendExercise.mockReset().mockResolvedValue(null);
+  extractExerciseMediaUrl.mockReset().mockReturnValue(null);
+  extractExerciseVideoUrl.mockReset().mockReturnValue(null);
+  useUserStore.setState({ user: null });
+  useSettingsStore.setState({ weightUnits: 'lb' });
+  useWorkoutStore.setState({
+    workouts: [WORKOUT],
+    customWorkouts: [],
+    completedWorkouts: [],
+    inProgress: {},
+    getExerciseHistory: jest.fn(async () => []),
+    logSet: jest.fn(async () => undefined),
+    addCompletedWorkout: jest.fn(async () => undefined),
+    saveWorkoutProgress: jest.fn(async () => undefined),
+  });
+  useSpotifyStore.setState({ isConnected: false, currentTrack: null, isPlaying: false, queue: [] });
+  useAppleMusicStore.setState({ isConnected: false, currentTrack: null, isPlaying: false, queue: [] });
+});
+afterEach(() => { jest.useRealTimers(); });
+
+async function settle() {
+  await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+}
+async function open() {
+  render(<ActiveWorkoutScreen />);
+  await settle();
+}
+
+describe('the demonstration of the exercise on screen', () => {
+  it('is the YMove video, played over and over with the sound off, and the other source is not asked', async () => {
+    findYmoveDemo.mockResolvedValue(YMOVE);
+    await open();
+    expect(findYmoveDemo).toHaveBeenCalledWith('Overhead Press');
+    const video = screen.getByTestId('exercise-demo-video');
+    expect(video.props.source).toEqual({ uri: YMOVE.videoUrl });
+    expect(video.props.isLooping).toBe(true);
+    expect(video.props.isMuted).toBe(true);
+    expect(video.props.resizeMode).toBe('contain');
+    expect(searchAscendExercise).not.toHaveBeenCalled();
+  });
+
+  it('is the other source\'s when YMove has nothing for the exercise', async () => {
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/ascend-press.mp4');
+    await open();
+    expect(findYmoveDemo).toHaveBeenCalledWith('Overhead Press');
+    expect(searchAscendExercise).toHaveBeenCalledWith('Overhead Press');
+    expect(screen.getByTestId('exercise-demo-video').props.source).toEqual({ uri: 'https://cdn.example.com/ascend-press.mp4' });
+  });
+
+  it('is the other source\'s picture when YMove has nothing and that source has no video', async () => {
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseMediaUrl.mockReturnValue('https://cdn.example.com/ascend-press.gif');
+    await open();
+    expect(screen.getByTestId('exercise-demo-image').props.source).toEqual({ uri: 'https://cdn.example.com/ascend-press.gif' });
+  });
+
+  it('is nothing, and the workout still opens, when neither source has the exercise', async () => {
+    await open();
+    expect(screen.queryByTestId('exercise-demo-video')).toBeNull();
+    expect(screen.queryByTestId('exercise-demo-image')).toBeNull();
+    expect(screen.getByTestId('video-area')).toBeTruthy();
+  });
+
+  it('goes on to the other source when the YMove lookup throws, as it should never do', async () => {
+    findYmoveDemo.mockRejectedValue(new Error('boom'));
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/ascend-press.mp4');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await open();
+    expect(screen.queryByTestId('exercise-demo-video')).toBeNull();
+    expect(console.warn).toHaveBeenCalledWith('[ActiveWorkout] exercise video lookup failed:', 'Overhead Press', 'boom');
+    console.warn.mockRestore();
+  });
+
+  it('asks for the exercise on screen only, once, not for the whole workout up front', async () => {
+    findYmoveDemo.mockResolvedValue(YMOVE);
+    await open();
+    expect(findYmoveDemo).toHaveBeenCalledTimes(1);
+    expect(findYmoveDemo).not.toHaveBeenCalledWith('Lateral Raise');
+  });
+
+  it('keeps nothing of what YMove sent in the person\'s workout: the video address is not in the workout store', async () => {
+    findYmoveDemo.mockResolvedValue(YMOVE);
+    await open();
+    const stored = JSON.stringify([useWorkoutStore.getState().workouts, useWorkoutStore.getState().inProgress, useWorkoutStore.getState().completedWorkouts]);
+    expect(stored).not.toContain('ymove-press');
+  });
+});

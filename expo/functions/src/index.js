@@ -22,6 +22,7 @@ import { numberInRange, trailServiceId, placePhotoName, foodSearchText } from '.
 import { trimUsdaFoods } from './usdaFoods.js';
 import { instacartBody, instacartLink } from './instacartList.js';
 import { trimBrowseResults } from './recipeBrowseTrim.js';
+import { lookupYmoveExercise } from './ymoveExercise.js';
 import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
 import { readRecipe } from './recipeReply.js';
 import { NUTRITION_EVIDENCE_NOTES } from './nutritionKnowledge.js';
@@ -1503,6 +1504,24 @@ export const searchAscendExercise = onCall(
       }
     }
     return top;
+  }
+);
+
+// The demonstration video of an exercise, from YMove's exercise API (ymoveExercise.js has the steps): the workout screen asks with the name it has and
+// gets back the exercise's id and name, a video to play and its picture, or null (no match, no video, or YMove could not be asked), and then tries its
+// other video source. The key is YMove's API key, held here as a secret and never in the app: firebase functions:secrets:set YMOVE_API_KEY.
+// Nothing is saved: YMove's video links expire after 48 hours, and its plan allows streaming only.
+const YMOVE_API_KEY = defineSecret('YMOVE_API_KEY');
+
+export const getYmoveExercise = onCall(
+  { secrets: [YMOVE_API_KEY], region: 'us-central1', maxInstances: 10, timeoutSeconds: 30 },
+  async (req) => {
+    requireAuth(req.auth);
+    const query = typeof req.data?.query === 'string' ? req.data.query.trim() : '';
+    if (!query || query.length > 120) throw new HttpsError('invalid-argument', 'query required');
+    const apiKey = YMOVE_API_KEY.value();
+    if (!apiKey) throw new HttpsError('failed-precondition', 'YMove is not set up on the server');
+    return lookupYmoveExercise({ query, apiKey });
   }
 );
 

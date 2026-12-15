@@ -2885,3 +2885,44 @@ Check on the phone:
 3. Make `purchaseMessagePack` start the real purchase, show the store's price on the button, and turn `MESSAGE_PACKS_ENABLED` on.
 
 **Decide before step 3: the automatic messages can spend a pack.** The messages the app asks for by itself (the Health screen's comment, the daily Today brief, the Coach's notes about a person) have their own small daily allowance. When that is used up, the server spends a bonus message for the next one, as it does for any other kind. So a person who has paid for a pack can lose messages to something they did not ask for. Fix it on the server (`takeAiQuota` in `functions/src/aiQuota.js`: refuse those requests once their allowance is spent, rather than spending a bonus message) before packs are sold.
+
+
+## Exercise videos from YMove on the workout screen (once: the secret, the function, then the update)
+
+The video above the exercise on the workout screen now comes from YMove first. Until now it came only from AscendAPI, found by fuzzy name. For the exercise on screen the app asks one new function, `getYmoveExercise`, which asks YMove, and if YMove has no exercise by that name, no video, or no answer, the app asks AscendAPI as before. So nothing is lost when YMove has nothing: the old source is the backup. What the person sees is the same box, looping and muted, with the clip shown whole (most YMove clips are portrait, and the box shows the whole clip with dark bars at the sides rather than cutting it).
+
+The function matches strictly, because a wrong video under an exercise's name is worse than none. YMove's answer is used only when its title has the same words as the exercise's (case, hyphens and plurals ignored), or the same words once an equipment word is left out ("Barbell Squat" for YMove's "Squat", whose equipment is barbell). A word that changes the exercise (assisted, goblet, incline, single-leg) is never left out, and a part of a name is never enough. First match wins.
+
+What it asks YMove, per exercise on screen: one search with `includeVideos=false` (YMove counts an exercise towards the plan's monthly limit only when it is returned with its video, so the search spends none of it), then one fetch of the chosen exercise (this one counts). Video links from YMove expire after 48 hours and YMove asks that they are not stored, so the app and the function keep nothing: no cache, no copy in the workout, nothing in Firestore. Each time the workout screen shows an exercise, it asks again.
+
+The key is a Firebase secret, `YMOVE_API_KEY`, read only by this function. It is not in the app, the repository, a test or this file, and the function never writes it, or the exercise name, to a log. A test fails if any `EXPO_PUBLIC_YMOVE...` variable appears in the app.
+
+**Steps, in this order**
+
+1. **Rotate the key first, once.** The key was pasted into chats while this was built. In the YMove dashboard make a new one and use that below. The old one stops working at that moment, which is the point.
+2. Set the secret: `firebase functions:secrets:set YMOVE_API_KEY --project zown-3c512`, and paste the new key when it asks. Do this before any function deploy: the deploy checks every secret the code declares, and `YMOVE_API_KEY` now has to have a value.
+3. From `expo/functions`, see how many of the app's exercise names YMove has before anything is switched on (search only, no video fetched, so none of it counts towards the monthly limit):
+   `export YMOVE_API_KEY="<the new key>"` then `node scripts/ymoveMatch.js`
+   It asks about every exercise name in the app (the library, the programs and the community workouts) and prints how many matched, which matched only by the looser rule, and for each name that did not match, what YMove sent instead. `--limit=20` tries only the first twenty; `--names="Push-Up,Plank"` tries only those. It needs Node 20.19 or newer (`node -v` shows it), and Node may print a "MODULE_TYPELESS_PACKAGE_JSON" warning at the end, which is harmless. Paste the output back to me: names that should match and do not are fixed in `functions/src/ymoveExercise.js` (one rule, `matchScore`).
+4. `firebase deploy --only functions:getYmoveExercise --project zown-3c512`.
+5. `eas update` (from `expo/`), and close the app and open it twice. If the update goes out first, nothing breaks: the call fails quickly and the app uses AscendAPI, as before.
+
+Check on the phone, after step 5:
+
+- [ ] Start a workout with Push-Ups, Squats or a Bench Press. The exercise on screen shows a looping, muted video above its name, within a second or two.
+- [ ] The whole clip is in the box (a person, head to feet, with dark bars on both sides if it is a portrait clip). It does not cut off the head or feet.
+- [ ] While the workout has not been approved by YMove for your account, a YMove watermark on the video is normal. It goes when the account is on the Pro plan and approved.
+- [ ] Go to the next exercise, then back: the video is there again. Close the app in the middle of a workout, open it again: the video is there again.
+- [ ] An exercise YMove has no match for (the match output in step 3 lists some) still shows a video or a picture from the old source, or none, as it did before. Nothing says "error".
+- [ ] Turn data off: the exercise has no video and the workout carries on as before.
+- [ ] Look at what YMove has counted: `curl -H "X-API-Key: $YMOVE_API_KEY" https://exercise-api.ymove.app/api/v2/usage`. `monthlyExercisesUsed` goes up by one for each exercise you opened a video for, once only in the window (the same exercise again adds nothing). The limit for the plan is `monthlyExerciseLimit`.
+
+**Things this does not do**
+
+- **It has never been run against YMove.** My workspace cannot reach YMove, so everything above was written from YMove's own documentation and tested against copies of what it says YMove returns. Step 3 is the first real test of the matching; the phone check is the first real test of the video.
+- **The limit is a real limit.** On Pro it is 350 different exercises with video in 30 days (800 in 365 on a yearly plan). The library, the programs and the community workouts together name more exercises than that. Past the limit YMove sends no video for an exercise it has not sent before; the function sees that, writes `YMove sent no video` and the reason to the function log, and the app uses AscendAPI for it. Exercises already opened in the window keep working. If it is hit often, read `/usage` and move to a plan with no limit, or fetch fewer exercises.
+- **Video minutes are not counted by the app.** YMove's plans also count video minutes (25,000 a month on Pro). It is not clear from YMove's page whether a clip streamed to a phone counts; `/usage` shows it. Look at it after a week of use.
+- **Only the workout screen.** The exercise pages, the Browse list and the programs' previews still use the old source and pictures. Nothing else was moved.
+- **Food search, barcodes and recipes** were not touched. Whether YMove's food data is better than what the app uses is a question for the same kind of check as step 3, with real foods, and it has not been made.
+- **The old source stays.** AscendAPI is still used when YMove has nothing; its key and function are unchanged.
+- **Going back.** `git revert` the commit and `eas update` again: the workout screen goes back to AscendAPI only. The function can stay deployed; nothing calls it.

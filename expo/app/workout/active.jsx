@@ -24,6 +24,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useTrainingFeedbackStore } from '@/store/trainingFeedbackStore';
 import { useActiveMusicPlayer } from '@/store/useActiveMusicPlayer';
 import { searchAscendExercise, extractExerciseMediaUrl, extractExerciseVideoUrl } from '@/services/exerciseDbService';
+import { findYmoveDemo } from '@/services/ymoveService';
 import { getProgram } from '@/data/workoutPrograms';
 import { personalWeek } from '@/lib/programChanges';
 import { useProgramChangesStore } from '@/store/programChangesStore';
@@ -362,11 +363,14 @@ export default function ActiveWorkoutScreen() {
   const currentExercise = exercises[currentIndex];
   const totalExercises = exercises.length;
 
-  /* Demo video lookup, real per-exercise search against AscendAPI,
-     only for whichever exercise is on screen right now (not the whole
-     upcoming list) to keep API calls to a minimum on a free-tier key.
-     Cached by exercise id in a ref so skipping back to an exercise
-     already checked this session doesn't refetch it. */
+  /* Demo video lookup, per exercise, only for whichever exercise is on
+     screen right now (not the whole upcoming list) to keep API calls to
+     a minimum. YMove first (a real video of the movement, found through
+     the getYmoveExercise function), then AscendAPI when YMove has no
+     match, no video or cannot be reached. Cached by exercise id in a ref
+     so skipping back to an exercise already checked this session
+     doesn't refetch it. Nothing found is saved: YMove's video links
+     expire after 48 hours and its plan allows streaming only. */
   // What the lookup found for each exercise: { videoUrl, imageUrl } (a real video of the movement when there is one, otherwise the GIF or picture).
   const [demoMedia, setDemoMedia] = useState({});
   const [videoLoadingId, setVideoLoadingId] = useState(null);
@@ -382,10 +386,13 @@ export default function ActiveWorkoutScreen() {
     (async () => {
       let media = null;
       try {
-        const record = await searchAscendExercise(ex.name);
-        const videoUrl = extractExerciseVideoUrl(record);
-        const imageUrl = extractExerciseMediaUrl(record);
-        if (videoUrl || imageUrl) media = { videoUrl: videoUrl || null, imageUrl: imageUrl || null };
+        media = await findYmoveDemo(ex.name);
+        if (!media) {
+          const record = await searchAscendExercise(ex.name);
+          const videoUrl = extractExerciseVideoUrl(record);
+          const imageUrl = extractExerciseMediaUrl(record);
+          if (videoUrl || imageUrl) media = { videoUrl: videoUrl || null, imageUrl: imageUrl || null };
+        }
       } catch (e) {
         console.warn('[ActiveWorkout] exercise video lookup failed:', ex.name, e?.message);
       }
