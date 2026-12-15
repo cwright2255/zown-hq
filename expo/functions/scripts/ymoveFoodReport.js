@@ -132,6 +132,29 @@ function bySource(foods) {
   return `By source, over the ${foods.length} foods shown below: ${parts.join('; ')}.`;
 }
 
+/**
+ * The by-id section: the first food of a few searches opened again by its id, which is how the app opens a food it has listed. `results` come from runAll,
+ * with { query, food } as the item (the food as the search sent it) and the food opened as the value.
+ */
+export function formatRoundTrip(results) {
+  const opened = results.filter((r) => r.asked);
+  const lines = [`BY ID: ${opened.length} of ${results.length} foods opened again by the id the search gave.`];
+  for (const r of results) {
+    const { query, food } = r.item;
+    const label = `${query}: ${food.displayName || food.shortName || food.name || '(no name)'} (id ${food.id})`;
+    if (!r.asked) {
+      lines.push(`  ${label}: could not be opened`);
+      continue;
+    }
+    const before = num(food.calories);
+    const after = num(r.value.calories);
+    const same = before !== null && after !== null && Math.abs(before - after) < 0.05;
+    const missing = missingFigures(r.value);
+    lines.push(`  ${label}: ${same ? `same calories (${round(after)})` : `calories differ: ${round(before)} in the search, ${round(after)} opened`}${missing.length ? `  (missing: ${missing.join(', ')})` : ''}`);
+  }
+  return lines;
+}
+
 /** The barcode section. */
 export function formatBarcodes(results) {
   const asked = results.filter((r) => r.asked);

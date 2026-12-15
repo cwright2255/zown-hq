@@ -23,6 +23,8 @@ import { trimUsdaFoods } from './usdaFoods.js';
 import { instacartBody, instacartLink } from './instacartList.js';
 import { trimBrowseResults } from './recipeBrowseTrim.js';
 import { lookupYmoveExercise } from './ymoveExercise.js';
+import { retryingFetch } from './ymoveNutrition.js';
+import { searchFoodRows, foodRowById, barcodeAnswer } from './ymoveFoodRows.js';
 import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
 import { readRecipe } from './recipeReply.js';
 import { NUTRITION_EVIDENCE_NOTES } from './nutritionKnowledge.js';
@@ -1524,6 +1526,46 @@ export const getYmoveExercise = onCall(
     return lookupYmoveExercise({ query, apiKey });
   }
 );
+
+// Food search, one food and barcode lookup from YMove's food API, with the same key and plan as the exercise videos (ymoveFoodRows.js has what is left out
+// and why). They answer in the shapes the Calorie API's functions above answer in (rows with calories_100g and so on, a barcode answer with
+// nutrition_per_100g), so the app's food screens, rating and USDA fill read them as they did. A failure to reach YMove is an error, and the app says the
+// search could not be reached; a barcode YMove has no product for is { found: false }, as before. YMove refuses requests that come too fast (429), so each asks
+// once more after a short wait. Nothing is saved and nothing that was searched for or scanned is logged.
+const FOOD_CALL = { secrets: [YMOVE_API_KEY], region: 'us-central1', maxInstances: 10, timeoutSeconds: 20 };
+
+function ymoveFoodKey() {
+  const apiKey = YMOVE_API_KEY.value();
+  if (!apiKey) throw new HttpsError('failed-precondition', 'YMove is not set up on the server');
+  return apiKey;
+}
+
+export const searchFoodDatabase = onCall(FOOD_CALL, async (req) => {
+  requireAuth(req.auth);
+  const query = foodSearchText(req.data?.query);
+  if (query === null) throw new HttpsError('invalid-argument', 'query required');
+  const answer = await searchFoodRows({ query, apiKey: ymoveFoodKey(), fetchFn: retryingFetch() });
+  if (!answer) throw new HttpsError('internal', 'Food search could not be reached');
+  return answer;
+});
+
+export const getFoodFromDatabase = onCall(FOOD_CALL, async (req) => {
+  requireAuth(req.auth);
+  const id = typeof req.data?.id === 'string' || typeof req.data?.id === 'number' ? String(req.data.id).trim() : '';
+  if (!id || id.length > 120) throw new HttpsError('invalid-argument', 'id required');
+  const answer = await foodRowById({ id, apiKey: ymoveFoodKey(), fetchFn: retryingFetch() });
+  if (!answer) throw new HttpsError('not-found', 'Food could not be loaded');
+  return answer;
+});
+
+export const lookupFoodBarcode = onCall(FOOD_CALL, async (req) => {
+  requireAuth(req.auth);
+  const code = typeof req.data?.barcode === 'string' || typeof req.data?.barcode === 'number' ? String(req.data.barcode).trim() : '';
+  if (!code) throw new HttpsError('invalid-argument', 'barcode required');
+  const answer = await barcodeAnswer({ code, apiKey: ymoveFoodKey(), fetchFn: retryingFetch() });
+  if (!answer) throw new HttpsError('internal', 'Barcode lookup could not be reached');
+  return answer;
+});
 
 /* ── Muscle Visualizer (RapidAPI) proxies ──
  * Previously services/muscleVisualizerService.js's fetchAsDataUri,

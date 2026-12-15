@@ -26,6 +26,23 @@ function pageOf(json) {
   return { items: list, total: Number.isFinite(total) ? total : list.length };
 }
 
+/**
+ * `fetchFn` that asks once more, after a short wait, when YMove answers 429 ("too many requests"): the wait Retry-After says up to `maxWaitMs`, else `waitMs`.
+ * For the functions a person is waiting on; a second 429 is given back as it is. (YMove sends no Retry-After today: docs/DEVICE_CHECKS.md.)
+ */
+export function retryingFetch({
+  fetchFn = (...args) => fetch(...args), sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }), waitMs = 1200, maxWaitMs = 3000,
+} = {}) {
+  return async (url, options) => {
+    const first = await fetchFn(url, options);
+    if (first.status !== 429) return first;
+    const seconds = Number(first.headers?.get?.('retry-after'));
+    const wait = first.headers?.get?.('retry-after') && Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds * 1000, maxWaitMs) : waitMs;
+    await sleep(wait);
+    return fetchFn(url, options);
+  };
+}
+
 const FOOD_SOURCES = ['usda', 'openfoodfacts'];
 
 /**

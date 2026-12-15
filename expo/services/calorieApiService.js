@@ -1,15 +1,11 @@
-// Calorie API (calorieapi.com) integration — real food search and
-// lookup, proxied through functions/src/index.js's searchCalorieApiFoods
-// / getCalorieApiFoodById rather than calling Calorie API directly from
-// the app. Calorie API's own React Native integration guide explicitly
-// recommends this: a compiled mobile binary can be decompiled, exposing
-// any key embedded in it, so the real key lives only in the Cloud
-// Function's secret, never in the client bundle. This also matches the
-// same real pattern already used elsewhere in this app for barcode
-// scanning and photo food recognition.
+// Food search and lookup, proxied through functions/src/index.js's searchFoodDatabase / getFoodFromDatabase rather than called from the app, so the
+// provider's key lives only in the Cloud Function's secret and never in the client bundle (a compiled mobile binary can be decompiled).
 //
-// Same two exported functions (searchFoods, getFoodById) as before, so
-// app/nutrition/search.jsx and app/nutrition/food/[id].jsx need no
+// The foods come from YMove's food API (functions/src/ymoveFoodRows.js). That file turns them into the shape this one reads, the shape the Calorie API
+// used (per 100 g, calories_100g and so on), so the conversion below, the rating and the USDA fill are as they were; the names here still say Calorie
+// API for that reason.
+//
+// Same two exported functions (searchFoods, getFoodById) as before, so app/nutrition/search.jsx and app/nutrition/food/[id].jsx need no
 // further changes.
 
 import { amount, rateFood, ratingFor } from '../lib/foodRating';
@@ -211,7 +207,7 @@ export const searchFoodsDetailed = async (query) => {
     // require, not import(): the same lazy load, and it can be run under Jest.
     const { httpsCallable } = require('firebase/functions');
     const { functions } = require('../src/config/firebase');
-    const fn = httpsCallable(functions, 'searchCalorieApiFoods');
+    const fn = httpsCallable(functions, 'searchFoodDatabase');
     const result = await fn({ query });
     const payload = result.data || {};
     const results = (payload.data || []).map(convertCalorieApiToFoodItem);
@@ -243,7 +239,7 @@ export const getFoodById = async (id) => {
     // require, not import(): the same lazy load, and it can be run under Jest.
     const { httpsCallable } = require('firebase/functions');
     const { functions } = require('../src/config/firebase');
-    const fn = httpsCallable(functions, 'getCalorieApiFoodById');
+    const fn = httpsCallable(functions, 'getFoodFromDatabase');
     const result = await fn({ id });
     const payload = result.data || {};
     // Defensive: handles a food object either wrapped in { data: ... }

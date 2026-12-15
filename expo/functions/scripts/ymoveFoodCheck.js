@@ -11,12 +11,13 @@
 // --recipes="lasagna,curry", --country=US (lets YMove favour that country's packaged products), --source=usda|openfoodfacts (foods from that source only),
 // --pace=300 (milliseconds between requests).
 // YMove refuses requests that come too fast (429). The check asks one at a time, pauses between requests, and waits as long as YMove asks before asking again;
-// the last lines say how often that happened and what YMove said about its limit.
+// the last lines say how often that happened and what YMove said about its limit. The foods section also opens the first food of five searches by its id.
 import {
-  searchYmoveFoods, lookupYmoveBarcode, searchYmoveRecipes, getYmoveRecipe, getYmoveUsage,
+  searchYmoveFoods, getYmoveFood, lookupYmoveBarcode, searchYmoveRecipes, getYmoveRecipe, getYmoveUsage,
 } from '../src/ymoveNutrition.js';
+import { isStaple } from '../src/ymoveFoodRows.js';
 import {
-  DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, runAll, formatFoods, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
+  DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, runAll, formatFoods, formatRoundTrip, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
 } from './ymoveFoodReport.js';
 import { makePatientFetch } from './ymovePatientFetch.js';
 
@@ -59,6 +60,10 @@ if (wants('foods')) {
     items: queries, concurrency: 1, task: (query) => searchYmoveFoods({ query, apiKey, pageSize: 10, country: options.country, source: options.source, fetchFn }),
   });
   out(formatFoods(results));
+  // The app opens a food it has listed by its id, so the first food that is not a staple of a few searches is opened that way too.
+  const picks = results.filter((r) => r.asked).map((r) => ({ query: r.item, food: r.value.items.find((f) => !isStaple(f) && f.id !== undefined && f.id !== null) }))
+    .filter((p) => p.food).slice(0, 5);
+  if (picks.length > 0) out(formatRoundTrip(await runAll({ items: picks, concurrency: 1, task: (p) => getYmoveFood({ id: p.food.id, apiKey, fetchFn }) })));
 }
 
 if (wants('barcodes')) {

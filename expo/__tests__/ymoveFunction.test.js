@@ -101,8 +101,8 @@ describe('getYmoveExercise', () => {
     expect(fns.getYmoveExercise.__opts).toMatchObject({ region: 'us-central1', maxInstances: 10, timeoutSeconds: 30 });
   });
 
-  it('is the only function that holds the YMOVE_API_KEY secret', () => {
+  it('is held, with the YMOVE_API_KEY secret, only by this function and the three food functions', () => {
     const holders = Object.entries(fns).filter(([, fn]) => fn && fn.__opts && (fn.__opts.secrets || []).some((s) => s.name === 'YMOVE_API_KEY')).map(([name]) => name);
-    expect(holders).toEqual(['getYmoveExercise']);
+    expect(holders.sort()).toEqual(['getFoodFromDatabase', 'getYmoveExercise', 'lookupFoodBarcode', 'searchFoodDatabase']);
   });
 });

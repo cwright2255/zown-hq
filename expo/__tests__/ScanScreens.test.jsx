@@ -101,7 +101,7 @@ describe('barcode scanner', () => {
     global.__httpsCallable = jest.fn(() => jest.fn(async () => found));
     const utils = render(<BarcodeScanScreen />);
     await scan();
-    expect(global.__httpsCallable).toHaveBeenCalledWith({ fake: true }, 'lookupCalorieApiBarcode');
+    expect(global.__httpsCallable).toHaveBeenCalledWith({ fake: true }, 'lookupFoodBarcode');
     expect(utils.getByText('Oat Bar')).toBeTruthy();
     expect(utils.getByText('Acme')).toBeTruthy();
     expect(utils.getByText('389')).toBeTruthy();

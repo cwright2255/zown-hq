@@ -34,7 +34,7 @@ describe('searchFoodsDetailed', () => {
     expect(results).toHaveLength(1);
     expect(results[0].name).toBe('Chicken Soup');
     expect(results[0].calories).toBe(40);
-    expect(mockFunctionsCalled).toEqual(['searchCalorieApiFoods']);
+    expect(mockFunctionsCalled).toEqual(['searchFoodDatabase']);
     expect(mockCall).toHaveBeenCalledWith({ query: 'soup real' });
   });
 
@@ -423,7 +423,7 @@ describe('looking up one food', () => {
     const food = await getFoodById('real-1');
     expect(food.name).toBe('Chicken Soup');
     expect(food.calories).toBe(40);
-    expect(mockFunctionsCalled).toEqual(['getCalorieApiFoodById']);
+    expect(mockFunctionsCalled).toEqual(['getFoodFromDatabase']);
     expect(mockCall).toHaveBeenCalledWith({ id: 'real-1' });
   });
 
@@ -621,7 +621,7 @@ describe('figures a record leaves out, from USDA FoodData Central', () => {
     const oil = juiceRecord({ name: 'Olive Oil usda', calories_100g: 884, protein_100g: 0, carbs_100g: 0, fat_100g: 100, fiber_100g: 0, sugar_100g: 0, nutrients: [entry('Saturated Fat', 'g', 14.5), entry('Fiber', 'g', 0)] });
     serve(oil);
     await getFoodById(oil.id);
-    expect(mockFunctionsCalled).toEqual(['getCalorieApiFoodById', 'getCalorieApiFoodById']);
+    expect(mockFunctionsCalled).toEqual(['getFoodFromDatabase', 'getFoodFromDatabase']);
     expect(mockUsda).not.toHaveBeenCalled();
   });
 
@@ -816,7 +816,7 @@ describe('figures a record leaves out, from USDA FoodData Central', () => {
     const { results } = await searchFoodsDetailed('orange juice usda row');
     expect(results).toHaveLength(1);
     expect(results[0].estimated).toBeUndefined();
-    expect(mockFunctionsCalled).toEqual(['searchCalorieApiFoods']);
+    expect(mockFunctionsCalled).toEqual(['searchFoodDatabase']);
   });
 
   it('gives a search row that is logged the filled figure, the note about it, and a rating that is no longer limited', async () => {

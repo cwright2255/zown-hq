@@ -34,7 +34,7 @@ export default function BarcodeScanScreen() {
       // require, not import(): the same lazy load, and it can be run under Jest.
       const { httpsCallable } = require('firebase/functions');
       const { functions } = require('../../src/config/firebase');
-      const fn = httpsCallable(functions, 'lookupCalorieApiBarcode');
+      const fn = httpsCallable(functions, 'lookupFoodBarcode');
       const result = await fn({ barcode });
       const data = result.data;
 

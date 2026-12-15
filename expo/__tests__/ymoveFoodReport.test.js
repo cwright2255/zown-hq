@@ -2,7 +2,7 @@
 // the app's food search, barcode scan and recipes are moved to YMove, what YMove really sends for foods people log and scan.
 import {
   DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, RATING_FIGURES, per100g, describeFood, missingFigures, runAll,
-  formatFoods, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
+  formatFoods, formatRoundTrip, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
 } from '../functions/scripts/ymoveFoodReport';
 
 const chicken = {
@@ -164,6 +164,38 @@ describe('the foods report', () => {
     const some = formatFoods([answered('a', [chicken]), { item: 'b', asked: false }]).join('\n');
     expect(some).toContain('FOODS: 1 of 2 searches answered.');
     expect(some).toContain('> b: NOT ASKED');
+  });
+});
+
+describe('the by-id report', () => {
+  const pick = (query, food) => ({ query, food });
+
+  it('says how many foods opened again by their id, and for each whether it is the same food with the same calories', () => {
+    const lines = formatRoundTrip([
+      { item: pick('banana', { id: 'u1', displayName: 'Bananas (raw)', calories: 112.1 }), asked: true, value: { ...chicken, calories: 112.1 } },
+      { item: pick('apple', { id: 'u2', shortName: 'Apples', calories: 56.7 }), asked: true, value: { ...chicken, calories: 60 } },
+      { item: pick('egg', { id: 'u3', name: 'Egg (raw)', calories: 347.5 }), asked: false },
+      { item: pick('oat', { id: 'u4', calories: 1 }), asked: true, value: { ...chicken, calories: null } },
+    ]);
+    expect(lines).toEqual([
+      'BY ID: 3 of 4 foods opened again by the id the search gave.',
+      '  banana: Bananas (raw) (id u1): same calories (112.1)',
+      '  apple: Apples (id u2): calories differ: 56.7 in the search, 60 opened',
+      '  egg: Egg (raw) (id u3): could not be opened',
+      '  oat: (no name) (id u4): calories differ: 1 in the search, ? opened  (missing: calories)',
+    ]);
+  });
+
+  it('lists the figures the opened food lacks, and treats calories a hundredth apart as the same', () => {
+    const lines = formatRoundTrip([{ item: pick('a', { id: 'x', displayName: 'A', calories: 100 }), asked: true, value: { ...chicken, calories: 100.04, sodium: null, fiber: undefined } }]);
+    expect(lines[1]).toBe('  a: A (id x): same calories (100)  (missing: fiber, sodium)');
+    const apart = formatRoundTrip([{ item: pick('a', { id: 'x', displayName: 'A', calories: 100 }), asked: true, value: { ...chicken, calories: 100.1 } }]);
+    expect(apart[1]).toContain('calories differ: 100 in the search, 100.1 opened');
+  });
+
+  it('does not call a food with calories in the search and none when opened the same, even at 0 calories', () => {
+    const lines = formatRoundTrip([{ item: pick('water', { id: 'w', displayName: 'Water', calories: 0 }), asked: true, value: { ...chicken, calories: null } }]);
+    expect(lines[1]).toBe('  water: Water (id w): calories differ: 0 in the search, ? opened  (missing: calories)');
   });
 });
 

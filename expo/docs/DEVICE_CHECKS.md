@@ -2982,3 +2982,44 @@ YMove's Pro plan has a food search, a barcode lookup and a recipe search, and th
 - **Open Food Facts entries can be wrong as well.** "Apple (Gerber)" came back as 600 kcal with no protein and fat and 100 g of carbohydrate; a "Brown rice" entry had 0 protein and 0 fat.
 - **Barcodes: 4 of 4 found.** Nutella, Coca-Cola and a packaged noodle kit came with names, brands and serving sizes, and with sodium and saturated fat. The fourth, 041631000564, came back as "Product 041631000564", 100 g, 0 kcal and zeros everywhere: found, but empty. A move to YMove has to treat a product with no calories as not found.
 - **Not yet seen:** the recipes, how the USDA-only list looks (`--source=usda`), and how YMove's limit works.
+
+### Food search and barcode scans from YMove (15 December 2026)
+
+The food search, the food page and the barcode scan now get their foods from YMove (the plan the exercise videos use) instead of the Calorie API, whose free plans do not allow a business to use them. Three new functions, `searchFoodDatabase`, `getFoodFromDatabase` and `lookupFoodBarcode`, hold the YMove key (`YMOVE_API_KEY`, already set) and answer in the shape the Calorie API's functions did, so the food screens, the star rating and the USDA fill for sodium and saturated fat read them as before. The three old functions (`searchCalorieApiFoods`, `getCalorieApiFoodById`, `lookupCalorieApiBarcode`) and the `CALORIE_API_KEY` secret are still there and nothing calls them; they come out in a later change, once this has been used for a while.
+
+What the new functions do with what YMove sends (the reasons are in `functions/src/ymoveFoodRows.js`):
+
+- **YMove's own "staple" entries are left out.** They came first for common foods, have no sodium, saturated fat, fibre or sugar, and several are not per 100 g ("Banana" 105 kcal and "Apple" 95 kcal are whole fruits, "Greek Yogurt" 13 kcal, "Cottage Cheese" 23 kcal, "Pasta" 371 kcal when "pasta cooked" was typed).
+- **The order is changed:** the food named as typed comes first, then foods with all the words, and among those USDA's generic foods before packaged ones. YMove's own order put "Chicken Light Meat" before "Chicken Breast" and peanut butter cookies before peanut butter.
+- **Everything is per 100 g,** worked out from YMove's serving weight, as it was with the Calorie API, so a food is logged per 100 g.
+- **A food with no calories figure or no serving weight is left out,** and so is the empty "Product 041631000564" that YMove sends for a barcode it has no product for (all zeros). That barcode now says "not found".
+- **A scan of something that is not a product barcode** (a QR code the camera read, anything that is not 6 to 14 digits) says "not found" without asking YMove.
+- **YMove refuses requests that come too fast (429).** Each function asks once more after a short wait. A second refusal reaches the person as "could not be reached" (the search) or "Lookup Failed" (the scan).
+- Nothing is saved, and nothing searched for or scanned is logged.
+
+**Putting it on the phone.** The functions first, then the app, so the app never asks for a function that is not there. From `expo/functions`:
+
+`firebase deploy --only functions:searchFoodDatabase,functions:getFoodFromDatabase,functions:lookupFoodBarcode --project zown-3c512`
+
+Then from `expo/`, `eas update --branch main --environment production --message "Food search and barcodes, own the day"`, and close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Search "banana": the first food is "Bananas (raw)" at 89 kcal per 100 g, with stars, not a "Banana" at 105.
+- [ ] Search "chicken breast": "Chicken Breast (raw, meat & skin)" is first. Search "peanut butter": a peanut butter is first, not cookies or fudge.
+- [ ] Search "nutella": the product with "Nutella" as its brand, under its name, not in the name.
+- [ ] Tap a food: its page opens with calories, protein, carbs, fat, a rating, and sodium and saturated fat. A figure YMove did not send is marked as estimated from USDA, or left out; it is never shown as 0.
+- [ ] Search for letters that are no food ("zzzzqq"): an empty list, not an error. Turn data off and search: "could not be reached".
+- [ ] Scan Nutella (3017620422003) and a Coca-Cola can (5449000000996): the product, brand and per 100 g numbers, with a rating.
+- [ ] Scan the barcode 041631000564, or any code on a product YMove does not know: "Product Not Found" and "Manual Entry" goes to search.
+- [ ] Scan a QR code: "Product Not Found" at once.
+- [ ] Run `firebase functions:log --only searchFoodDatabase --project zown-3c512` after a day of use: a line "food search failed { status: 429 }" says YMove refused a search even after the second try.
+
+**Things this does not do**
+
+- **It has not been run on a phone.** It was tested against copies of what YMove sent in the food check, and with the real functions file run against a fake YMove.
+- **YMove publishes no rate limit.** The food check was refused 2 times in 42 requests, with a plain nginx page, no Retry-After and no headers. All the people using the app share one key. If refusals show up in the log, the next step is to remember answers for a while on the server, or to ask USDA when YMove refuses.
+- **Foods saved before this change** (recents, favourites, logged foods that were opened by id) carry Calorie API ids, which YMove does not know. They are not found when opened again; searching for them again works.
+- **Search is YMove's.** For some words it is poor ("white rice cooked" finds cod and corn first). The order above helps with common foods and does not fix that.
+- **Recipes, the recipe link import and the ingredient search** are untouched and still use Spoonacular.
+- **Going back.** `git revert` the commit and `eas update` again: the app asks the Calorie API functions again, which are still deployed. The new functions can stay.

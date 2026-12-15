@@ -34,7 +34,16 @@ globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   const p = u.pathname;
   if (p.endsWith('/usage')) return ok({ data: { plan: 'pro', monthlyExercisesUsed: 3, monthlyExerciseLimit: 350, apiKey: process.env.YMOVE_API_KEY } });
-  if (p.endsWith('/foods')) return ok({ data: [{ id: 'f1', displayName: u.searchParams.get('query') + ' (cooked)', servingSize: 100, servingDescription: '100g', calories: 165, protein: 31, fat: 3.6, carbs: 0, sodium: 74, source: 'usda' }], pagination: { total: 57 } });
+  if (p.endsWith('/foods')) {
+    const q = u.searchParams.get('query');
+    const regular = { id: 'f1', displayName: q + ' (cooked)', servingSize: 100, servingDescription: '100g', calories: 165, protein: 31, fat: 3.6, carbs: 0, sodium: 74, source: 'usda' };
+    const staple = { id: 'staple:s1', displayName: 'Staple ' + q, servingSize: 100, calories: 50, source: 'staple' };
+    if (q === 'nothing') return ok({ data: [], pagination: { total: 0 } });
+    if (q === 'stapleonly') return ok({ data: [staple], pagination: { total: 1 } });
+    if (q === 'staplefirst') return ok({ data: [staple, regular], pagination: { total: 2 } });
+    return ok({ data: [regular], pagination: { total: 57 } });
+  }
+  if (p.split('/').slice(-2)[0] === 'foods') return process.env.FAKE_ID_GONE ? { ok: false, status: 404, json: async () => ({}) } : ok({ data: { id: 'f1', displayName: 'opened by id', servingSize: 100, servingDescription: '100g', calories: process.env.FAKE_ID_CALORIES ? Number(process.env.FAKE_ID_CALORIES) : 165, protein: 31, fat: 3.6, carbs: 0, source: 'usda' } });
   if (p.includes('/foods/barcode/')) return p.endsWith('/0000') ? { ok: false, status: 404, json: async () => ({}) } : ok({ data: { id: 'b1', name: 'Hazelnut spread', servingSize: 15, calories: 80, source: 'openfoodfacts' } });
   if (p.endsWith('/recipes/search')) return ok({ data: [{ id: 'r1', title: 'Chicken Bowl', calories: 450, protein: 40, carbs: 30, fat: 12, prepTimeMin: 10, cookTimeMin: 20 }], pagination: { total: 120 } });
   if (p.includes('/recipes/r1')) return ok({ data: { title: 'Chicken Bowl', servings: 2, ingredients: [{ name: 'chicken', gramsEquivalent: 200 }], instructions: ['a', 'b'] } });
@@ -77,7 +86,7 @@ describe('the YMove food check', () => {
     expect(r.out).toContain('  0000: no such product');
     expect(r.out).toContain('RECIPES: 1 of 1 searches answered.');
     expect(r.out).toContain('One recipe whole ("Chicken Bowl"): 1 ingredients (1 with a weight in grams), 2 steps, 2 servings.');
-    expect(r.out).toContain('RATE LIMIT: YMove did not refuse any of the 7 requests (about 0 ms apart).');
+    expect(r.out).toContain('RATE LIMIT: YMove did not refuse any of the 9 requests (about 0 ms apart).');
     const asked = requests();
     expect(asked.every((q) => q.key === KEY)).toBe(true);
     expect(asked.some((q) => /\/exercises/.test(q.url))).toBe(false);
@@ -102,27 +111,60 @@ describe('the YMove food check', () => {
   it('asks about the foods it is given with --foods, one search each, favouring a country when --country is given', () => {
     const r = run(['--only=foods', '--foods=oatmeal,tuna salad', '--country=us'], { YMOVE_API_KEY: KEY });
     expect(r.out).toContain("Asking YMove's food search about 2 foods...");
-    const urls = requests().map((q) => decodeURIComponent(q.url));
+    const urls = requests().map((q) => decodeURIComponent(q.url)).filter((u) => u.includes('/foods?'));
     expect(urls).toHaveLength(2);
     expect(urls.some((u) => u.includes('query=oatmeal') && u.includes('country=US') && u.includes('pageSize=10'))).toBe(true);
     expect(urls.some((u) => u.includes('query=tuna salad'))).toBe(true);
   });
 
   it('asks for the foods of one source with --source, and for all of them without it', () => {
+    const searches = () => requests().map((q) => q.url).filter((u) => u.includes('/foods?'));
     run(['--only=foods', '--foods=oatmeal', '--source=usda'], { YMOVE_API_KEY: KEY });
-    expect(requests().map((q) => q.url)).toEqual([expect.stringContaining('&source=usda')]);
+    expect(searches()).toEqual([expect.stringContaining('&source=usda')]);
     fs.rmSync(log, { force: true });
     run(['--only=foods', '--foods=oatmeal'], { YMOVE_API_KEY: KEY });
-    expect(requests().map((q) => q.url)[0]).not.toContain('source=');
+    expect(searches()[0]).not.toContain('source=');
     fs.rmSync(log, { force: true });
     run(['--only=foods', '--foods=oatmeal', '--source=openfoodfacts'], { YMOVE_API_KEY: KEY });
-    expect(requests().map((q) => q.url)).toEqual([expect.stringContaining('&source=openfoodfacts')]);
+    expect(searches()).toEqual([expect.stringContaining('&source=openfoodfacts')]);
   });
 
   it('shows what each food lacks and the tally by source', () => {
     const r = run(['--only=foods', '--foods=oatmeal'], { YMOVE_API_KEY: KEY });
     expect(r.out).toContain('By source, over the 1 foods shown below: usda 1 (sodium 1, saturated fat 0, all eight 0).');
     expect(r.out).toContain('(missing: fiber, sugar, saturatedFat)');
+  });
+
+  it('opens the first food of up to five searches again by its id, which is how the app opens a food, and says whether it is the same', () => {
+    const r = run(['--only=foods', '--limit=8'], { YMOVE_API_KEY: KEY });
+    expect(r.out).toContain('BY ID: 5 of 5 foods opened again by the id the search gave.');
+    expect(r.out).toContain('  chicken breast: chicken breast (cooked) (id f1): same calories (165)');
+    expect(r.out).toContain('(missing: fiber, sugar, saturatedFat)');
+    const byId = requests().map((q) => new URL(q.url).pathname).filter((p) => p.endsWith('/foods/f1'));
+    expect(byId).toHaveLength(5);
+  });
+
+  it('says when a food opened by its id has other figures than the search gave, and when it cannot be opened', () => {
+    const different = run(['--only=foods', '--foods=oatmeal'], { YMOVE_API_KEY: KEY, FAKE_ID_CALORIES: '170' });
+    expect(different.out).toContain('oatmeal: oatmeal (cooked) (id f1): calories differ: 165 in the search, 170 opened');
+    const gone = run(['--only=foods', '--foods=oatmeal'], { YMOVE_API_KEY: KEY, FAKE_ID_GONE: '1' });
+    expect(gone.out).toContain('BY ID: 0 of 1 foods opened again by the id the search gave.');
+    expect(gone.out).toContain('oatmeal: oatmeal (cooked) (id f1): could not be opened');
+  });
+
+  it('opens the first food that is not one of YMove\'s own staples, and no food for a search that has none', () => {
+    const r = run(['--only=foods', '--foods=nothing,stapleonly,staplefirst'], { YMOVE_API_KEY: KEY });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('BY ID: 1 of 1 foods opened again by the id the search gave.');
+    const byId = requests().map((q) => new URL(q.url).pathname).filter((x) => /\/foods\/[^/]+$/.test(x) && !x.includes('/barcode/'));
+    expect(byId).toHaveLength(1);
+    expect(byId[0]).toMatch(/\/foods\/f1$/);
+  });
+
+  it('opens no food by its id when only the barcodes or the recipes are asked for', () => {
+    run(['--only=barcodes', '--barcodes=041631000564'], { YMOVE_API_KEY: KEY });
+    run(['--only=recipes', '--recipes=lasagna'], { YMOVE_API_KEY: KEY });
+    expect(requests().map((q) => new URL(q.url).pathname).filter((p) => p.endsWith('/foods/f1'))).toEqual([]);
   });
 
   it('pauses between requests as long as --pace says', () => {
@@ -150,19 +192,19 @@ describe('the YMove food check', () => {
   it('asks the foods in the order given', () => {
     const r = run(['--only=foods', '--limit=6'], { YMOVE_API_KEY: KEY });
     expect(r.out).toContain('FOODS: 6 of 6 searches answered.');
-    expect(requests().map((q) => decodeURIComponent(q.url).match(/query=([^&]*)/)[1])).toEqual(['chicken breast', 'brown rice', 'white rice cooked', 'banana', 'apple', 'egg']);
+    expect(requests().filter((q) => q.url.includes('/foods?')).map((q) => decodeURIComponent(q.url).match(/query=([^&]*)/)[1])).toEqual(['chicken breast', 'brown rice', 'white rice cooked', 'banana', 'apple', 'egg']);
   });
 
   it('waits when YMove says too many requests, asks again, answers every search, and reports what YMove said about its limit', () => {
     const r = run(['--only=foods', '--limit=2'], { YMOVE_API_KEY: KEY, FAKE_LIMIT_FIRST: '2' });
     expect(r.status).toBe(0);
     expect(r.out).toContain('FOODS: 2 of 2 searches answered.');
-    expect(r.out).toContain('RATE LIMIT: YMove said "too many requests" (429) 2 times in 4 requests, about 0 ms apart. The check waited 0 s in all.');
+    expect(r.out).toContain('RATE LIMIT: YMove said "too many requests" (429) 2 times in 6 requests, about 0 ms apart. The check waited 0 s in all.');
     expect(r.out).toContain('  Retry-After, each time: 0 s, 0 s.');
     expect(r.out).toContain('  Headers about limits on the first refusal: retry-after=0, x-ratelimit-limit=10.');
     expect(r.out).toContain('  Its words: slow down (left out)');
     expect(r.out + r.err).not.toContain(KEY);
-    expect(requests()).toHaveLength(4);
+    expect(requests()).toHaveLength(6);
   });
 
   it('gives up on a wait longer than it sits through, says so, and stops asking after five in a row', () => {
@@ -180,7 +222,7 @@ describe('the YMove food check', () => {
     expect(r.out).toContain("Asking YMove's food search about 40 foods...");
     expect(r.out).toContain('Looking up 4 barcodes...');
     expect(r.out).toContain("Searching YMove's recipes 7 ways...");
-    expect(requests()).toHaveLength(1 + 40 + 4 + 7 + 1);
+    expect(requests()).toHaveLength(1 + 40 + 5 + 4 + 7 + 1);
   });
 
   it('says nothing was answered, and stops asking, when YMove refuses every request (a wrong key)', () => {
