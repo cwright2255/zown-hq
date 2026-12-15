@@ -2,8 +2,11 @@
 // of every exercise, and so on), only the set that is up is shown to log, and a set rated Easy or Hard changes the next set of that exercise.
 // lib/workoutRounds.js and lib/setAdjust.js have their own tests for the rules; this is the screen using them.
 import React from 'react';
-import { TextInput } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet, TextInput } from 'react-native';
+import {
+  act, fireEvent, render, screen, within,
+} from '@testing-library/react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 jest.mock('../src/config/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {} }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -104,6 +107,19 @@ async function rate(rating, { weight, reps } = {}) {
 }
 
 const loggedNames = () => logSet.mock.calls.map((c) => c[0]);
+// The label over the video ("Rep 3 of 10", "Rest"), the seconds under it ("0:03"), and the middle button of the controls.
+const label = () => {
+  const el = screen.queryByTestId('pace-label');
+  return el ? [].concat(el.props.children).join('') : null;
+};
+const clock = () => [].concat(screen.getByTestId('pace-clock').props.children).join('');
+const seconds = async (n) => { await act(async () => { jest.advanceTimersByTime(n * 1000); }); };
+// The middle button of the controls (what it does is its label), and the skip-ahead button, which is the only "Next exercise" while the set is not done.
+const center = async () => { await act(async () => { fireEvent.press(screen.getByTestId('workout-center')); }); };
+const centerLabel = () => screen.getByTestId('workout-center').props.accessibilityLabel;
+const skipAhead = async () => { await act(async () => { fireEvent.press(screen.getByLabelText('Next exercise')); }); };
+const centerIcon = () => within(screen.getByTestId('workout-center')).UNSAFE_getByType(Ionicons).props.name;
+const barWidth = () => StyleSheet.flatten(screen.getByTestId('pace-bar').props.style).width;
 
 describe('a workout is done in rounds', () => {
   it('starts on the first exercise, in round 1 of as many rounds as the most sets', async () => {
@@ -312,20 +328,257 @@ describe('moving on while a set is being saved', () => {
   });
 });
 
-describe('the timer in the video box counts down the set', () => {
-  it('shows how long the reps should take, at 3 seconds a rep, for the set that is up', async () => {
+describe('the set is paced a rep at a time, at 3 seconds a rep', () => {
+  it('starts on rep 1 of the set that is up, with the 3 seconds for it', async () => {
     await open();
-    expect(screen.getByText('0:30')).toBeTruthy(); // 10 reps
-    await rate('OK', { weight: 40, reps: 10 });
-    expect(screen.getByText('0:36')).toBeTruthy(); // the incline press: 12 reps
-    await rate('OK', { weight: 30, reps: 12 });
-    expect(screen.getByText('0:45')).toBeTruthy(); // the lateral raise: 15 reps
+    expect(label()).toBe('Rep 1 of 10'); // the overhead press: 10 reps
+    expect(clock()).toBe('0:03');
   });
 
-  it('counts down as the seconds pass', async () => {
+  it('counts the seconds of the rep down, and goes on to the next rep every 3 seconds', async () => {
     await open();
-    await act(async () => { jest.advanceTimersByTime(5000); });
-    expect(screen.getByText('0:25')).toBeTruthy();
+    await seconds(1);
+    expect([label(), clock()]).toEqual(['Rep 1 of 10', '0:02']);
+    await seconds(2);
+    expect([label(), clock()]).toEqual(['Rep 2 of 10', '0:03']);
+    await seconds(2);
+    expect([label(), clock()]).toEqual(['Rep 2 of 10', '0:01']);
+    await seconds(1);
+    expect([label(), clock()]).toEqual(['Rep 3 of 10', '0:03']);
+  });
+
+  it('is on the last rep at the end of the set, then says the set is done, and the timer stops there', async () => {
+    await open();
+    await seconds(29);
+    expect([label(), clock()]).toEqual(['Rep 10 of 10', '0:01']);
+    await seconds(1);
+    expect([label(), clock()]).toEqual(['Set done', '0:00']);
+    await seconds(20);
+    expect([label(), clock()]).toEqual(['Set done', '0:00']);
+  });
+
+  it('takes the reps from the exercise that is up: 12 for the incline press, 15 for the lateral raise', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    await center();
+    expect(label()).toBe('Rep 1 of 12');
+    await rate('OK', { weight: 30, reps: 12 });
+    await center();
+    expect(label()).toBe('Rep 1 of 15');
+  });
+
+  it('paces the reps the next set is aimed at, which a Hard set lowers, not the reps first planned', async () => {
+    await open();
+    await rate('Hard', { weight: 50, reps: 10 });
+    await center();
+    await rate('OK', { weight: 30, reps: 12 });
+    await center();
+    await rate('OK', { weight: 20, reps: 15 });
+    await center();
+    expect(title()).toBe('Overhead Press');
+    const aimed = Number(typed()[1]);
+    expect(aimed).toBeLessThan(10);
+    expect(label()).toBe(`Rep 1 of ${aimed}`);
+    await seconds(aimed * 3 - 1);
+    expect(label()).toBe(`Rep ${aimed} of ${aimed}`);
+    await seconds(1);
+    expect(label()).toBe('Set done');
+  });
+
+  it('stops when the set is paused, and goes on from where it was', async () => {
+    await open();
+    await seconds(4);
+    expect(centerLabel()).toBe('Pause timer');
+    await center();
+    await seconds(10);
+    expect([label(), clock()]).toEqual(['Rep 2 of 10', '0:02']);
+    expect(centerLabel()).toBe('Start timer');
+    await center();
+    await seconds(2);
+    expect([label(), clock()]).toEqual(['Rep 3 of 10', '0:03']);
+  });
+
+  it('has the set\'s progress bar fill as the whole set goes by, not rep by rep', async () => {
+    await open();
+    expect(barWidth()).toBe('0%');
+    await seconds(15);
+    expect(barWidth()).toBe('50%');
+    await seconds(15);
+    expect(barWidth()).toBe('100%');
+  });
+
+  it('shows the middle button as pause while the set runs, forward while it is done or resting, and play when stopped', async () => {
+    await open();
+    expect(centerIcon()).toBe('pause');
+    await center();
+    expect(centerIcon()).toBe('play');
+    await center();
+    await seconds(30);
+    expect(centerIcon()).toBe('play-forward');
+    await center();
+    expect(label()).toBe('Rest');
+    expect(centerIcon()).toBe('play-forward');
+    fireEvent.press(screen.getByLabelText('Workout menu'));
+    await act(async () => { fireEvent.press(screen.getByText('Pause Workout')); });
+    expect(centerIcon()).toBe('play');
+  });
+
+  it('does not pace the reps of an exercise with reps but no sets: it is timed', async () => {
+    const MOVE = { id: 'm1', name: 'Burpee', reps: 10, muscleGroups: ['legs'] };
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [MOVE] }] });
+    await open();
+    expect(label()).toBeNull();
+    expect(clock()).toBe('0:45');
+  });
+
+  it('shows the time of the whole exercise, and no rep, for a timed exercise', async () => {
+    const PLANK = { id: 'p1', name: 'Plank', muscleGroups: ['core'] };
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [PLANK, PRESS] }] });
+    await open();
+    expect(label()).toBeNull();
+    expect(clock()).toBe('0:45');
+    await seconds(5);
+    expect(clock()).toBe('0:40');
+    await skipAhead();
+    expect(title()).toBe('Overhead Press');
+    expect(label()).toBe('Rep 1 of 10');
+  });
+});
+
+describe('the rest after a set', () => {
+  it('comes after a set is rated, before the next set starts, with the next exercise already on screen', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(title()).toBe('Incline Dumbbell Press');
+    expect(label()).toBe('Rest');
+    expect(clock()).toBe('1:15'); // 10 reps: the muscle size rest
+  });
+
+  it('is by the reps of the set that was done: 3 minutes after a heavy set of 5, 45 seconds after a light set of 15', async () => {
+    await open();
+    await rate('OK', { weight: 200, reps: 5 });
+    expect(clock()).toBe('3:00');
+    await center();
+    await rate('OK', { weight: 20, reps: 15 });
+    expect(clock()).toBe('0:45'); // the incline press is planned at 12 reps; the 15 logged is what the rest goes by
+  });
+
+  it('goes by the reps the set was aimed at, which a Hard set lowers, when the set runs out and is moved on from', async () => {
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [{ ...PRESS, reps: 13 }, INCLINE] }] });
+    await open();
+    await rate('Hard', { weight: 50, reps: 13 });
+    expect(clock()).toBe('0:45'); // 13 reps: endurance
+    await center();
+    await rate('OK', { weight: 30, reps: 12 });
+    await center();
+    const aimed = Number(typed()[1]);
+    expect(aimed).toBeLessThanOrEqual(12); // the Hard set took the press down to a muscle size set
+    await seconds(aimed * 3);
+    await center();
+    expect(title()).toBe('Incline Dumbbell Press');
+    expect(clock()).toBe('1:15');
+  });
+
+  it('is the rest the exercise itself asks for, when it has one', async () => {
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [{ ...PRESS, restSeconds: 90 }, INCLINE, RAISE] }] });
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(clock()).toBe('1:30');
+  });
+
+  it('fills its bar as the rest goes by: a fifth of it after 15 of 75 seconds', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(barWidth()).toBe('0%');
+    await seconds(15);
+    expect(barWidth()).toBe('20%');
+  });
+
+  it('counts down, and the set starts by itself when it is over', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    await seconds(5);
+    expect([label(), clock()]).toEqual(['Rest', '1:10']);
+    await seconds(69);
+    expect([label(), clock()]).toEqual(['Rest', '0:01']);
+    await seconds(1);
+    expect([label(), clock()]).toEqual(['Rep 1 of 12', '0:03']);
+    await seconds(3);
+    expect(label()).toBe('Rep 2 of 12');
+  });
+
+  it('keeps the set\'s timer still until the rest is over', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    await seconds(60);
+    await seconds(15);
+    expect(clock()).toBe('0:03');
+    await seconds(36);
+    expect(label()).toBe('Set done');
+  });
+
+  it('is skipped with the middle button, which then says what it does, and the set starts at once', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(centerLabel()).toBe('Skip rest');
+    await center();
+    expect([label(), clock()]).toEqual(['Rep 1 of 12', '0:03']);
+    expect(centerLabel()).toBe('Pause timer');
+    await seconds(3);
+    expect(label()).toBe('Rep 2 of 12');
+  });
+
+  it('stops when the workout is paused from the menu, and the middle button starts it again instead of skipping it', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    fireEvent.press(screen.getByLabelText('Workout menu'));
+    await act(async () => { fireEvent.press(screen.getByText('Pause Workout')); });
+    await seconds(20);
+    expect([label(), clock()]).toEqual(['Rest', '1:15']);
+    expect(centerLabel()).toBe('Start timer');
+    await center();
+    await seconds(5);
+    expect([label(), clock()]).toEqual(['Rest', '1:10']);
+  });
+
+  it('comes after a set that ran out its time and was moved on from with the middle button', async () => {
+    await open();
+    await seconds(30);
+    expect(centerLabel()).toBe('Next exercise');
+    await center();
+    expect(title()).toBe('Incline Dumbbell Press');
+    expect([label(), clock()]).toEqual(['Rest', '1:15']);
+  });
+
+  it('is not taken when a set is skipped over, or an exercise gone back to: that is not a rest', async () => {
+    await open();
+    await skipAhead();
+    expect(title()).toBe('Incline Dumbbell Press');
+    expect(label()).toBe('Rep 1 of 12');
+    await act(async () => { fireEvent.press(screen.getByLabelText('Previous exercise')); });
+    expect(title()).toBe('Overhead Press');
+    expect(label()).toBe('Rep 1 of 10');
+  });
+
+  it('is not taken after a timed exercise, or after the last set of the workout', async () => {
+    const PLANK = { id: 'p1', name: 'Plank', muscleGroups: ['core'] };
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [PLANK, { ...PRESS, sets: 1 }] }] });
+    await open();
+    await seconds(45);
+    await center();
+    expect(title()).toBe('Overhead Press');
+    expect(label()).toBe('Rep 1 of 10');
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(label()).not.toBe('Rest');
+  });
+
+  it('starts again from the full time when another rest follows', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    await seconds(10);
+    await center();
+    await rate('OK', { weight: 30, reps: 12 });
+    expect([label(), clock()]).toEqual(['Rest', '1:15']);
   });
 });
 
@@ -398,7 +651,7 @@ describe('the video box', () => {
     expect(video.props.source).toEqual({ uri: VIDEO });
     expect(video.props.isLooping).toBe(true);
     expect(video.props.isMuted).toBe(true);
-    expect(screen.getByText('0:30')).toBeTruthy();
+    expect(clock()).toBe('0:03');
   });
 
   it('shows the GIF or picture when there is no video, still with the timer', async () => {
@@ -407,14 +660,14 @@ describe('the video box', () => {
     await open();
     expect(screen.queryByTestId('exercise-demo-video')).toBeNull();
     expect(screen.getByTestId('exercise-demo-image').props.source).toEqual({ uri: GIF });
-    expect(screen.getByText('0:30')).toBeTruthy();
+    expect(clock()).toBe('0:03');
   });
 
   it('shows the placeholder, and the timer, when the lookup finds nothing', async () => {
     await open();
     expect(screen.queryByTestId('exercise-demo-video')).toBeNull();
     expect(screen.queryByTestId('exercise-demo-image')).toBeNull();
-    expect(screen.getByText('0:30')).toBeTruthy();
+    expect(clock()).toBe('0:03');
   });
 
   it('looks the movement up by the name of the exercise that is up, and again when the next exercise comes', async () => {

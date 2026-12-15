@@ -3023,3 +3023,34 @@ Then from `expo/`, `eas update --branch main --environment production --message 
 - **Search is YMove's.** For some words it is poor ("white rice cooked" finds cod and corn first). The order above helps with common foods and does not fix that.
 - **Recipes, the recipe link import and the ingredient search** are untouched and still use Spoonacular.
 - **Going back.** `git revert` the commit and `eas update` again: the app asks the Calorie API functions again, which are still deployed. The new functions can stay.
+
+## Rep pacing and rest on the workout screen (15 December 2026)
+
+What it is: the timer in the video box of the workout screen paces one rep at a time, and a rest follows each set. This replaces the whole-set timer described under "The video box" earlier in this file (a set of 10 reps showed 0:30 and counted down once).
+
+**What it does**
+
+- **A set of reps shows "Rep 4 of 12" and the seconds left for that rep.** Each rep is 3 seconds (a controlled pace). The bar under it fills as the whole set goes by. At the end it says "Set done" and stops, as it did.
+- **A rest follows a set that was rated, or one that ran out and was moved on from with the middle button.** The next exercise is already on screen, the box says "Rest" with a countdown, and the next set starts by itself when the countdown ends. Skipping ahead, going back, or jumping to a set takes no rest, and there is none after a timed exercise or after the last set.
+- **How long the rest is.** The rest time the plan or the Coach gave that exercise (`restSeconds`, 0 to 10 minutes; 0 is no rest). When there is none, it goes by the reps of the set that was just done: 5 or fewer, 3 minutes (strength); 6 to 12, 75 seconds (muscle size); more than 12, 45 seconds (endurance). These sit inside the ranges the guides give for resting between sets: 3 to 5 minutes for strength, 60 to 90 seconds for muscle size, 30 to 60 seconds for muscular endurance (Colorado State University, "Rest intervals and resistance training"; ACE-supported research on 1 and 3 minute rests).
+- **The middle button** skips what is left of the rest (VoiceOver says "Skip rest"). "Pause Workout" in the menu stops the rest, and the middle button then starts it again.
+- **A timed exercise** (a plank) keeps showing its time, with no rep count.
+- **The next set's reps** are the ones it is aimed at: a Hard set lowers them, and the rep count and the set's time follow.
+
+**Checking it on the phone**
+
+- [ ] Start a workout. The box says "Rep 1 of 10" (or the reps of the exercise) with 0:03, and the seconds count 3, 2, 1, then "Rep 2 of 10".
+- [ ] Let a set run to the end: "Set done" and 0:00. Tap the middle button (it says next): the next exercise comes up with "Rest" and a countdown.
+- [ ] Rate a set (Easy, OK or Hard) before it runs out: the same, "Rest" with a countdown, and the weight and reps boxes of the next set are ready to fill while you rest.
+- [ ] Let a rest run out: the set starts by itself at "Rep 1 of N".
+- [ ] During a rest, tap the middle button: the rest ends and the set starts. Open the menu, tap Pause Workout: the rest stops; tap the middle button: it goes on.
+- [ ] Tap the forward arrow instead of rating: no rest, the next set starts at once. Same for the back arrow.
+- [ ] A heavy set of 5 or fewer reps rests 3:00; a set of 8, 1:15; a set of 15, 0:45.
+- [ ] The label ("Rep 4 of 12" or "Rest") is readable over a bright video and over a dark one.
+
+**Things this does not do**
+
+- **The video is not retimed to the 3-second rep.** The clip plays at its own speed and loops; the rep count and the seconds are what pace you. YMove does not say how long a rep takes in its clips, so the clip cannot be fitted to the pace. If the clips turn out to show a rep much slower than 3 seconds, the clip can be sped up to match, which is a separate change.
+- **It has not been run on a phone.** It was played in tests on the real screen with the clock moved forward, the middle button and the menu pressed.
+- **The pace is fixed at 3 seconds a rep** for every exercise. A tempo per exercise (a slow squat, a quick jump) is not set anywhere yet.
+- **No sound or buzz** when a rest ends or a rep begins.

@@ -1,4 +1,6 @@
-import { buildSteps, roundCount, lastStepOfEach, finishedExercises, stepSeconds, isSetExercise, SECONDS_PER_REP } from '../lib/workoutRounds';
+import {
+  buildSteps, roundCount, lastStepOfEach, finishedExercises, stepSeconds, isSetExercise, SECONDS_PER_REP, repProgress, restSecondsFor, REST_SECONDS,
+} from '../lib/workoutRounds';
 
 const lift = (name, sets = 3, reps = 10) => ({ id: name, name, sets, reps });
 const WORKOUT = [lift('Overhead Press'), lift('Incline Dumbbell Press'), lift('Lateral Raise')];
@@ -97,8 +99,9 @@ describe('stepSeconds: the timer for one set', () => {
     expect(stepSeconds(lift('A'), 8)).toBe(24);
   });
 
-  it('is never under 15 seconds', () => {
-    expect(stepSeconds(lift('A'), 3)).toBe(15);
+  it('is exactly the reps at 3 seconds each, however few, so each rep gets its 3 seconds', () => {
+    expect(stepSeconds(lift('A'), 3)).toBe(9);
+    expect(stepSeconds(lift('A'), 1)).toBe(3);
   });
 
   it('is the exercise\'s own time when it has one', () => {
@@ -109,5 +112,67 @@ describe('stepSeconds: the timer for one set', () => {
   it('is 45 seconds when there is neither', () => {
     expect(stepSeconds({ name: 'Stretch' }, undefined)).toBe(45);
     expect(stepSeconds({ name: 'Stretch' }, 0)).toBe(45);
+  });
+});
+
+describe('repProgress: which rep of the set it is, and the seconds left for it', () => {
+  it('starts on rep 1 with the full 3 seconds', () => {
+    expect(repProgress(12, 0)).toEqual({ rep: 1, secondsLeft: 3, done: false });
+  });
+
+  it('counts the seconds down within a rep, and goes on to the next rep every 3 seconds', () => {
+    expect(repProgress(12, 1)).toEqual({ rep: 1, secondsLeft: 2, done: false });
+    expect(repProgress(12, 2)).toEqual({ rep: 1, secondsLeft: 1, done: false });
+    expect(repProgress(12, 3)).toEqual({ rep: 2, secondsLeft: 3, done: false });
+    expect(repProgress(12, 5)).toEqual({ rep: 2, secondsLeft: 1, done: false });
+    expect(repProgress(12, 33)).toEqual({ rep: 12, secondsLeft: 3, done: false });
+    expect(repProgress(12, 35)).toEqual({ rep: 12, secondsLeft: 1, done: false });
+  });
+
+  it('is on the last rep, with no seconds left, and done at the end of the set and after it', () => {
+    expect(repProgress(12, 36)).toEqual({ rep: 12, secondsLeft: 0, done: true });
+    expect(repProgress(12, 90)).toEqual({ rep: 12, secondsLeft: 0, done: true });
+  });
+
+  it('agrees with how long the set takes', () => {
+    const seconds = stepSeconds(lift('A'), 10);
+    expect(repProgress(10, seconds - 1).done).toBe(false);
+    expect(repProgress(10, seconds).done).toBe(true);
+  });
+
+  it('is null for a set with no reps to pace, and treats a negative time as the start', () => {
+    for (const reps of [0, -3, null, undefined, 'x']) expect(repProgress(reps, 4)).toBeNull();
+    expect(repProgress(5, -2)).toEqual({ rep: 1, secondsLeft: 3, done: false });
+  });
+});
+
+describe('restSecondsFor: how long to rest after a set', () => {
+  const ex = (restSeconds) => ({ name: 'A', sets: 3, reps: 10, restSeconds });
+
+  it('is what the exercise says, from 0 (no rest) up to 10 minutes', () => {
+    expect(restSecondsFor(ex(90), 10)).toBe(90);
+    expect(restSecondsFor(ex(0), 10)).toBe(0);
+    expect(restSecondsFor(ex(45.6), 10)).toBe(46);
+    expect(restSecondsFor(ex(5000), 10)).toBe(600);
+  });
+
+  it('is by the reps of the set when the exercise says nothing: strength 3 minutes, muscle size 75 seconds, endurance 45', () => {
+    expect(REST_SECONDS).toEqual({ strength: 180, size: 75, endurance: 45 });
+    expect(restSecondsFor(ex(undefined), 3)).toBe(180);
+    expect(restSecondsFor(ex(undefined), 5)).toBe(180);
+    expect(restSecondsFor(ex(undefined), 6)).toBe(75);
+    expect(restSecondsFor(ex(undefined), 12)).toBe(75);
+    expect(restSecondsFor(ex(undefined), 13)).toBe(45);
+    expect(restSecondsFor(ex(undefined), 20)).toBe(45);
+  });
+
+  it('does not take a missing, negative or text rest time for one', () => {
+    for (const bad of [null, -10, '60', NaN, Infinity]) expect(restSecondsFor(ex(bad), 10)).toBe(75);
+  });
+
+  it('is the muscle size rest when the reps are not known', () => {
+    expect(restSecondsFor(ex(undefined), 0)).toBe(75);
+    expect(restSecondsFor(ex(undefined), undefined)).toBe(75);
+    expect(restSecondsFor(null, 10)).toBe(75);
   });
 });

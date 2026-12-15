@@ -143,6 +143,13 @@ describe('Help & FAQ: how a workout is done', () => {
   it('explains the timer and the looping video in the video box', () => {
     const utils = open('timer', 'What is the timer in the video box?');
     expect(utils.getByText(/looping, silent video/)).toBeTruthy();
-    expect(utils.getByText(/about 3 seconds per rep/)).toBeTruthy();
+    expect(utils.getByText(/Rep 4 of 12/)).toBeTruthy();
+    expect(utils.getByText(/about 3 seconds a rep/)).toBeTruthy();
+  });
+
+  it('says in the same answer how long the rest is, and that the middle button skips it', () => {
+    const utils = open('timer', 'What is the timer in the video box?');
+    expect(utils.getByText(/about 3 minutes after a heavy set of 5 reps or fewer, 75 seconds after 6 to 12 reps and 45 seconds after more/)).toBeTruthy();
+    expect(utils.getByText(/The middle button skips the rest/)).toBeTruthy();
   });
 });

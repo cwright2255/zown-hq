@@ -58,7 +58,7 @@ const FAQ_DATA = [
       },
       {
         question: "What is the timer in the video box?",
-        answer: "The box shows a looping, silent video of the movement so you can check your form, and a timer for the set. For a timed exercise the timer is the set's time. For a rep-based set it is about 3 seconds per rep, so it shows how long a controlled set should take. If there is no video for an exercise, a picture is shown instead."
+        answer: "The box shows a looping, silent video of the movement so you can check your form. For a set of reps it paces you: it says which rep you are on (Rep 4 of 12) and the seconds left to do it in, about 3 seconds a rep, a controlled pace. When you rate a set, a Rest countdown runs before the next set starts: the rest time your plan gives that exercise, or else about 3 minutes after a heavy set of 5 reps or fewer, 75 seconds after 6 to 12 reps and 45 seconds after more. The middle button skips the rest. For a timed exercise the timer is its time. If there is no video for an exercise, a picture is shown instead."
       },
       {
         question: "How does GPS tracking work for runs?",

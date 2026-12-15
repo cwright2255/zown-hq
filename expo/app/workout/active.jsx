@@ -35,7 +35,9 @@ import { localDateKey, shiftDateKey } from '@/lib/localDate';
 import { getGoalIds } from '@/lib/userProfileData';
 import { goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, prescriptionText } from '@/lib/loadRules';
 import { adjustNextSet, repRangeOf } from '@/lib/setAdjust';
-import { buildSteps, roundCount, finishedExercises, stepSeconds, isSetExercise } from '@/lib/workoutRounds';
+import {
+  buildSteps, roundCount, finishedExercises, stepSeconds, isSetExercise, repProgress, restSecondsFor,
+} from '@/lib/workoutRounds';
 import ExerciseDemo from '@/components/ExerciseDemo';
 import { unitFromSetting, historyIn, targetIn, toPounds, fromPounds, weightText } from '@/lib/weightUnits';
 import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
@@ -225,6 +227,8 @@ export default function ActiveWorkoutScreen() {
       icon: 'body-outline',
       sets: ex.sets,
       reps: ex.reps,
+      // How long to rest after a set of it, when the plan or the Coach gave one (lib/workoutRounds.js's restSecondsFor).
+      restSeconds: ex.restSeconds,
       // Real fix: previously dropped here, which meant
       // lib/muscleFatigue.js's attributeWorkout always saw an empty
       // muscleGroups array for every completed strength workout -
@@ -305,7 +309,8 @@ export default function ActiveWorkoutScreen() {
     return ids;
   }, [steps, passedSteps, exercises]);
   const [isPlaying, setIsPlaying] = useState(true);
-  // The timer in the video box counts down the set: how long the reps should take, at 3 seconds a rep (lib/workoutRounds.js's stepSeconds).
+  // The set is paced a rep at a time: the box shows which rep it is and the seconds left to do it in, at 3 seconds a rep (lib/workoutRounds.js's
+  // stepSeconds and repProgress). The timer under that counts down the whole set. A timed exercise has no reps to pace.
   const planSeconds = (idx) => {
     const st = steps[idx];
     const ex = st && exercises[st.exerciseIndex];
@@ -313,8 +318,20 @@ export default function ActiveWorkoutScreen() {
     if (st.timed) return stepSeconds(ex, undefined);
     return stepSeconds(ex, Math.round(parseNumericReps(ex.reps) || 0));
   };
+  // The reps to pace in the step at `idx` (`known` is the target the load rules gave for the set, when they gave one): 0 when there are none.
+  const repsForStep = (idx, known) => {
+    const st = steps[idx];
+    const ex = st && exercises[st.exerciseIndex];
+    if (!ex || st.timed) return 0;
+    const reps = known ?? Math.round(parseNumericReps(ex.reps) || 0);
+    return reps > 0 ? reps : 0;
+  };
   const [timeLeft, setTimeLeft] = useState(() => planSeconds(0));
   const [stepTotal, setStepTotal] = useState(() => planSeconds(0));
+  const [stepReps, setStepReps] = useState(() => repsForStep(0));
+  // The rest between sets: the seconds left before the set on screen starts, or null when it is not a rest. The set's own timer waits for it.
+  const [restLeft, setRestLeft] = useState(null);
+  const [restTotal, setRestTotal] = useState(0);
   // Whether the step on screen is over: its timer ran out, or its set was logged. On the last step that finishes the workout.
   const [stepComplete, setStepComplete] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -520,7 +537,7 @@ export default function ActiveWorkoutScreen() {
 
   /* Ã¢ÂÂÃ¢ÂÂ Timer Ã¢ÂÂÃ¢ÂÂ */
   useEffect(() => {
-    if (isPlaying && timeLeft > 0) {
+    if (isPlaying && timeLeft > 0 && restLeft === null) {
       timerRef.current = setInterval(() => {
         setTimeLeft((t) => t - 1);
       }, 1000);
@@ -528,7 +545,19 @@ export default function ActiveWorkoutScreen() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isPlaying, timeLeft]);
+  }, [isPlaying, timeLeft, restLeft]);
+
+  /* The rest counts down (and stops while the workout is paused); when it is over the set on screen starts. */
+  useEffect(() => {
+    if (restLeft === null) return undefined;
+    if (restLeft <= 0) {
+      setRestLeft(null);
+      return undefined;
+    }
+    if (!isPlaying) return undefined;
+    const id = setInterval(() => setRestLeft((t) => (t === null ? t : t - 1)), 1000);
+    return () => clearInterval(id);
+  }, [restLeft, isPlaying]);
 
   /* When the timer hits 0 the set is over, but do NOT auto-advance: the set is logged by rating it. A timed exercise is done. */
   useEffect(() => {
@@ -548,21 +577,35 @@ export default function ActiveWorkoutScreen() {
     const known = (targets[ex.id] ?? prescriptions[ex.id])?.targetReps;
     return stepSeconds(ex, known ?? Math.round(parseNumericReps(ex.reps) || 0));
   };
-  const goToStep = (idx, targets = nextTargets) => {
+  // `rest` is the seconds to rest before the set starts (after a set that was done); skipping or jumping to a step has none.
+  const goToStep = (idx, targets = nextTargets, rest = 0) => {
     if (idx < 0 || idx >= steps.length) return;
     const seconds = secondsFor(idx, targets);
+    const st = steps[idx];
+    const ex = st && exercises[st.exerciseIndex];
     setStepIndex(idx);
     setTimeLeft(seconds);
     setStepTotal(seconds);
+    setStepReps(repsForStep(idx, ex ? (targets[ex.id] ?? prescriptions[ex.id])?.targetReps : undefined));
     setStepComplete(false);
+    setRestLeft(rest > 0 ? rest : null);
+    setRestTotal(rest > 0 ? rest : 0);
     setIsPlaying(true);
   };
 
-  /* Advance to the next step (a set that was not logged is passed over) */
+  // How long to rest after the set at step `idx` (the reps it had when they are known): none after a timed step. (Callers ask only when a step follows.)
+  const restAfter = (idx, reps) => {
+    const st = steps[idx];
+    const ex = st && exercises[st.exerciseIndex];
+    if (!ex || st.timed) return 0;
+    return restSecondsFor(ex, reps ?? Math.round(parseNumericReps(ex.reps) || 0));
+  };
+
+  /* Advance to the next step (a set that was not logged is passed over), after the rest that follows a set */
   const advanceToNext = () => {
     if (stepIndex < steps.length - 1) {
       markPassed(stepIndex);
-      goToStep(stepIndex + 1);
+      goToStep(stepIndex + 1, undefined, restAfter(stepIndex, stepReps || undefined));
     }
   };
 
@@ -584,7 +627,10 @@ export default function ActiveWorkoutScreen() {
 
   /* Center button handler */
   const handleCenterButton = () => {
-    if (stepComplete) {
+    if (restLeft !== null && isPlaying) {
+      // During a rest the button skips what is left of it and starts the set (a rest that is paused is started again, as a set is).
+      setRestLeft(null);
+    } else if (stepComplete) {
       advanceToNext();
     } else {
       setIsPlaying((p) => !p);
@@ -594,6 +640,17 @@ export default function ActiveWorkoutScreen() {
   const jumpToStep = (idx) => goToStep(idx);
 
   const progressPercent = stepTotal > 0 ? ((stepTotal - timeLeft) / stepTotal) * 100 : 0;
+  // What the box shows: the rest while resting, otherwise the rep the set is on and the seconds left for it (a set with no reps to pace shows the set's time).
+  const isResting = restLeft !== null;
+  const pace = !isResting && stepReps > 0 ? repProgress(stepReps, stepTotal - timeLeft) : null;
+  let paceLabel = null;
+  if (isResting) paceLabel = 'Rest';
+  else if (pace) paceLabel = pace.done ? 'Set done' : `Rep ${pace.rep} of ${stepReps}`;
+  let clockSeconds = timeLeft;
+  if (isResting) clockSeconds = restLeft;
+  else if (pace) clockSeconds = pace.secondsLeft;
+  let barPercent = progressPercent;
+  if (isResting) barPercent = restTotal > 0 ? ((restTotal - restLeft) / restTotal) * 100 : 0;
 
   const overallProgressPercent = steps.length > 0 ? (passedSteps.size / steps.length) * 100 : 0;
 
@@ -702,7 +759,7 @@ export default function ActiveWorkoutScreen() {
       // On to the next set of the round, unless the person has already moved on from this one while it was being saved.
       if (stepIndexRef.current === logStep) {
         if (logStep < steps.length - 1) {
-          goToStep(logStep + 1, targets);
+          goToStep(logStep + 1, targets, restAfter(logStep, reps));
         } else {
           setStepComplete(true);
           setIsPlaying(false);
@@ -714,10 +771,10 @@ export default function ActiveWorkoutScreen() {
   };
 
   const centerIcon = useMemo(() => {
-    if (stepComplete) return 'play-forward';
+    if ((restLeft !== null && isPlaying) || stepComplete) return 'play-forward';
     if (isPlaying) return 'pause';
     return 'play';
-  }, [stepComplete, isPlaying]);
+  }, [restLeft, stepComplete, isPlaying]);
 
   /* Ã¢ÂÂÃ¢ÂÂ Exit handlers Ã¢ÂÂÃ¢ÂÂ */
   const handleSaveAndExit = async () => {
@@ -924,17 +981,23 @@ export default function ActiveWorkoutScreen() {
             <Ionicons name="expand-outline" size={20} color={hasDemo ? '#FFF' : 'rgba(255,255,255,0.4)'} />
           </Pressable>
 
-          {/* Playback progress + timer overlay */}
+          {/* Which rep the set is on (or that it is a rest), then the progress and the seconds left for the rep (or the rest) */}
+          {paceLabel && (
+            <View style={styles.paceBadge} pointerEvents="none">
+              <Text style={styles.paceText} testID="pace-label">{paceLabel}</Text>
+            </View>
+          )}
           <View style={styles.playbackControls}>
             <View style={styles.playbackBarBg}>
               <View
+                testID="pace-bar"
                 style={[
                   styles.playbackBarFill,
-                  { width: progressPercent + '%' },
+                  { width: barPercent + '%' },
                 ]}
               />
             </View>
-            <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+            <Text style={styles.timerText} testID="pace-clock">{formatTime(clockSeconds)}</Text>
           </View>
         </View>
 
@@ -1099,12 +1162,13 @@ export default function ActiveWorkoutScreen() {
 
           {/* Center play/pause/advance */}
           <Pressable
+            testID="workout-center"
             style={[
               styles.centerBtn,
               isWorkoutDone && { backgroundColor: '#22C55E' },
             ]}
             accessibilityRole="button"
-            accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying)}
+            accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying, isResting)}
             onPress={isWorkoutDone ? async () => {
               const elapsedSeconds = Math.max(
                 1,
@@ -1483,6 +1547,21 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: '#FFF',
+  },
+  // Over the video, above the progress bar: "Rep 4 of 12" or "Rest". A dark pill so it reads over any picture.
+  paceBadge: {
+    position: 'absolute',
+    left: 16,
+    bottom: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  paceText: {
+    fontSize: 14,
+    color: '#FFF',
+    fontWeight: '700',
   },
   timerText: {
     fontSize: 14,

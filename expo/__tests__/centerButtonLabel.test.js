@@ -20,22 +20,32 @@ describe('the middle button of the workout controls', () => {
     expect(centerButtonLabel(true, true, true)).toBe('Finish workout');
   });
 
+  it('skips the rest while it counts down, and starts a paused rest again as it starts a stopped timer', () => {
+    expect(centerButtonLabel(false, false, true, true)).toBe('Skip rest');
+    expect(centerButtonLabel(false, false, false, true)).toBe('Start timer');
+  });
+
+  it('finishes the workout, not skips a rest, when the workout is done', () => {
+    expect(centerButtonLabel(true, true, true, true)).toBe('Finish workout');
+  });
+
   it('says something different for each thing the button does, so none is mistaken for another', () => {
     const said = [
       centerButtonLabel(false, false, false),
       centerButtonLabel(false, false, true),
       centerButtonLabel(false, true, false),
       centerButtonLabel(true, true, false),
+      centerButtonLabel(false, false, true, true),
     ];
-    expect(new Set(said).size).toBe(4);
+    expect(new Set(said).size).toBe(5);
   });
 });
 
 describe('the workout screen', () => {
   const active = fs.readFileSync(path.join(__dirname, '..', 'app/workout/active.jsx'), 'utf8');
 
-  it('reads the label from the three facts the button already acts on', () => {
+  it('reads the label from the facts the button already acts on', () => {
     expect(active).toContain("import { centerButtonLabel } from '@/lib/centerButtonLabel';");
-    expect(active).toContain('accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying)}');
+    expect(active).toContain('accessibilityLabel={centerButtonLabel(isWorkoutDone, stepComplete, isPlaying, isResting)}');
   });
 });

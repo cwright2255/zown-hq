@@ -6,8 +6,14 @@
 
 /** How long a rep is meant to take, in seconds: the pace the timer in the video box counts down at. */
 export const SECONDS_PER_REP = 3;
-const LEAST_SET_SECONDS = 15;
 const TIMED_DEFAULT_SECONDS = 45;
+
+/**
+ * How long to rest after a set when the exercise does not say how long (its restSeconds), by how many reps the set has. The guides on resting between sets give
+ * 3 to 5 minutes for strength (a few reps with a heavy weight), 60 to 90 seconds for muscle size and 30 to 60 seconds for muscular endurance (many light reps).
+ */
+export const REST_SECONDS = Object.freeze({ strength: 180, size: 75, endurance: 45 });
+const MOST_REST_SECONDS = 600;
 
 const count = (n) => {
   const v = Math.floor(Number(n));
@@ -69,6 +75,31 @@ export function finishedExercises(steps, passed) {
 /** The seconds for one step: the exercise's own time when it has one, otherwise the reps asked for at SECONDS_PER_REP each. */
 export function stepSeconds(exercise, targetReps) {
   if (typeof exercise?.duration === 'number' && exercise.duration > 0) return exercise.duration;
-  if (typeof targetReps === 'number' && targetReps > 0) return Math.max(LEAST_SET_SECONDS, Math.round(targetReps * SECONDS_PER_REP));
+  if (typeof targetReps === 'number' && targetReps > 0) return Math.round(targetReps * SECONDS_PER_REP);
   return TIMED_DEFAULT_SECONDS;
+}
+
+/**
+ * Which rep of a set of `reps` reps the person is on, and the seconds left to do it in, `elapsed` seconds into the set (each rep takes SECONDS_PER_REP):
+ * { rep, secondsLeft, done }. At the end of the set it is the last rep with no seconds left, and done. null for a set with no reps to pace.
+ */
+export function repProgress(reps, elapsed) {
+  const n = Math.floor(Number(reps));
+  if (!(n > 0)) return null;
+  const spent = Math.max(0, Number(elapsed) || 0);
+  if (spent >= n * SECONDS_PER_REP) return { rep: n, secondsLeft: 0, done: true };
+  return { rep: Math.floor(spent / SECONDS_PER_REP) + 1, secondsLeft: SECONDS_PER_REP - (spent % SECONDS_PER_REP), done: false };
+}
+
+/**
+ * The seconds to rest after a set of `reps` reps of `exercise`: the exercise's own restSeconds when it has one (0 to 10 minutes; 0 is no rest), otherwise by
+ * the reps (REST_SECONDS): 5 or fewer is strength work, up to 12 is muscle size, more is endurance.
+ */
+export function restSecondsFor(exercise, reps) {
+  const own = exercise?.restSeconds;
+  if (Number.isFinite(own) && own >= 0) return Math.min(Math.round(own), MOST_REST_SECONDS);
+  const n = Number(reps);
+  if (!(n > 0)) return REST_SECONDS.size;
+  if (n <= 5) return REST_SECONDS.strength;
+  return n <= 12 ? REST_SECONDS.size : REST_SECONDS.endurance;
 }
