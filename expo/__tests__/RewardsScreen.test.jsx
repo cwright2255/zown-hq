@@ -110,6 +110,14 @@ describe('what is left to use', () => {
     expect(getByText('2 free body scans left')).toBeTruthy();
   });
 
+  it('shows the Zown Coins the person has, and none when there are none', () => {
+    usePremiumStore.getState().applyServerRewards({ claims: {}, aiMessages: 0, scanCredits: 0, coins: 3 });
+    const { getByText, queryByText } = render(<RewardsScreen />);
+    expect(getByText('3 Zown Coins left')).toBeTruthy();
+    act(() => { usePremiumStore.getState().applyServerRewards({ claims: {}, aiMessages: 0, scanCredits: 0, coins: 0 }); });
+    expect(queryByText(/Zown Coin/)).toBeNull();
+  });
+
   it('shows only what is left, and shows them even when there are no codes', () => {
     usePremiumStore.getState().applyServerRewards({ claims: { 5: CLAIMS[5] }, aiMessages: 25, scanCredits: 0 });
     const { getByText, queryByText, getByTestId } = render(<RewardsScreen />);

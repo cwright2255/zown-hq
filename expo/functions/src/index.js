@@ -41,6 +41,7 @@ import { readEmbedPage } from './instagramCaption.js';
 import { FEATURE_NAMES, TIER_NAMES } from './entitlements.js';
 import { getInviteStatus as inviteStatusFor, redeemInvite } from './referrals.js';
 import { claimPremiumReward as claimPremiumRewardFor } from './premiumPass.js';
+import { redeemCoins as redeemCoinsFor } from './coinRedeem.js';
 import { scanCreditsOf, takeScanCredit } from './rewardsWallet.js';
 
 initializeApp();
@@ -2078,6 +2079,19 @@ export const claimPremiumReward = onCall(
     const tier = req.data && req.data.tier;
     const result = await claimPremiumRewardFor({ db: getFirestore(), uid, tier });
     if (result.status === 'invalid') throw new HttpsError('invalid-argument', 'tier must be a whole number from 5 to 100 that is a multiple of 5');
+    return result;
+  }
+);
+
+// Zown Coins are spent here, on a message pack: the coins come off the person's balance and the pack's bonus AI messages are added, in one
+// transaction. Coins are earned on Battle Pass tiers (claimBattlePassTier) and on nothing else. See coinRedeem.js and lib/zownCoins.js.
+export const redeemCoins = onCall(
+  { region: 'us-central1' },
+  async (req) => {
+    const uid = requireAuth(req.auth);
+    const packId = req.data && req.data.packId;
+    const result = await redeemCoinsFor({ db: getFirestore(), uid, packId });
+    if (result.status === 'invalid') throw new HttpsError('invalid-argument', 'packId must be one of the message packs coins can buy');
     return result;
   }
 );

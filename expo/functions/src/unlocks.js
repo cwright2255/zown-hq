@@ -18,8 +18,10 @@
 //
 // This file holds only the logic. Firestore is passed in so it can be tested without Firebase.
 import { ensureTotals } from './lifetimeTotals.js';
+import { count, rewardsPath } from './rewardsWallet.js';
 import { evaluateUnlocks, MILES_PER_KM, STRENUOUS_MULTIPLIER, STRENUOUS_TIERS } from './unlockRules.js';
 import { normalizeLedger } from './xpRules.js';
+import { coinsForTier } from './zownCoins.js';
 
 /** Tiers 1 to 100, one for each level (app/battlepass.jsx lists the same hundred); a tier is claimed once the level has reached its number. */
 export const BATTLE_PASS_TIERS = 100;
@@ -118,23 +120,32 @@ const wholeTiers = (list) => Array.from(new Set((Array.isArray(list) ? list : []
   .filter((t) => Number.isInteger(t) && t >= 1 && t <= BATTLE_PASS_TIERS))).sort((a, b) => a - b);
 
 /**
- * Records that the person claimed a Battle Pass tier, once their level has reached it.
- * @returns {Promise<{ status: 'claimed'|'already'|'locked'|'invalid', claimedTiers?: number[], level?: number }>}
+ * Records that the person claimed a Battle Pass tier, once their level has reached it. A tier that pays Zown Coins (lib/zownCoins.js) adds
+ * them to the person's `coins` (users/{uid}/data/premiumRewards) in the same transaction as the claim, so the coins are paid exactly once: a
+ * tier already claimed pays nothing, and a claim that is turned away pays nothing.
+ * @returns {Promise<{ status: 'claimed'|'already'|'locked'|'invalid', claimedTiers?: number[], level?: number, coins?: number }>}
  *   'locked': the level in the XP ledger has not reached the tier yet (the phone can show a level a little ahead of the server's)
+ *   `coins`:  only on 'claimed', and only for a tier that pays coins: how many were paid
  */
 export async function claimTier({ db, uid, tier, stamp = new Date().toISOString() }) {
   if (!Number.isInteger(tier) || tier < 1 || tier > BATTLE_PASS_TIERS) return { status: 'invalid' };
   const ledgerRef = db.doc(LEDGER_DOC(uid));
   const passRef = db.doc(BATTLE_PASS_DOC(uid));
+  const rewardsRef = db.doc(rewardsPath(uid));
+  const coins = coinsForTier(tier);
   return db.runTransaction(async (tx) => {
     const ledgerSnap = await tx.get(ledgerRef);
     const passSnap = await tx.get(passRef);
+    const rewardsSnap = coins > 0 ? await tx.get(rewardsRef) : null;
     const level = normalizeLedger(ledgerSnap.exists ? ledgerSnap.data() : null).level;
     const claimed = wholeTiers(passSnap.exists && passSnap.data() ? passSnap.data().claimedTiers : []);
     if (claimed.includes(tier)) return { status: 'already', claimedTiers: claimed, level };
     if (level < tier) return { status: 'locked', claimedTiers: claimed, level };
     const next = wholeTiers([...claimed, tier]);
     tx.set(passRef, { claimedTiers: next, updatedAt: stamp }, { merge: true });
-    return { status: 'claimed', claimedTiers: next, level };
+    if (coins === 0) return { status: 'claimed', claimedTiers: next, level };
+    const have = (rewardsSnap.exists && rewardsSnap.data()) || {};
+    tx.set(rewardsRef, { coins: count(have.coins) + coins, updatedAt: stamp }, { merge: true });
+    return { status: 'claimed', claimedTiers: next, level, coins };
   });
 }

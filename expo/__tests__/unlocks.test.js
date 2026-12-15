@@ -76,6 +76,7 @@ const ACH = 'users/alice/data/achievements';
 const BADGES = 'users/alice/data/badges';
 const PASS = 'users/alice/data/battlePass';
 const LEDGER = 'users/alice/stats/xp';
+const WALLET = 'users/alice/data/premiumRewards';
 const HIKES = 'users/alice/data/hikes';
 const workout = (over = {}) => ({ userId: 'alice', completed: true, duration: 1800, caloriesBurned: 300, ...over });
 const claim = (kind, over = {}) => ({ kind, day: '2026-10-20', result: 'awarded', ...over });
@@ -398,7 +399,7 @@ describe('claimTier', () => {
     expect(BATTLE_PASS_TIERS).toBe(100);
     expect((await claimTier({ db, uid: 'alice', tier: 1, stamp: STAMP })).status).toBe('claimed');
     const last = await claimTier({ db, uid: 'alice', tier: 100, stamp: STAMP });
-    expect(last).toEqual({ status: 'claimed', claimedTiers: [1, 100], level: 100 });
+    expect(last).toEqual({ status: 'claimed', claimedTiers: [1, 100], level: 100, coins: 5 });
     expect(db.docs.get(PASS).claimedTiers).toEqual([1, 100]);
     expect((await claimTier({ db, uid: 'alice', tier: 100, stamp: STAMP })).status).toBe('already');
   });
@@ -433,5 +434,75 @@ describe('claimTier', () => {
   it('works on the person\'s own folder only', async () => {
     const db = makeDb({ ...ledgerAt(2), 'users/bob/stats/xp': { total: xpRequiredForLevel(20) } });
     expect((await claimTier({ db, uid: 'alice', tier: 10, stamp: STAMP })).status).toBe('locked');
+  });
+});
+
+describe('claimTier and Zown Coins', () => {
+  const ledgerAt = (level) => ({ [LEDGER]: { total: xpRequiredForLevel(level) } });
+
+  it('pays the coins a tier is worth into the rewards document when the tier is claimed, and says how many', async () => {
+    const db = makeDb(ledgerAt(30));
+    const r = await claimTier({ db, uid: 'alice', tier: 25, stamp: STAMP });
+    expect(r).toEqual({ status: 'claimed', claimedTiers: [25], level: 30, coins: 2 });
+    expect(db.docs.get(WALLET)).toEqual({ coins: 2, updatedAt: STAMP });
+  });
+
+  it('adds to the coins the person has, and leaves the rest of the rewards document alone', async () => {
+    const seed = { claims: { 5: { kind: 'aiMessages', amount: 25 } }, aiMessages: 9, scanCredits: 1, coins: 4 };
+    const db = makeDb({ ...ledgerAt(10), [WALLET]: seed });
+    await claimTier({ db, uid: 'alice', tier: 10, stamp: STAMP });
+    expect(db.docs.get(WALLET)).toEqual({ ...seed, coins: 5, updatedAt: STAMP });
+  });
+
+  it('pays a tier once: claiming it again pays nothing more', async () => {
+    const db = makeDb(ledgerAt(10));
+    await claimTier({ db, uid: 'alice', tier: 5, stamp: STAMP });
+    const again = await claimTier({ db, uid: 'alice', tier: 5, stamp: STAMP });
+    expect(again).toEqual({ status: 'already', claimedTiers: [5], level: 10 });
+    expect(db.docs.get(WALLET).coins).toBe(1);
+  });
+
+  it('pays nothing for a tier whose level has not been reached', async () => {
+    const db = makeDb(ledgerAt(4));
+    expect((await claimTier({ db, uid: 'alice', tier: 5, stamp: STAMP })).status).toBe('locked');
+    expect(db.docs.has(WALLET)).toBe(false);
+    expect(db.docs.has(PASS)).toBe(false);
+  });
+
+  it('pays nothing for a tier that pays no coins, and does not touch the rewards document', async () => {
+    const db = makeDb({ ...ledgerAt(10), [WALLET]: { coins: 3, aiMessages: 2 } });
+    const r = await claimTier({ db, uid: 'alice', tier: 6, stamp: STAMP });
+    expect(r).toEqual({ status: 'claimed', claimedTiers: [6], level: 10 });
+    expect(db.docs.get(WALLET)).toEqual({ coins: 3, aiMessages: 2 });
+    const bare = makeDb(ledgerAt(10));
+    await claimTier({ db: bare, uid: 'alice', tier: 6, stamp: STAMP });
+    expect(bare.docs.has(WALLET)).toBe(false);
+  });
+
+  it('pays every coin tier its own amount, 27 in all, when the whole pass is claimed', async () => {
+    const db = makeDb(ledgerAt(100));
+    let paid = 0;
+    for (let tier = 1; tier <= 100; tier += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await claimTier({ db, uid: 'alice', tier, stamp: STAMP });
+      paid += r.coins || 0;
+    }
+    expect(paid).toBe(27);
+    expect(db.docs.get(WALLET).coins).toBe(27);
+  });
+
+  it('does not believe a coin balance that is not a whole number', async () => {
+    for (const coins of [-3, '9', null, NaN, {}]) {
+      const db = makeDb({ ...ledgerAt(10), [WALLET]: { coins } });
+      // eslint-disable-next-line no-await-in-loop
+      await claimTier({ db, uid: 'alice', tier: 5, stamp: STAMP });
+      expect(db.docs.get(WALLET).coins).toBe(1);
+    }
+  });
+
+  it('pays into the person\'s own rewards document only', async () => {
+    const db = makeDb({ ...ledgerAt(10), 'users/bob/data/premiumRewards': { coins: 8 } });
+    await claimTier({ db, uid: 'alice', tier: 5, stamp: STAMP });
+    expect(db.docs.get('users/bob/data/premiumRewards')).toEqual({ coins: 8 });
   });
 });

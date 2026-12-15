@@ -102,10 +102,11 @@ export function walletCodes(claims) {
     .sort((a, b) => a.tier - b.tier);
 }
 
-/** What the person has left to use: the bonus messages and free scans, one line each, and none for a count of nothing. */
-export function walletSummary({ aiMessages, scanCredits }) {
+/** What the person has left to use: the bonus messages, free scans and Zown Coins, one line each, and none for a count of nothing. */
+export function walletSummary({ aiMessages, scanCredits, coins }) {
   const lines = [];
   if (aiMessages > 0) lines.push(`${aiMessages} bonus AI ${aiMessages === 1 ? 'message' : 'messages'} left`);
   if (scanCredits > 0) lines.push(`${plural(scanCredits, 'free body scan', 'free body scans')} left`);
+  if (coins > 0) lines.push(`${plural(coins, 'Zown Coin', 'Zown Coins')} left`);
   return lines;
 }

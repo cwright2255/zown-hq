@@ -3129,7 +3129,7 @@ The AI messages follow the subscription plan from the setup document. **This is 
 
 - **Nothing can be bought yet.** Packs and plans are still "Coming soon". To open the packs, make the six products in App Store Connect and RevenueCat (the three standard ones and the three `_member` ones), and add the server step that credits a purchase (see "Message packs").
 - **The month is the calendar month, not the day a person subscribed.** It starts over for everybody at midnight Eastern on the 1st.
-- **The rest of the setup document is not built:** Zown Coins, gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan moved to Pro and Legend on 15 December 2026 (see "Body scan on Pro and Legend"); try-on is as it was.
+- **The rest of the setup document is not built:** gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan moved to Pro and Legend on 15 December 2026 (see "Body scan on Pro and Legend"); try-on is as it was.
 - **The member price is set in the store**, not in the app: the app only picks which products to show.
 - **Going back.** `git revert` the commit, `eas update`, and deploy `postLLM` again. The monthly `aiUsage` documents left behind do no harm.
 
@@ -3239,3 +3239,47 @@ An app that is updated before the function is deployed shows the scan to a Pro p
 - **It has not been run on a phone.** The tests check the rules, the Plans screen, the Health card, both locked screens and the function with the plan stood in.
 - **Cost.** Each scan's insight is one small `gpt-4o-mini` call. It is not counted against the plan's AI messages, as before, and there is no limit per person on how often a Pro person can ask for one. The 3D body is built by the separate mesh service, which checks that the person is signed in and not their plan; the plan is checked on the phone.
 - **Going back.** `git revert` the commit, deploy the function and `eas update`.
+
+## Zown Coins: earned on the Battle Pass, spent on AI messages (15 December 2026)
+
+What it is: a coin balance a person earns by claiming Battle Pass tiers and swaps for AI messages on the Plans screen. One coin is worth $1 of messages at the standard pack price. Nothing else earns coins and nothing else spends them. The amounts and prices are in one file, `lib/zownCoins.js` (the copy in `functions/src/zownCoins.js` has to match it: `__tests__/zownCoinsParity.test.js`).
+
+- **Earned:** every fifth free-track tier pays one coin, tiers 25, 50 and 75 pay two, tier 100 pays five: 27 coins on the whole pass. The server pays them in the same step as the claim (`claimBattlePassTier`), once per tier, and only once the level in the XP ledger has reached the tier. A finished workout earns nothing.
+- **Spent:** `messages_25` costs 3 coins, `messages_100` costs 10 and `messages_250` costs 20. The pack's messages go on `aiMessages` in `users/{uid}/data/premiumRewards`, the same place a store pack and the Premium Pass put theirs, so they are used only after the plan's messages for the month run out, and they never expire.
+- **Kept:** in the same `premiumRewards` document (`coins`), which only the functions write, so the balance cannot be edited from the phone.
+
+**Deploying it (once)**
+
+From `expo/functions`, then from `expo/`:
+
+```
+firebase deploy --only functions:claimBattlePassTier,functions:redeemCoins --project zown-3c512
+eas update --branch main --environment production --message "Zown Coins, own the day"
+```
+
+An app updated before the functions are deployed shows the coin tags and the Zown Coins section, but a claim pays no coins and a swap says it could not be made, until `claimBattlePassTier` and `redeemCoins` are deployed. No rules change is needed: `premiumRewards` is already server-write-only.
+
+**What it does**
+
+- **Battle Pass.** Tiers that pay coins show "+1 coin" (or "+2 coins", "+5 coins") under their name. Claiming one says how many were added and where to spend them.
+- **Plans screen.** Under "More messages", a "Zown Coins" section shows "You have N Zown Coins" and the three packs with "Use 3 coins", "Use 10 coins", "Use 20 coins". A pack the person cannot afford is switched off. The swap works while the store packs still say "Coming soon", because it needs no store purchase.
+- **My Rewards.** The "left" box lists the coins with the bonus messages and free scans.
+- **Not changed:** the Premium Pass, the monthly allowances, the store packs, gear and the Fit Box (those stay in dollars on the web store).
+
+**Checking it on the phone** (use a test account)
+
+- [ ] Battle Pass: tier 5 shows "+1 coin" and tier 25 (scroll to it) "+2 coins". Tiers without coins show nothing.
+- [ ] With the level at 5 or more (the XP ledger `users/<uid>/stats/xp`, `total` of 4184 is level 5; in the console is fine on a test account), claim tier 5: an alert says "+1 Zown Coin added". `users/<uid>/data/premiumRewards` now has `coins: 1`. Tap the same tier again: nothing is added.
+- [ ] Claim tiers up to 15 (`total` of 17086 is level 15): the balance is 3. Plans, "Zown Coins": "You have 3 Zown Coins", "Use 3 coins" on the 25-message pack is on, the other two are off.
+- [ ] Tap "Use 3 coins": an alert says 25 bonus AI messages were added for 3 Zown Coins; the balance goes to 0 and "25 bonus AI messages left" shows under "More messages". The document now has `coins: 0` and `aiMessages: 25`.
+- [ ] On Free with those 25 messages, ask the Coach a question: it answers, and `aiMessages` drops to 24 (Free has no monthly messages, so a bonus message is used from the first one).
+- [ ] Airplane mode, tap "Use ... coins" with enough coins: "Could not swap", nothing taken.
+- [ ] Sign out and in as another account: its balance is its own.
+
+**Things this does not do**
+
+- **It has not been run on a phone or against the deployed functions.** The tests check the coin rules, the server payout and swap (against a stand-in for Firestore), the store and the three screens. Firestore's own handling of two swaps arriving at the same instant is not tested here: the swap runs in a transaction, which Firestore retries on a clash.
+- **Coins cannot be bought and cannot be cashed out.** A person who wants messages for money buys a pack. If you want buyable coins later, that is a store purchase of its own.
+- **The coin amounts and pack costs are my defaults, not yours.** If the store prices of the packs are not $3, $10 and $20, a coin is not worth exactly a dollar until you change the costs in `COIN_PACKS` (both copies).
+- **Coins earned before this update are not backfilled.** Only tiers claimed after the functions are deployed pay coins; a tier claimed earlier stays claimed and pays nothing.
+- **Going back.** `git revert` the commit, deploy `claimBattlePassTier`, `eas update`. Coins already paid stay on the document and do no harm; `redeemCoins` can be left deployed.

@@ -94,9 +94,9 @@ describe('what has been claimed, and what is left', () => {
 
   it('is forgotten when the person signs out', () => {
     store().applyServerPass({ active: true });
-    store().applyServerRewards({ claims: { 5: { kind: 'aiMessages' } }, aiMessages: 3, scanCredits: 1 });
+    store().applyServerRewards({ claims: { 5: { kind: 'aiMessages' } }, aiMessages: 3, scanCredits: 1, coins: 4 });
     store().clearServerRewards();
-    expect(store()).toMatchObject({ pass: null, claims: {}, aiMessages: 0, scanCredits: 0, claiming: null });
+    expect(store()).toMatchObject({ pass: null, claims: {}, aiMessages: 0, scanCredits: 0, coins: 0, claiming: null, redeeming: null });
   });
 });
 
@@ -156,5 +156,93 @@ describe('claiming a reward', () => {
     release({ status: 'claimed' });
     expect(await first).toBe('claimed');
     expect(store().claiming).toBeNull();
+  });
+});
+
+describe('Zown Coins', () => {
+  it('are the coins the server\'s rewards document says, and nothing before it says any', () => {
+    expect(store().coins).toBe(0);
+    store().applyServerRewards({ claims: {}, aiMessages: 0, scanCredits: 0, coins: 7 });
+    expect(store().coins).toBe(7);
+  });
+
+  it('are whole coins of at least 0: anything else the document holds counts as none', () => {
+    for (const coins of [-2, '5', NaN, null, undefined, {}, Infinity]) {
+      store().applyServerRewards({ coins });
+      expect(store().coins).toBe(0);
+    }
+    store().applyServerRewards({ coins: 4.8 });
+    expect(store().coins).toBe(4);
+  });
+
+  it('are none when the document is gone', () => {
+    store().applyServerRewards({ coins: 7 });
+    store().applyServerRewards(null);
+    expect(store().coins).toBe(0);
+  });
+
+  it('move with the document: what is spent on the server is spent here as soon as the phone follows it', () => {
+    store().applyServerRewards({ coins: 10, aiMessages: 0 });
+    store().applyServerRewards({ coins: 0, aiMessages: 100 });
+    expect(store()).toMatchObject({ coins: 0, aiMessages: 100 });
+  });
+});
+
+describe('swapping coins for a pack', () => {
+  beforeEach(() => { global.__call = jest.fn(async () => ({ status: 'redeemed', coins: 0, aiMessages: 25 })); });
+
+  it('asks the server to swap for the pack, and says what it said', async () => {
+    expect(await store().redeemCoins('messages_25')).toBe('redeemed');
+    expect(global.__call).toHaveBeenCalledWith('redeemCoins', { packId: 'messages_25' });
+  });
+
+  it('does not take the coins or add the messages itself: only what the server writes shows', async () => {
+    store().applyServerRewards({ coins: 5, aiMessages: 2 });
+    await store().redeemCoins('messages_25');
+    expect(store()).toMatchObject({ coins: 5, aiMessages: 2 });
+  });
+
+  it('passes on both answers the server gives for a swap', async () => {
+    for (const status of ['redeemed', 'not-enough']) {
+      global.__call = jest.fn(async () => ({ status }));
+      // eslint-disable-next-line no-await-in-loop
+      expect(await store().redeemCoins('messages_25')).toBe(status);
+    }
+  });
+
+  it('says failed for an answer it does not know, one that is not an answer, or an error, and warns about the error', async () => {
+    for (const answer of [{ status: 'invalid' }, { status: 'whatever' }, {}, null, undefined, 'redeemed']) {
+      global.__call = jest.fn(async () => answer);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await store().redeemCoins('messages_25')).toBe('failed');
+    }
+    global.__call = jest.fn(async () => { throw new Error('offline'); });
+    expect(await store().redeemCoins('messages_25')).toBe('failed');
+    expect(warn).toHaveBeenCalledWith('[premiumStore] redeemCoins error:', 'offline');
+  });
+
+  it('marks the pack as on its way until the server answers, then clears it, and clears it when the swap fails too', async () => {
+    let release;
+    global.__call = jest.fn(() => new Promise((resolve) => { release = resolve; }));
+    const pending = store().redeemCoins('messages_100');
+    expect(store().redeeming).toBe('messages_100');
+    release({ status: 'redeemed' });
+    await pending;
+    expect(store().redeeming).toBeNull();
+    global.__call = jest.fn(async () => { throw new Error('offline'); });
+    await store().redeemCoins('messages_100');
+    expect(store().redeeming).toBeNull();
+  });
+
+  it('makes a second tap, on any pack, wait for the first, and does not ask the server twice', async () => {
+    let release;
+    global.__call = jest.fn(() => new Promise((resolve) => { release = resolve; }));
+    const first = store().redeemCoins('messages_25');
+    expect(await store().redeemCoins('messages_25')).toBe('busy');
+    expect(await store().redeemCoins('messages_100')).toBe('busy');
+    expect(global.__call).toHaveBeenCalledTimes(1);
+    release({ status: 'redeemed' });
+    expect(await first).toBe('redeemed');
+    expect(store().redeeming).toBeNull();
   });
 });

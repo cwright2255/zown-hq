@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
+import { Alert, View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -10,6 +10,8 @@ import {
   MESSAGE_PACKS_NOT_OPEN, MESSAGE_PACKS_TITLE, packTitle, packsFor, packsIntroFor,
 } from '@/lib/messagePacks';
 import { walletSummary } from '@/lib/premiumRewardText';
+import { COIN_PACKS } from '@/lib/zownCoins';
+import { COINS_INTRO, COINS_TITLE, coinBalanceLine, redeemAlert, coinButtonLabel } from '@/lib/zownCoinsText';
 import {
   MESSAGE_PACKS_ENABLED, PURCHASES_ENABLED, purchaseMessagePack, purchasePlan,
 } from '@/services/purchases';
@@ -22,6 +24,8 @@ import { logPaywallViewed } from '@/src/services/analytics';
 //
 // Below the plans, "More messages": the packs a person can add to their AI messages (lib/messagePacks.js; Legend sees the member-price ones), with
 // the bonus messages they have left. Their buttons say "Coming soon" until the packs are open (MESSAGE_PACKS_ENABLED in services/purchases.js).
+// Under them, "Zown Coins": the coins the person has earned on the Battle Pass and the same packs to swap them for (lib/zownCoins.js). That
+// swap is made on the server and needs no store purchase, so it works whether or not the packs are open.
 //
 //   ?feature=<key>      the feature the person was turned away from (lib/entitlements.js FEATURES); the screen says which plan it is on
 //   ?section=messages   the person came from "Get more messages" (the Coach, when their messages are used up): the packs come first
@@ -29,6 +33,9 @@ export default function PaywallScreen() {
   const params = useLocalSearchParams();
   const { tier } = useEntitlement();
   const aiMessages = usePremiumStore((st) => st.aiMessages);
+  const coins = usePremiumStore((st) => st.coins);
+  const redeeming = usePremiumStore((st) => st.redeeming);
+  const redeemCoins = usePremiumStore((st) => st.redeemCoins);
   // The plan, or the pack, whose purchase is under way. Only one purchase runs at a time, whichever it is.
   const [buying, setBuying] = useState(null);
   const [error, setError] = useState('');
@@ -61,6 +68,11 @@ export default function PaywallScreen() {
   const buy = (plan) => run(plan, () => purchasePlan(plan));
   const buyPack = (pack) => run(pack.id, () => purchaseMessagePack(pack.id));
 
+  const swapCoins = async (pack) => {
+    const said = redeemAlert(await redeemCoins(pack.id), pack);
+    if (said) Alert.alert(said.title, said.message);
+  };
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/profile/settings'));
 
   // The price is not written here: when the packs open, the store gives it in the person's own currency (services/purchases.js).
@@ -89,6 +101,32 @@ export default function PaywallScreen() {
     </View>
   );
 
+  // The coins a person has earned, and the packs they can swap them for. A pack they cannot afford yet is shown, and its button is off.
+  const coinPacks = (
+    <View testID="coin-packs" style={styles.packs}>
+      <Text style={styles.packsTitle}>{COINS_TITLE}</Text>
+      <Text testID="coin-packs-intro" style={styles.packsIntro}>{COINS_INTRO}</Text>
+      <Text testID="coin-balance" style={styles.packsLeft}>{coinBalanceLine(coins)}</Text>
+      {COIN_PACKS.map((pack) => {
+        const off = coins < pack.coins || !!redeeming;
+        return (
+          <View key={pack.id} testID={`coin-pack-${pack.id}`} style={styles.packRow}>
+            <Text style={styles.packName}>{packTitle(pack)}</Text>
+            <Pressable
+              testID={`coin-pack-${pack.id}-use`}
+              accessibilityRole="button"
+              accessibilityLabel={`${coinButtonLabel(pack.coins)} for ${packTitle(pack)}`}
+              disabled={off}
+              style={[styles.packBuy, off && styles.buyOff]}
+              onPress={() => swapCoins(pack)}>
+              <Text style={styles.buyText}>{redeeming === pack.id ? 'One moment...' : coinButtonLabel(pack.coins)}</Text>
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
@@ -107,6 +145,7 @@ export default function PaywallScreen() {
         ) : null}
 
         {packsFirst ? packs : null}
+        {packsFirst ? coinPacks : null}
 
         {planCards().map((card) => {
           const mine = card.tier === tier;
@@ -141,6 +180,7 @@ export default function PaywallScreen() {
         })}
 
         {packsFirst ? null : packs}
+        {packsFirst ? null : coinPacks}
 
         {error ? <Text testID="paywall-error" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {PURCHASES_ENABLED ? null : (

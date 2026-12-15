@@ -15,10 +15,11 @@ export default function RewardsScreen() {
   const claims = usePremiumStore((st) => st.claims);
   const aiMessages = usePremiumStore((st) => st.aiMessages);
   const scanCredits = usePremiumStore((st) => st.scanCredits);
+  const coins = usePremiumStore((st) => st.coins);
   const [copied, setCopied] = useState(null);
 
   const codes = useMemo(() => walletCodes(claims), [claims]);
-  const left = walletSummary({ aiMessages, scanCredits });
+  const left = walletSummary({ aiMessages, scanCredits, coins });
 
   const copy = async (code) => {
     try {

@@ -118,6 +118,43 @@ describe('claiming a tier', () => {
   });
 });
 
+describe('Zown Coins on the tiers', () => {
+  it('tags a tier that pays coins with how many, and tags no other', () => {
+    const utils = render(<BattlePassScreen />);
+    // The row draws the first eight tiers; the others are drawn as it is scrolled to them (the amounts for those are in zownCoins.test.js).
+    expect(utils.getByTestId('tier-coins-5').props.children).toBe('+1 coin');
+    [1, 2, 3, 4, 6, 7, 8].forEach((tier) => expect(utils.queryByTestId(`tier-coins-${tier}`)).toBeNull());
+  });
+
+  it('says how many coins were added when a tier that pays them is claimed, and where to spend them', async () => {
+    global.__level = 5;
+    global.__claimed = [1, 2, 3, 4];
+    const utils = render(<BattlePassScreen />);
+    await press(utils, 'CLAIM');
+    expect(global.__claim).toHaveBeenCalledWith(5);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Tier Claimed', '+1 Zown Coin added. Swap coins for AI messages under Plans.');
+  });
+
+  it('says nothing about coins when the tier pays none, or when the claim did not go through', async () => {
+    global.__level = 5;
+    global.__claimed = [1, 2, 3, 4];
+    for (const status of ['already', 'busy']) {
+      global.__claim = jest.fn(async () => status);
+      const utils = render(<BattlePassScreen />);
+      // eslint-disable-next-line no-await-in-loop
+      await press(utils, 'CLAIM');
+    }
+    expect(alert).not.toHaveBeenCalled();
+    global.__claimed = [];
+    global.__level = 3;
+    global.__claim = jest.fn(async () => 'claimed');
+    await press(render(<BattlePassScreen />), 'CLAIM');
+    expect(global.__claim).toHaveBeenCalledWith(1);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
 describe('achievements', () => {
   it('count progress over every finished workout the server has counted, not just those the phone holds', () => {
     global.__achievements = [ach('workouts-1000', 'workout_count', 1000)];

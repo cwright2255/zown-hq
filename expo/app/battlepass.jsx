@@ -23,6 +23,8 @@ import { TIER_REWARDS } from '@/lib/battlePassTiers';
 import { usePremiumStore } from '@/store/premiumStore';
 import { premiumRewardAt } from '@/lib/premiumRewards';
 import { outcomeAlert } from '@/lib/premiumRewardText';
+import { coinsForTier } from '@/lib/zownCoins';
+import { coinClaimAlert, tierCoinTag } from '@/lib/zownCoinsText';
 import BadgeMedal from '@/components/BadgeMedal';
 import PremiumRewards from '@/components/PremiumRewards';
 import ZownLogo from '@/components/ZownLogo';
@@ -42,6 +44,7 @@ const TIER_STEP = TIER_W + TIER_GAP; // the width of one tier in the row, so the
 function TierCard({tier, onClaim, busy}){
   const {claimed, current, locked} = tier;
   const bg = claimed ? '#000' : current ? '#FFF' : '#F5F5F5';
+  const coins = tierCoinTag(coinsForTier(tier.t));
   const border = claimed ? '#FFD700' : current ? '#FFD700' : '#E5E5E5';
   return (
     <View style={s.tierCol}>
@@ -49,6 +52,7 @@ function TierCard({tier, onClaim, busy}){
       <View style={[s.tierBox,{backgroundColor:bg,borderColor:border}]}>
         <BadgeMedal testID={`tier-badge-${tier.t}`} frame={tier.badge.frame} metal={tier.badge.metal} icon={tier.badge.icon} size={60} dim={locked} />
         <Text style={[s.tierName,{color:claimed?'#FFF':current?'#000':'#999'}]} numberOfLines={2}>{tier.name}</Text>
+        {coins ? <Text testID={`tier-coins-${tier.t}`} style={[s.tierCoins,{color:claimed?'#FFD700':current?'#000':'#999'}]}>{coins}</Text> : null}
         {claimed && <Text style={s.tierClaimed}>CLAIMED</Text>}
         {current && <Pressable style={[s.claimBtn, busy && {opacity:0.5}]} onPress={onClaim} disabled={busy}><Text style={s.claimBtnText}>CLAIM</Text></Pressable>}
         {locked && <Text style={s.tierXpNeed}>{tier.xpNeeded} XP</Text>}
@@ -154,6 +158,10 @@ export default function BattlePassScreen(){
       Alert.alert('Not Yet', 'Your level has not reached this tier yet.');
     } else if (status === 'failed') {
       Alert.alert('Could Not Claim', 'The tier could not be claimed. Check your connection and try again.');
+    } else if (status === 'claimed' && coinsForTier(tierNum) > 0) {
+      // A tier that pays Zown Coins says so: the server paid them in the same step as the claim.
+      const said = coinClaimAlert(coinsForTier(tierNum));
+      Alert.alert(said.title, said.message);
     }
   };
 
@@ -352,6 +360,7 @@ const s = StyleSheet.create({
   tierNumText:{fontSize:11,fontWeight:'700',color:'#000'},
   tierBox:{width:TIER_W,height:160,borderRadius:12,padding:10,alignItems:'center',justifyContent:'center',borderWidth:2},
   tierName:{fontSize:11,fontWeight:'600',marginTop:6,textAlign:'center'},
+  tierCoins:{fontSize:10,fontWeight:'800',marginTop:2},
   tierClaimed:{fontSize:8,fontWeight:'800',color:'#FFD700',marginTop:4},
   claimBtn:{backgroundColor:'#FFD700',paddingHorizontal:12,paddingVertical:4,borderRadius:8,marginTop:6},
   claimBtnText:{fontSize:10,fontWeight:'800',color:'#000'},

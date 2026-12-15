@@ -2,7 +2,7 @@
 // Until purchases are connected the buttons say "Coming soon" and do nothing. Under the plans, the message packs a person can add to their
 // AI messages (lib/messagePacks.js; Legend sees the member-price ones), with the bonus messages they have left.
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
@@ -27,6 +27,7 @@ jest.mock('../src/services/analytics', () => ({
 }));
 jest.mock('../src/config/firebase', () => ({ db: {} }));
 jest.mock('firebase/firestore', () => ({}));
+jest.mock('../services/callProxy', () => ({ callProxy: (...a) => global.__call(...a) }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined), removeItem: jest.fn(async () => undefined) },
@@ -56,13 +57,14 @@ beforeEach(() => {
   global.__packsOn = false;
   global.__purchasePlan = jest.fn(async () => ({ ok: true }));
   global.__purchasePack = jest.fn(async () => ({ ok: true }));
-  act(() => { usePremiumStore.setState({ aiMessages: 0 }); });
+  act(() => { usePremiumStore.setState({ aiMessages: 0, coins: 0, redeeming: null }); });
+  global.__call = jest.fn(async () => ({ status: 'redeemed' }));
   global.__logPaywallViewed = jest.fn();
   router.canGoBack.mockReturnValue(true);
   as('free');
 });
 afterEach(() => {
-  delete global.__params; delete global.__purchasesOn; delete global.__packsOn; delete global.__purchasePlan; delete global.__purchasePack; delete global.__logPaywallViewed;
+  delete global.__params; delete global.__purchasesOn; delete global.__packsOn; delete global.__purchasePlan; delete global.__purchasePack; delete global.__logPaywallViewed; delete global.__call;
 });
 
 describe('the three plans', () => {
@@ -448,5 +450,127 @@ describe('the paywall_viewed analytics event', () => {
     as('legend');
     await settle();
     expect(global.__logPaywallViewed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Zown Coins', () => {
+  const COIN_PACK_IDS = ['messages_25', 'messages_100', 'messages_250'];
+  const placeOf = (utils, testID) => JSON.stringify(utils.toJSON()).indexOf(`"testID":"${testID}"`);
+  const disabled = (utils, testID) => utils.getByTestId(testID).props.accessibilityState.disabled;
+  let alert;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); });
+  afterEach(() => alert.mockRestore());
+
+  it('have a section of their own under the message packs, on every plan', () => {
+    for (const tier of ['free', 'pro', 'legend']) {
+      as(tier);
+      const utils = render(<PaywallScreen />);
+      expect(utils.getByTestId('coin-packs')).toBeTruthy();
+      expect(placeOf(utils, 'coin-packs')).toBeGreaterThan(placeOf(utils, 'message-packs'));
+      expect(textIn(utils, 'coin-packs')).toEqual(expect.arrayContaining(['Zown Coins']));
+    }
+  });
+
+  it('come straight after the packs when the person came from "Get more messages"', () => {
+    global.__params = { section: 'messages' };
+    const utils = render(<PaywallScreen />);
+    expect(placeOf(utils, 'coin-packs')).toBeGreaterThan(placeOf(utils, 'message-packs'));
+    expect(placeOf(utils, 'coin-packs')).toBeLessThan(placeOf(utils, 'plan-free'));
+  });
+
+  it('say how they are earned and what they buy, and write no price', () => {
+    const text = textIn(render(<PaywallScreen />), 'coin-packs').join(' ');
+    expect(textIn(render(<PaywallScreen />), 'coin-packs-intro')[0]).toMatch(/Battle Pass/);
+    expect(text).not.toMatch(/[$€£]|\d\.\d\d|USD/);
+  });
+
+  it('show how many coins the person has, from what the phone follows', () => {
+    expect(textIn(render(<PaywallScreen />), 'coin-balance')).toEqual(['You have 0 Zown Coins']);
+    act(() => { usePremiumStore.setState({ coins: 1 }); });
+    expect(textIn(render(<PaywallScreen />), 'coin-balance')).toEqual(['You have 1 Zown Coin']);
+    act(() => { usePremiumStore.setState({ coins: 12 }); });
+    expect(textIn(render(<PaywallScreen />), 'coin-balance')).toEqual(['You have 12 Zown Coins']);
+  });
+
+  it('list the three packs with what each costs, the same sizes on every plan (Legend\'s member packs are for the store only)', () => {
+    as('legend');
+    const utils = render(<PaywallScreen />);
+    expect(COIN_PACK_IDS.map((id) => textIn(utils, `coin-pack-${id}`))).toEqual([
+      ['25 messages', 'Use 3 coins'], ['100 messages', 'Use 10 coins'], ['250 messages', 'Use 20 coins'],
+    ]);
+    expect(utils.queryByTestId('coin-pack-messages_25_member')).toBeNull();
+  });
+
+  it('switch off a pack the person cannot afford yet, and switch on the ones they can', () => {
+    act(() => { usePremiumStore.setState({ coins: 10 }); });
+    const utils = render(<PaywallScreen />);
+    expect(disabled(utils, 'coin-pack-messages_25-use')).toBe(false);
+    expect(disabled(utils, 'coin-pack-messages_100-use')).toBe(false);
+    expect(disabled(utils, 'coin-pack-messages_250-use')).toBe(true);
+    act(() => { usePremiumStore.setState({ coins: 2 }); });
+    const poor = render(<PaywallScreen />);
+    COIN_PACK_IDS.forEach((id) => expect(disabled(poor, `coin-pack-${id}-use`)).toBe(true));
+  });
+
+  it('ask the server to swap the pack that was pressed, and say what it gave', async () => {
+    act(() => { usePremiumStore.setState({ coins: 10 }); });
+    const utils = render(<PaywallScreen />);
+    fireEvent.press(utils.getByTestId('coin-pack-messages_100-use'));
+    await settle();
+    expect(global.__call).toHaveBeenCalledTimes(1);
+    expect(global.__call).toHaveBeenCalledWith('redeemCoins', { packId: 'messages_100' });
+    expect(alert).toHaveBeenCalledWith('Messages Added', "100 bonus AI messages are added for 10 Zown Coins. They are used when your plan's messages for the month run out.");
+  });
+
+  it('work while the store packs are not open, and do not touch the store', async () => {
+    global.__packsOn = false;
+    act(() => { usePremiumStore.setState({ coins: 3 }); });
+    const utils = render(<PaywallScreen />);
+    expect(textIn(utils, 'pack-messages_25-buy')).toEqual(['Coming soon']);
+    fireEvent.press(utils.getByTestId('coin-pack-messages_25-use'));
+    await settle();
+    expect(global.__call).toHaveBeenCalledWith('redeemCoins', { packId: 'messages_25' });
+    expect(global.__purchasePack).not.toHaveBeenCalled();
+  });
+
+  it('say so when the server says there are not enough coins, and when the swap could not be made', async () => {
+    act(() => { usePremiumStore.setState({ coins: 3 }); });
+    global.__call = jest.fn(async () => ({ status: 'not-enough', coins: 1 }));
+    const utils = render(<PaywallScreen />);
+    fireEvent.press(utils.getByTestId('coin-pack-messages_25-use'));
+    await settle();
+    expect(alert).toHaveBeenLastCalledWith('Not Enough Coins', '25 messages cost 3 Zown Coins. Claim more Battle Pass tiers to earn them.');
+    global.__call = jest.fn(async () => { throw new Error('offline'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.press(utils.getByTestId('coin-pack-messages_25-use'));
+    await settle();
+    expect(alert).toHaveBeenLastCalledWith('Could Not Swap', 'The coins could not be swapped. Check your connection and try again.');
+    warn.mockRestore();
+  });
+
+  it('switch every pack off, and say One moment on the one being swapped, until the server answers', async () => {
+    act(() => { usePremiumStore.setState({ coins: 30 }); });
+    let release;
+    global.__call = jest.fn(() => new Promise((resolve) => { release = resolve; }));
+    const utils = render(<PaywallScreen />);
+    fireEvent.press(utils.getByTestId('coin-pack-messages_25-use'));
+    await settle();
+    expect(textIn(utils, 'coin-pack-messages_25-use')).toEqual(['One moment...']);
+    COIN_PACK_IDS.forEach((id) => expect(disabled(utils, `coin-pack-${id}-use`)).toBe(true));
+    fireEvent.press(utils.getByTestId('coin-pack-messages_100-use'));
+    expect(global.__call).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ status: 'redeemed' }); });
+    expect(textIn(utils, 'coin-pack-messages_25-use')).toEqual(['Use 3 coins']);
+    expect(disabled(utils, 'coin-pack-messages_25-use')).toBe(false);
+  });
+
+  it('follow the server: the balance and the buttons change when the coins are spent', () => {
+    act(() => { usePremiumStore.setState({ coins: 3 }); });
+    const utils = render(<PaywallScreen />);
+    expect(disabled(utils, 'coin-pack-messages_25-use')).toBe(false);
+    act(() => { usePremiumStore.getState().applyServerRewards({ coins: 0, aiMessages: 25 }); });
+    expect(textIn(utils, 'coin-balance')).toEqual(['You have 0 Zown Coins']);
+    expect(disabled(utils, 'coin-pack-messages_25-use')).toBe(true);
+    expect(textIn(utils, 'message-packs-left')).toEqual(['25 bonus AI messages left']);
   });
 });

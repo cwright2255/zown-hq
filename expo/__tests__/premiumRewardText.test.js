@@ -174,6 +174,12 @@ describe('walletSummary', () => {
   it('leaves out what has run out', () => {
     expect(walletSummary({ aiMessages: 0, scanCredits: 1 })).toEqual(['1 free body scan left']);
     expect(walletSummary({ aiMessages: 0, scanCredits: 0 })).toEqual([]);
+    expect(walletSummary({ aiMessages: 0, scanCredits: 0, coins: 0 })).toEqual([]);
+  });
+
+  it('lists Zown Coins after the messages and scans, and says one coin in the singular', () => {
+    expect(walletSummary({ aiMessages: 5, scanCredits: 1, coins: 3 })).toEqual(['5 bonus AI messages left', '1 free body scan left', '3 Zown Coins left']);
+    expect(walletSummary({ aiMessages: 0, scanCredits: 0, coins: 1 })).toEqual(['1 Zown Coin left']);
   });
 });
 
