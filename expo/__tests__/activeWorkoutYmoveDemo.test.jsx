@@ -97,7 +97,7 @@ describe('the demonstration of the exercise on screen', () => {
     expect(video.props.source).toEqual({ uri: YMOVE.videoUrl });
     expect(video.props.isLooping).toBe(true);
     expect(video.props.isMuted).toBe(true);
-    expect(video.props.resizeMode).toBe('contain');
+    expect(video.props.resizeMode).toBe('cover');
     expect(searchAscendExercise).not.toHaveBeenCalled();
   });
 

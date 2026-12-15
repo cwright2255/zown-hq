@@ -949,15 +949,15 @@ export default function ActiveWorkoutScreen() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPadding(insets.bottom) }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The whole movement shows (a square
-            clip is not cropped to fit the shorter box); the box's dark background fills what is left. */}
+        {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The clip fills the whole box (a clip
+            taller than the box is cropped at the top and bottom); the full-screen button shows the whole movement. */}
         <View style={[styles.videoArea, { height: demoHeight(windowHeight) }]} testID="video-area">
           {hasDemo ? (
             <ExerciseDemo
               videoUrl={currentMedia.videoUrl}
               imageUrl={currentMedia.imageUrl}
               style={StyleSheet.absoluteFillObject}
-              fit="contain"
+              fit="cover"
               onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
             />
           ) : (

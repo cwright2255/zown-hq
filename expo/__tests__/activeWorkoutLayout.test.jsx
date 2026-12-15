@@ -7,7 +7,9 @@
 // What it cannot say is how it looks on a phone: docs/DEVICE_CHECKS.md has the checks to make by eye.
 import React from 'react';
 import { Dimensions, ScrollView, StyleSheet, FlatList } from 'react-native';
-import { act, render, screen } from '@testing-library/react-native';
+import {
+  act, fireEvent, render, screen,
+} from '@testing-library/react-native';
 
 jest.mock('../src/config/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {} }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -265,18 +267,28 @@ describe('the demo box', () => {
     expect(idStyle('video-area').height).toBeLessThanOrEqual(280);
   });
 
-  it('shows the whole movement: a clip is fitted in the box, not cropped to fill it', async () => {
+  it('fills the whole box: a clip is cropped to fill it, with no dark bars at the sides', async () => {
     searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
     extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
     await open();
-    expect(screen.getByTestId('exercise-demo-video').props.resizeMode).toBe('contain');
+    expect(screen.getByTestId('exercise-demo-video').props.resizeMode).toBe('cover');
   });
 
   it('does the same for a picture or GIF', async () => {
     searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
     extractExerciseMediaUrl.mockReturnValue('https://cdn.example.com/press.gif');
     await open();
-    expect(screen.getByTestId('exercise-demo-image').props.resizeMode).toBe('contain');
+    expect(screen.getByTestId('exercise-demo-image').props.resizeMode).toBe('cover');
+  });
+
+  it('shows the whole movement in the full-screen view: there the clip is fitted, not cropped', async () => {
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
+    await open();
+    fireEvent.press(screen.getByTestId('fullscreen-demo'));
+    const videos = screen.getAllByTestId('exercise-demo-video');
+    expect(videos).toHaveLength(2);
+    expect(videos.map((v) => v.props.resizeMode).sort()).toEqual(['contain', 'cover']);
   });
 });
 
