@@ -23,6 +23,7 @@ import { trimUsdaFoods } from './usdaFoods.js';
 import { instacartBody, instacartLink } from './instacartList.js';
 import { trimBrowseResults } from './recipeBrowseTrim.js';
 import { lookupYmoveExercise } from './ymoveExercise.js';
+import { thumbnailNames, lookupYmoveThumbnails } from './ymoveThumbnails.js';
 import { retryingFetch } from './ymoveNutrition.js';
 import { searchFoodRows, foodRowById, barcodeAnswer } from './ymoveFoodRows.js';
 import { askWithinScope, withScopePolicy, REFUSAL } from './scope.js';
@@ -1525,6 +1526,21 @@ export const getYmoveExercise = onCall(
     const apiKey = YMOVE_API_KEY.value();
     if (!apiKey) throw new HttpsError('failed-precondition', 'YMove is not set up on the server');
     return lookupYmoveExercise({ query, apiKey });
+  }
+);
+
+// The pictures of exercises, for the grey boxes in the app (ymoveThumbnails.js has what is asked and sent): up to ten names in one call, and for each name
+// the addresses of its picture or null. YMove's picture addresses are static and may be kept; no video is asked for, so none of this counts toward the
+// plan's monthly limit of exercises. A name that YMove could not be asked about is left out of the answer, so the app asks again later.
+export const getYmoveThumbnails = onCall(
+  { secrets: [YMOVE_API_KEY], region: 'us-central1', maxInstances: 10, timeoutSeconds: 30 },
+  async (req) => {
+    requireAuth(req.auth);
+    const names = thumbnailNames(req.data?.names);
+    if (names === null) throw new HttpsError('invalid-argument', 'names required');
+    const apiKey = YMOVE_API_KEY.value();
+    if (!apiKey) throw new HttpsError('failed-precondition', 'YMove is not set up on the server');
+    return { thumbnails: await lookupYmoveThumbnails({ names, apiKey, fetchFn: retryingFetch() }) };
   }
 );
 

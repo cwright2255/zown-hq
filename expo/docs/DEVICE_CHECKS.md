@@ -3160,3 +3160,46 @@ What it is: a second pass over the workout screen, from a recording of it next t
 - **The running screens and the stretch player speak with the same setting still off** (`app/running/active.jsx`, `components/StretchPlayer.jsx`, hiking and off-route voices): with the silent switch on they say nothing, as the workout screen did. They were left as they are, since this pass was the workout screen.
 - **One video is held ready, not all of them.** A slow connection can still show black for a moment on the first exercise, or after a long rest if the phone dropped the held video.
 - **A video that the phone cannot play** still gives way to its picture, or to nothing, as before.
+
+## Exercise pictures from YMove in the grey boxes (15 December 2026)
+
+What it is: the grey boxes with an icon (the tiles on the Workouts tab, the exercise rows and the top of a workout's page, the Next Moves cards on the workout screen) show a picture of the exercise from YMove. Nothing is moved: the box is the same size, and a box with no picture is the grey box it was. This needs a function deployed and then an update, in that order.
+
+**Deploying it (once)**
+
+From `expo/functions`, then from `expo/`:
+
+```
+firebase deploy --only functions:getYmoveThumbnails --project zown-3c512
+eas update --branch main --environment production --message "Exercise pictures, own the day"
+```
+
+The function uses the YMove secret that is already set (`YMOVE_API_KEY`). An app that is updated before the function is deployed shows grey boxes (the picture lookup is told "not found", says so once in the log, and tries again next time); nothing breaks.
+
+**What it does**
+
+- **The function** `getYmoveThumbnails` takes up to 10 exercise names and gives back, for each, the addresses of its picture (square, wide, tall) or "none". It asks YMove's list of exercises with videos left out, so it does not count against the 100 exercises of the trial, and it matches names the same strict way the videos do (`pickExercise`). A name YMove could not be asked about (busy, or out of reach) is left out of the answer, so the app does not remember "none" for it.
+- **The picture addresses are kept on the phone**: 30 days for a picture, 3 days for "none" (so an exercise YMove adds later is found), at most 500 names. YMove says these addresses carry no token and are meant to be kept. Video addresses are not kept (they expire after 48 hours). Logging out removes them with the other saved keys.
+- **Workouts tab.** A tile shows the first of its first three exercises (the program: four) that has a picture and that no tile before it on the screen shows. If every exercise of a tile is taken or has no picture, a picture already shown is used again before a grey box is. The community workouts are always worked out as a whole, so choosing a category does not change a tile's picture. My Workouts: its first 20 workouts.
+- **A workout's page.** Each exercise row shows its own picture in the square box. The top of the page shows the first exercise's picture that there is one for, with the name and the stats over it as over the grey box.
+- **The workout screen.** The Next Moves cards show the exercise's picture with the play button over it.
+- **On the first open it asks for the names in the order they matter**: the first exercise of every tile, then the second, and so on, 10 names at a time, one call after the other. The first tiles fill in while the rest are still coming. After that it is read from the phone.
+
+**Checking it on the phone**
+
+- [ ] Open the Workouts tab after the update (close and open the app twice first). Within a few seconds the Community Workouts tiles start to fill with pictures, the first ones first. Pull to refresh does not clear them.
+- [ ] Scroll the Community row, and the Stretch & Mobility row: most community tiles have a picture; the Stretch tiles may have few or none (see below).
+- [ ] Choose a category chip (Core, HIIT…): the tiles that stay keep the pictures they had.
+- [ ] Open a workout: each row has its picture, and the top shows one. Rows with none have the grey box and the body icon.
+- [ ] Start a workout: the Next Moves cards show pictures, with the play button on them.
+- [ ] Close the app, put the phone in airplane mode and open the Workouts tab: the pictures kept from before are there (the images themselves are drawn from the phone's own image cache, which can be empty after a long time).
+- [ ] Log out and in as someone else: nothing from the first account is kept (the pictures are not personal, but they are cleared with everything else).
+
+**Things this does not do**
+
+- **It has not been run against YMove or on a phone.** The tests stand in for the function, the phone's storage and the pictures. The function is tested against YMove's answers as the docs describe them, not against the live service.
+- **Some boxes will stay grey.** The names are matched strictly, and in the last check about 6 in 10 of the app's exercise names matched. A tile is only grey if none of its first three exercises matched; a row is grey if its exercise did not. The stretches (calf stretch at a wall, child's pose…) are the likeliest to find nothing. Tell me which names stay grey and they can be added to the name matching (`functions/src/ymoveExercise.js`), which also gives their videos.
+- **A picture can repeat.** The top of a workout's page shows the first exercise's picture, and the first row shows the same exercise (a different cut of it). A tile that has only one picture to choose from shows it even when another tile has it.
+- **The first open asks YMove a lot.** About 70 names for the community workouts, and more for the stretches and the saved workouts, 10 per call. These are list requests and they do not count against the trial's exercise cap, but they do go to YMove and it can answer "too many requests": the function waits and tries once more, and a name it could not ask about is asked again the next time the screen opens. There is no limit per person on the function; a person who opens the Workouts tab repeatedly with nothing kept can ask the same names again.
+- **The pictures are YMove's, as the videos are.** When the plan with YMove ends, they end with it (the kept addresses stop loading and the boxes go back to grey; after 30 days nothing is kept).
+- **Going back.** `git revert` the commit and `eas update`; the function can stay deployed, unused.

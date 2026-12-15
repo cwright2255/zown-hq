@@ -64,6 +64,13 @@ jest.mock('firebase/firestore', () => {
   };
 }, { virtual: true });
 
+// The pictures of exercises (services/exerciseThumbs.js) are asked of a Cloud Function; here it answers with one picture for any name.
+jest.mock('../services/callProxy', () => ({
+  callProxy: jest.fn(async (name, { names }) => ({
+    thumbnails: Object.fromEntries(names.map((n) => [n, { square: 'https://img.example.com/x-s.jpg', landscape: null, portrait: null }])),
+  })),
+}));
+
 // The native modules these stores reach for. None of them is used here.
 jest.mock('@lomray/react-native-apple-music', () => ({
   Auth: {}, MusicKit: {}, Player: {}, isMusicSubscriptionError: () => false,
@@ -98,6 +105,7 @@ const { useProgramChangesStore } = require('../store/programChangesStore');
 const { useExpStore } = require('../store/expStore');
 const { useCommunityStore } = require('../store/communityStore');
 const { useRunTrackerStore } = require('../store/runTrackerStore');
+const { loadThumbs, knownThumbs, THUMBS_KEY } = require('../services/exerciseThumbs');
 
 const ROOT = path.resolve(__dirname, '..');
 const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
@@ -191,6 +199,7 @@ const EVERY_KEY_THE_APP_SAVES = [
   'zown-brief-cache', 'zown-insight-cache',
   'zown:bodyScan:voiceGuidanceEnabled',
   'zown:workout:voiceCues',
+  'zown:exerciseThumbs:v1',
 ];
 
 describe('logging out: every saved key', () => {
@@ -258,6 +267,18 @@ describe('logging out: every saved key', () => {
     useRunningStore.setState({ runs: [{ id: 'r1', uid: 'uidA' }] });
     await expect(logOut()).resolves.toBeUndefined();
     expect(useRunningStore.getState().runs).toEqual([]);
+  });
+});
+
+describe('logging out: the pictures of exercises', () => {
+  it('forgets the pictures held in memory and removes the copy saved on the phone', async () => {
+    signedIn();
+    await loadThumbs(['Plank']);
+    expect(knownThumbs(['Plank'])).toEqual({ Plank: { square: 'https://img.example.com/x-s.jpg', landscape: null, portrait: null } });
+    expect(mockStorage[THUMBS_KEY]).toBeDefined();
+    await logOut();
+    expect(knownThumbs(['Plank'])).toEqual({});
+    expect(mockStorage[THUMBS_KEY]).toBeUndefined();
   });
 });
 
@@ -601,6 +622,7 @@ describe('nothing the app saves is missing from the log-out list', () => {
     'services/insightService.js': 'zown-insight-cache',
     'services/spotifyService.js': 'the eight spotify_ keys',
     'services/voiceGuidanceService.js': 'zown:bodyScan:voiceGuidanceEnabled',
+    'services/exerciseThumbs.js': 'zown:exerciseThumbs:v1',
     'services/workoutCueService.js': 'zown:workout:voiceCues',
     'src/config/firebase.js': "Firebase's own sign-in record: signing out removes it",
     'src/services/spotify.js': 'not used by the app: nothing imports src/hooks/useSpotify.js',

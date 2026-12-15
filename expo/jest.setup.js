@@ -21,6 +21,11 @@ jest.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 4 },
 }));
 
+// The pictures of exercises (hooks/useExerciseThumbs.js) come from a Cloud Function and the phone's storage, so a screen's test gets none by default (every box
+// stays grey). A test that looks at the pictures sets what the hook returns: useExerciseThumbs.mockReturnValue({ Plank: { square, landscape, portrait } }).
+// The hook's own test loads the real one with jest.requireActual.
+jest.mock('@/hooks/useExerciseThumbs', () => ({ useExerciseThumbs: jest.fn(() => ({})) }));
+
 // The phone's Firebase Analytics is a native module, so tests never load the real one: whatever asks for it gets this.
 // (__tests__/analytics.test.js sets up its own, to look at exactly what the app asks Firebase to log.)
 jest.mock('@react-native-firebase/analytics', () => ({

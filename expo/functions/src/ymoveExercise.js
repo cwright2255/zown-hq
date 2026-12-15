@@ -167,7 +167,7 @@ export function pickExercise(query, candidates) {
   return best;
 }
 
-const httpsUrl = (v) => (typeof v === 'string' && /^https:\/\/\S+$/i.test(v.trim()) ? v.trim() : null);
+export const httpsUrl = (v) => (typeof v === 'string' && /^https:\/\/\S+$/i.test(v.trim()) ? v.trim() : null);
 
 /**
  * What the phone is sent for an exercise: its id, its name, the video to play and the picture to show first (or while that loads). The video

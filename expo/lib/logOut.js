@@ -6,7 +6,7 @@
 //   1. Sign out: remove the saved sign-in (services/authService.js) and sign out of Firebase.
 //   2. Disconnect Spotify and Apple Music.
 //   3. Reset every store in memory to its starting state (LOG_OUT_STORES), stopping the live listeners a store holds first.
-//   4. Write out what the hike store was still waiting to save, so it cannot reappear later.
+//   4. Write out what the hike store was still waiting to save, so it cannot reappear later, and forget the exercise pictures held in memory.
 //   5. Remove every key the app saved on the phone (LOG_OUT_KEYS, and the keys that start with LOG_OUT_KEY_PREFIXES).
 //
 // The order matters. Several stores write the whole of what the phone holds to the cloud document of whoever is signed in (the run
@@ -21,6 +21,7 @@
 // each part is tried on its own, so one that fails does not stop the others.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authService } from '@/services/authService';
+import { forgetThumbs } from '@/services/exerciseThumbs';
 import { CACHE_KEY_PREFIX } from '@/lib/recipeCache';
 import { HISTORY_KEY_PREFIX } from '@/lib/recipeHistory';
 import { useAchievementStore } from '@/store/achievementStore';
@@ -175,6 +176,8 @@ export const LOG_OUT_KEYS = [
   'zown:bodyScan:voiceGuidanceEnabled',
   // The workout screen's voice-cues switch (services/workoutCueService.js)
   'zown:workout:voiceCues',
+  // The pictures of exercises kept from YMove (services/exerciseThumbs.js)
+  'zown:exerciseThumbs:v1',
 ];
 
 /** Keys that are one per account, so the key itself ends with the account's id: all of them are removed. */
@@ -252,6 +255,13 @@ export async function logOut() {
     flushRunTracker();
   } catch (e) {
     warn('could not finish saving the hike store', e);
+  }
+
+  // 4b. The exercise pictures held in memory (the saved copy goes with the keys, below).
+  try {
+    forgetThumbs();
+  } catch (e) {
+    warn('could not forget the exercise pictures', e);
   }
 
   // 5. Last, the saved keys.

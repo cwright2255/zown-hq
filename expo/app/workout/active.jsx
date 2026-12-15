@@ -43,6 +43,9 @@ import { countdownCue, SET_DONE_SECONDS } from '@/lib/workoutCues';
 import { loadVoiceCues, setVoiceCues, voiceCuesOn, cueCount, cueSetDone, cueSetStart, stopCues } from '@/services/workoutCueService';
 import ExerciseDemo from '@/components/ExerciseDemo';
 import RestOverlay from '@/components/RestOverlay';
+import ThumbImage from '@/components/ThumbImage';
+import { useExerciseThumbs } from '@/hooks/useExerciseThumbs';
+import { thumbUrl } from '@/lib/thumbnailPick';
 import { unitFromSetting, historyIn, targetIn, toPounds, fromPounds, weightText } from '@/lib/weightUnits';
 import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
 import { logWorkoutStarted, logWorkoutCompleted, logFirstWorkoutCompleted } from '@/src/services/analytics';
@@ -135,11 +138,16 @@ function formatTime(totalSeconds) {
 /* Ã¢ÂÂÃ¢ÂÂ Next-move card Ã¢ÂÂÃ¢ÂÂ */
 
 // One of the steps still to come: the exercise, and which set of it (or how long it takes, for an exercise that is only timed).
-function NextMoveCard({ exercise, step, seconds, onPress }) {
+function NextMoveCard({ exercise, step, seconds, onPress, image }) {
   return (
     <Pressable style={styles.nextCard} onPress={onPress}>
       <View style={styles.nextCardThumb}>
-        <Ionicons name={exercise.icon} size={28} color="#999" />
+        <ThumbImage
+          url={image}
+          style={StyleSheet.absoluteFillObject}
+          testID={`next-card-photo-${exercise.id}`}
+          fallback={<Ionicons name={exercise.icon} size={28} color="#999" />}
+        />
         <View style={styles.nextCardPlay}>
           <Ionicons name="play" size={14} color="#FFF" />
         </View>
@@ -457,6 +465,10 @@ export default function ActiveWorkoutScreen() {
 
   // The next exercise's video, once it is known and while it is another exercise than the one on screen (a second set of the same exercise has its video already).
   const preloadNext = upNext && upNext.id !== currentExercise?.id && demoMedia[upNext.id]?.videoUrl ? upNext : null;
+
+  // The pictures of the workout's exercises for the Next Moves cards (YMove's, hooks/useExerciseThumbs.js); a card whose exercise has none keeps its grey box.
+  const exerciseNames = useMemo(() => exercises.map((e) => e?.name).filter((n) => typeof n === 'string' && n.trim()), [exercises]);
+  const thumbs = useExerciseThumbs(exerciseNames);
 
   const currentMedia = currentExercise ? demoMedia[currentExercise.id] : null;
   const hasDemo = !!(currentMedia && (currentMedia.videoUrl || currentMedia.imageUrl));
@@ -1261,6 +1273,7 @@ export default function ActiveWorkoutScreen() {
                 exercise={exercises[st.exerciseIndex]}
                 step={st}
                 seconds={stepSeconds(exercises[st.exerciseIndex], undefined)}
+                image={thumbUrl(thumbs?.[exercises[st.exerciseIndex].name], 'landscape')}
                 onPress={() => jumpToStep(stepIndex + 1 + idx)}
               />
             )}
@@ -1910,6 +1923,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
+    overflow: 'hidden',
   },
   nextCardPlay: {
     position: 'absolute',

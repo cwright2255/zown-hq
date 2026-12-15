@@ -1,5 +1,5 @@
 import EmptyState from '@/src/components/EmptyState';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView,
   RefreshControl, Pressable, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,11 +21,23 @@ import { COMMUNITY_CATEGORIES } from '@/data/communityWorkouts';
 import {
   communityWorkoutsFor, communityWorkoutMinutes, levelLabel, workoutFromCommunity, communityWorkoutId,
 } from '@/lib/communityWorkouts';
-import { allRoutines, areasLabel, routineMinutes } from '@/lib/stretchRoutines';
+import { allRoutines, areasLabel, routineMinutes, routineStretches } from '@/lib/stretchRoutines';
 import ZownLogo from '@/components/ZownLogo';
+import ThumbImage from '@/components/ThumbImage';
+import { useExerciseThumbs } from '@/hooks/useExerciseThumbs';
+import { firstNames, askOrder, picturesByKey } from '@/lib/thumbnailPick';
 
 // The plan shows this many days until the person asks for all of them.
 const PLAN_DAYS_SHOWN = 3;
+
+// The picture on a tile is one of its exercises' pictures from YMove (hooks/useExerciseThumbs.js), the first of these many exercises of the tile that has one and
+// that no tile before it on the screen shows (lib/thumbnailPick.js). The program has a few more to pick from because it is one tile for a whole week.
+const NAMES_PER_TILE = 3;
+const NAMES_FOR_PROGRAM = 4;
+// My Workouts can hold any number of workouts; pictures are asked for the first of them.
+const MY_WORKOUTS_PICTURED = 20;
+
+const programExerciseNames = (program) => ((program?.weeks?.[0]?.days) || []).flatMap((day) => day.exercises || []);
 
 function SectionHeader({ title, onViewAll }) {
   return (
@@ -51,11 +63,16 @@ function StatBox({ value, label }) {
 
 // The one card the My Workouts row, the Training Program row, the Community Workouts row and the Stretch & Mobility row all use, so they
 // cannot drift apart. `busy` dims it while the workout it opens is being saved; `icon` is the picture on the tile.
-function WorkoutTile({ title, subtitle, details, onPress, testID, busy, icon = 'clipboard-outline' }) {
+function WorkoutTile({ title, subtitle, details, onPress, testID, busy, icon = 'clipboard-outline', image }) {
   return (
     <Pressable style={[styles.programCard, busy && styles.tileBusy]} onPress={onPress} testID={testID}>
       <View style={styles.programImage}>
-        <Ionicons name={icon} size={28} color="#999" />
+        <ThumbImage
+          url={image}
+          style={styles.programPhoto}
+          testID={testID ? `${testID}-photo` : undefined}
+          fallback={<Ionicons name={icon} size={28} color="#999" />}
+        />
       </View>
       <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
       <Text style={styles.cardSubtitle} numberOfLines={1}>{subtitle}</Text>
@@ -74,7 +91,7 @@ function Chip({ label, active, onPress }) {
   );
 }
 
-function MyWorkoutCard({ item }) {
+function MyWorkoutCard({ item, image }) {
   const subtitle = [item.duration ? `${item.duration} min` : null, item.difficulty]
     .filter(Boolean).join(' · ');
   return (
@@ -83,6 +100,7 @@ function MyWorkoutCard({ item }) {
       subtitle={subtitle}
       onPress={() => router.push(`/workout/${item.id}`)}
       testID={`workout-card-${item.id}`}
+      image={image}
     />
   );
 }
@@ -90,7 +108,7 @@ function MyWorkoutCard({ item }) {
 // A program's line under the name stays exactly as the program says it ("9 weeks • 3x/week"); its level goes on the line below,
 // because the two together are too long for one line on a tile this wide. Once the person has finished a day, where they are in it
 // ("Week 2 of 9") goes on the line after that.
-function ProgramCard({ program, progress }) {
+function ProgramCard({ program, progress, image }) {
   return (
     <WorkoutTile
       title={program.title}
@@ -98,12 +116,13 @@ function ProgramCard({ program, progress }) {
       details={[program.level, progress]}
       onPress={() => router.push(`/workout/program/${program.id}`)}
       testID="program-card"
+      image={image}
     />
   );
 }
 
 // A pre-made workout (data/communityWorkouts.js): its length and level on the line under the name, then how many exercises and what it needs.
-function CommunityCard({ workout, onPress, busy }) {
+function CommunityCard({ workout, onPress, busy, image }) {
   return (
     <WorkoutTile
       title={workout.name}
@@ -112,12 +131,13 @@ function CommunityCard({ workout, onPress, busy }) {
       onPress={onPress}
       testID={`community-card-${workout.slug}`}
       busy={busy}
+      image={image}
     />
   );
 }
 
 // A stretch routine (data/stretchRoutines.js): its length on the line under the name, then where it works. It opens the routine's page.
-function StretchCard({ routine }) {
+function StretchCard({ routine, image }) {
   return (
     <WorkoutTile
       title={routine.title}
@@ -126,6 +146,7 @@ function StretchCard({ routine }) {
       icon="body-outline"
       onPress={() => router.push(`/workout/stretch/${routine.id}`)}
       testID={`stretch-card-${routine.id}`}
+      image={image}
     />
   );
 }
@@ -194,6 +215,18 @@ export default function WorkoutsScreen() {
   const planGoals = goalsFromPrompt(workoutRecommendation?.prompt);
   const planName = titleForPlan({ seed: planSeed, goals: planGoals.length > 0 ? planGoals : getGoalLabels(user) });
   const featuredProgram = getFeaturedProgram();
+
+  // The pictures for the tiles, worked out over every tile on the screen in the order they come, so that no two show the same one when that can be helped. The
+  // community workouts are always taken as a whole ("All"), so choosing a category does not change what the tiles show.
+  const tileEntries = useMemo(() => [
+    ...communityWorkoutsFor('All').map((w) => ({ key: `community:${w.slug}`, names: firstNames(w.exercises, NAMES_PER_TILE) })),
+    ...allRoutines().map((r) => ({ key: `stretch:${r.id}`, names: firstNames(routineStretches(r), NAMES_PER_TILE) })),
+    { key: `program:${featuredProgram.id}`, names: firstNames(programExerciseNames(featuredProgram), NAMES_FOR_PROGRAM) },
+    ...(workouts || []).slice(0, MY_WORKOUTS_PICTURED).map((w) => ({ key: `mine:${w.id}`, names: firstNames(w.exercises, NAMES_PER_TILE) })),
+  ], [workouts, featuredProgram.id]);
+  const namesToAsk = useMemo(() => askOrder(tileEntries.map((e) => e.names)), [tileEntries]);
+  const thumbs = useExerciseThumbs(namesToAsk);
+  const tilePictures = useMemo(() => picturesByKey(tileEntries, thumbs, 'landscape'), [tileEntries, thumbs]);
   // Where the person is in it, read from the program days they have finished (lib/trainingProgramProgress.js).
   const programLine = progressLabel(programProgress(featuredProgram, completedWorkouts));
 
@@ -358,6 +391,7 @@ export default function WorkoutsScreen() {
             <CommunityCard
               key={item.slug}
               workout={item}
+              image={tilePictures[`community:${item.slug}`]}
               busy={openingCommunity === item.slug}
               onPress={() => openCommunityWorkout(item)}
             />
@@ -373,7 +407,7 @@ export default function WorkoutsScreen() {
           testID="stretch-row"
         >
           {allRoutines().map((routine) => (
-            <StretchCard key={routine.id} routine={routine} />
+            <StretchCard key={routine.id} routine={routine} image={tilePictures[`stretch:${routine.id}`]} />
           ))}
         </ScrollView>
 
@@ -393,7 +427,7 @@ export default function WorkoutsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.carousel}
         >
-          <ProgramCard program={featuredProgram} progress={programLine} />
+          <ProgramCard program={featuredProgram} progress={programLine} image={tilePictures[`program:${featuredProgram.id}`]} />
         </ScrollView>
 
         <SectionHeader title="My Workouts" />
@@ -414,7 +448,7 @@ export default function WorkoutsScreen() {
             contentContainerStyle={styles.carousel}
           >
             {workouts.map((item) => (
-              <MyWorkoutCard key={item.id} item={item} />
+              <MyWorkoutCard key={item.id} item={item} image={tilePictures[`mine:${item.id}`]} />
             ))}
           </ScrollView>
         )}
@@ -486,8 +520,9 @@ const styles = StyleSheet.create({
   tileBusy: { opacity: 0.5 },
   programImage: {
     height: 100, borderRadius: 14, backgroundColor: '#E8E8E8',
-    justifyContent: 'center', alignItems: 'center',
+    justifyContent: 'center', alignItems: 'center', overflow: 'hidden',
   },
+  programPhoto: { width: '100%', height: '100%' },
 
   moreLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, marginBottom: 8 },
   moreLinkText: { fontSize: 13, fontWeight: '600', color: '#666' },

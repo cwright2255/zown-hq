@@ -13,6 +13,9 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import PreviewMuscleHeat from '@/components/PreviewMuscleHeat';
+import ThumbImage from '@/components/ThumbImage';
+import { useExerciseThumbs } from '@/hooks/useExerciseThumbs';
+import { thumbUrl } from '@/lib/thumbnailPick';
 import { useWorkoutStore } from '@/store/workoutStore';
 import { useUserStore } from '@/store/userStore';
 
@@ -30,7 +33,7 @@ function formatExerciseDuration(exercise) {
 
 /* ── Exercise row ── */
 
-function ExerciseRow({ exercise }) {
+function ExerciseRow({ exercise, image }) {
   return (
 <Pressable style={styles.exerciseRow}>
       <View style={styles.exerciseCheck}>
@@ -41,7 +44,12 @@ function ExerciseRow({ exercise }) {
         )}
       </View>
       <View style={styles.exerciseThumb}>
-        <Ionicons name="body-outline" size={22} color="#999" />
+        <ThumbImage
+          url={image}
+          style={styles.exercisePhoto}
+          testID={`exercise-photo-${exercise.id}`}
+          fallback={<Ionicons name="body-outline" size={22} color="#999" />}
+        />
       </View>
       <View style={styles.exerciseInfo}>
         <Text style={styles.exerciseName}>{exercise.name}</Text>
@@ -94,6 +102,12 @@ export default function WorkoutDetailScreen() {
   const [bookmarked, setBookmarked] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+
+  // The pictures of the workout's exercises (YMove's, from hooks/useExerciseThumbs.js): each row has its own, and the top of the page shows the first exercise's
+  // picture that there is one for. An exercise with no picture keeps its grey box and icon.
+  const exerciseNames = useMemo(() => exercises.map((e) => e.name).filter((n) => typeof n === 'string' && n.trim()), [exercises]);
+  const thumbs = useExerciseThumbs(exerciseNames);
+  const heroUrl = exerciseNames.map((name) => thumbUrl(thumbs?.[name], 'landscape')).find(Boolean) || null;
 
   const completedCount = exercises.filter((e) => e.completed).length;
   const totalExercises = exercises.length;
@@ -189,7 +203,12 @@ export default function WorkoutDetailScreen() {
       >
         {/* ── Hero section ── */}
         <View style={styles.hero}>
-          <Ionicons name="barbell-outline" size={60} color="#999" />
+          <ThumbImage
+            url={heroUrl}
+            style={StyleSheet.absoluteFill}
+            testID="workout-hero-photo"
+            fallback={<Ionicons name="barbell-outline" size={60} color="#999" />}
+          />
 
           {/* High XP badge, only for workouts that actually earn it,
               matching the >50 threshold components/WorkoutCard.jsx already
@@ -284,7 +303,7 @@ export default function WorkoutDetailScreen() {
 
         {/* ── Exercise list ── */}
         {exercises.map((exercise) => (
-          <ExerciseRow key={exercise.id} exercise={exercise} />
+          <ExerciseRow key={exercise.id} exercise={exercise} image={thumbUrl(thumbs?.[exercise.name], 'square')} />
         ))}
 
         {/* Muscles Worked */}
@@ -601,7 +620,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
+    overflow: 'hidden',
   },
+  exercisePhoto: { width: '100%', height: '100%' },
   exerciseInfo: {
     flex: 1,
   },

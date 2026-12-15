@@ -50,6 +50,7 @@ jest.mock('@/services/appleMusicService', () => ({ appleMusicService: {} }));
 
 import { searchAscendExercise, extractExerciseMediaUrl, extractExerciseVideoUrl } from '@/services/exerciseDbService';
 import { findYmoveDemo } from '@/services/ymoveService';
+import { useExerciseThumbs } from '@/hooks/useExerciseThumbs';
 import ActiveWorkoutScreen from '../app/workout/active';
 import { useWorkoutStore } from '../store/workoutStore';
 import { useExpStore } from '../store/expStore';
@@ -222,5 +223,58 @@ describe('the video of the exercise that comes next', () => {
     findYmoveDemo.mockImplementation(async (name) => (name === 'Overhead Press' ? VIDEO_OF(name) : { videoUrl: null, imageUrl: 'https://cdn.example.com/raise.gif' }));
     await open();
     expect(screen.queryByTestId('exercise-demo-preload')).toBeNull();
+  });
+});
+
+// The Next Moves cards were grey boxes with a play button: the picture of the exercise (YMove's, from hooks/useExerciseThumbs.js, which jest.setup.js stands in
+// for with "no pictures") goes in the box, and the play button stays on top of it.
+describe('the Next Moves cards', () => {
+  const PICTURES = {
+    'Overhead Press': { square: 'https://img.example.com/press-s.jpg', landscape: 'https://img.example.com/press-l.jpg', portrait: 'https://img.example.com/press-p.jpg' },
+    'Lateral Raise': { square: null, landscape: 'https://img.example.com/raise-l.jpg', portrait: null },
+  };
+  afterEach(() => { useExerciseThumbs.mockReturnValue({}); });
+
+  it('asks for the pictures of the exercises of the workout', async () => {
+    useExerciseThumbs.mockClear();
+    await open();
+    expect(useExerciseThumbs).toHaveBeenCalledWith(['Overhead Press', 'Lateral Raise']);
+  });
+
+  it('shows the exercise\'s picture, in the landscape cut, in the box of each card', async () => {
+    useExerciseThumbs.mockReturnValue(PICTURES);
+    await open();
+    const raise = screen.getAllByTestId('next-card-photo-e3');
+    expect(raise.length).toBeGreaterThan(0);
+    raise.forEach((photo) => expect(photo.props.source).toEqual({ uri: 'https://img.example.com/raise-l.jpg' }));
+    const press = screen.getAllByTestId('next-card-photo-e1');
+    press.forEach((photo) => expect(photo.props.source).toEqual({ uri: 'https://img.example.com/press-l.jpg' }));
+  });
+
+  it('keeps the play button on the picture, and the name and the set under it', async () => {
+    useExerciseThumbs.mockReturnValue(PICTURES);
+    await open();
+    expect(screen.getAllByText('Lateral Raise').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Set 1').length).toBeGreaterThan(0);
+    // the card's box holds the picture first and the play button after it, so the button is drawn over it
+    const photo = screen.getAllByTestId('next-card-photo-e3')[0];
+    let box = photo.parent;
+    while (box && !(box.children.length > 1)) box = box.parent;
+    const order = box.children.map((c) => (typeof c === 'string' ? 'text' : (c.props?.testID || 'other')));
+    expect(order).toEqual(['next-card-photo-e3', 'other']);
+  });
+
+  it('keeps the grey box and its icon for an exercise that has no picture', async () => {
+    useExerciseThumbs.mockReturnValue({ 'Lateral Raise': PICTURES['Lateral Raise'] });
+    await open();
+    expect(screen.queryAllByTestId('next-card-photo-e1')).toHaveLength(0);
+    expect(screen.getAllByTestId('next-card-photo-e3').length).toBeGreaterThan(0);
+  });
+
+  it('is the grey boxes as before when no picture is known at all', async () => {
+    await open();
+    expect(screen.queryAllByTestId('next-card-photo-e1')).toHaveLength(0);
+    expect(screen.queryAllByTestId('next-card-photo-e3')).toHaveLength(0);
+    expect(screen.getAllByText('Lateral Raise').length).toBeGreaterThan(0);
   });
 });
