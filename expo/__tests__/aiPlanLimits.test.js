@@ -352,26 +352,19 @@ describe('generateWorkoutPlan: a Pro feature', () => {
   });
 });
 
-describe('generateBodyCompositionInsight: a Legend feature', () => {
+describe('generateBodyCompositionInsight: a Pro feature (Legend has it too)', () => {
   const request = { goal: 'lose fat', age: 40, scans: [{ date: '2026-01-01', measurements: {} }] };
 
-  it('turns a free person away and says it needs Legend', async () => {
+  it('turns a free person away and says it needs Pro', async () => {
     const error = await failure(call('generateBodyCompositionInsight', request));
     expect(error.code).toBe('permission-denied');
-    expect(error.message).toBe('Body scan and 3D body needs Legend');
-    expect(error.details).toEqual({ reason: 'plan_required', feature: 'bodyScan', needs: 'legend', tier: 'free' });
+    expect(error.message).toBe('Body scan and 3D body needs Pro');
+    expect(error.details).toEqual({ reason: 'plan_required', feature: 'bodyScan', needs: 'pro', tier: 'free' });
     expect(global.__create).not.toHaveBeenCalled();
   });
 
-  it('turns a Pro person away too', async () => {
-    fakeDb(PRO);
-    const error = await failure(call('generateBodyCompositionInsight', request));
-    expect(error.details).toMatchObject({ needs: 'legend', tier: 'pro' });
-    expect(global.__create).not.toHaveBeenCalled();
-  });
-
-  it('works for Legend', async () => {
-    fakeDb(LEGEND);
+  it.each([['Pro', PRO], ['Legend', LEGEND]])('works for %s', async (name, plan) => {
+    fakeDb(plan);
     fakeModels({ answer: '{"summary":"Going well.","trend":"improving","suggestion":"Keep going."}' });
     const out = await call('generateBodyCompositionInsight', request);
     expect(out).toEqual({ summary: 'Going well.', trend: 'improving', suggestion: 'Keep going.' });

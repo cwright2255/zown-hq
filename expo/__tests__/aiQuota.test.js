@@ -44,16 +44,16 @@ describe('tierOf', () => {
 });
 
 describe('checkFeature', () => {
-  it('turns a free person away from Pro and Legend features, and says what is needed', async () => {
+  it('turns a free person away from Pro features, the body scan among them, and says what is needed', async () => {
     const db = makeDb();
     expect(await checkFeature({ db, uid: 'u1', feature: 'aiWorkoutPlan', now: NOW })).toEqual({ ok: false, tier: 'free', needs: 'pro' });
-    expect(await checkFeature({ db, uid: 'u1', feature: 'bodyScan', now: NOW })).toEqual({ ok: false, tier: 'free', needs: 'legend' });
+    expect(await checkFeature({ db, uid: 'u1', feature: 'bodyScan', now: NOW })).toEqual({ ok: false, tier: 'free', needs: 'pro' });
   });
 
-  it('lets Pro into Pro features and turns it away from Legend ones', async () => {
+  it('lets Pro into Pro features, the body scan among them', async () => {
     const db = makeDb({ 'entitlements/u1': pro });
     expect(await checkFeature({ db, uid: 'u1', feature: 'aiWorkoutPlan', now: NOW })).toEqual({ ok: true, tier: 'pro', needs: 'pro' });
-    expect(await checkFeature({ db, uid: 'u1', feature: 'bodyScan', now: NOW })).toEqual({ ok: false, tier: 'pro', needs: 'legend' });
+    expect(await checkFeature({ db, uid: 'u1', feature: 'bodyScan', now: NOW })).toEqual({ ok: true, tier: 'pro', needs: 'pro' });
   });
 
   it('turns a free person away from the meal photo scan and recipe import, and says Pro is needed', async () => {

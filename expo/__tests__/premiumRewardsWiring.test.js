@@ -50,7 +50,7 @@ describe('the body scan function and a free scan', () => {
     expect(made).toBeGreaterThan(-1);
     expect(spent).toBeGreaterThan(made);
     expect(saved).toBeGreaterThan(spent);
-    expect(scan).toMatch(/if \(viaFreeScan\) \{\s*(?:\/\/[^\n]*\n\s*)*const taken = await takeScanCredit\(\{ db: getFirestore\(\), uid \}\);\s*if \(!taken\.ok\) throw planRequired\('bodyScan', \{ needs: 'legend', tier: 'free' \}\);/);
+    expect(scan).toMatch(/if \(viaFreeScan\) \{\s*(?:\/\/[^\n]*\n\s*)*const taken = await takeScanCredit\(\{ db: getFirestore\(\), uid \}\);\s*if \(!taken\.ok\) throw planRequired\('bodyScan', \{ needs: 'pro', tier: 'free' \}\);/);
   });
 
   it('does not touch the free scans of a person whose plan includes the scan', () => {

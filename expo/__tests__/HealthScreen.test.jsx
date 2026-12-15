@@ -72,8 +72,8 @@ const PLANS = { pathname: '/paywall', params: { feature: 'bodyScan' } };
 const DASH = String.fromCharCode(8212);
 const pickStyle = (node, key) => [...[].concat(...[].concat(node.props.style).map((st) => (Array.isArray(st) ? st : [st]))).filter(Boolean)].reverse().find((st) => st[key] !== undefined)?.[key];
 
-// Legend has the body scan and, as far as these tests go, nothing else: a screen that asks about a different feature is told no.
-const LEGEND = { ready: true, can: (feature) => feature === 'bodyScan' };
+// A paid plan (Pro or Legend) has the body scan and, as far as these tests go, nothing else: a screen that asks about a different feature is told no.
+const PAID = { ready: true, can: (feature) => feature === 'bodyScan' };
 const FREE = { ready: true, can: () => false };
 const UNKNOWN_YET = { ready: false, can: () => false };
 
@@ -86,7 +86,7 @@ beforeEach(() => {
   mockHealth.steps = 4200;
   mockHealth.hydration = { glasses: 3, target: 8 };
   mockHealth.loadRookRecovery.mockClear();
-  mockPlan = LEGEND;
+  mockPlan = PAID;
   mockHealth.rookRecovery = null;
   mockHealth.readingsHistory = {};
   mockHealth.syncReadings.mockClear();
@@ -391,12 +391,12 @@ describe('the Body Composition card', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/body-scan/capture');
   });
 
-  it('says Legend, and goes to the plans, for someone on Free or Pro', async () => {
+  it('says Pro, and goes to the plans, for someone on Free', async () => {
     mockPlan = FREE;
     const { getByText, getByTestId, queryByText } = await open();
     expect(getByTestId('body-composition-plan')).toBeTruthy();
-    expect(getByText('Legend')).toBeTruthy();
-    expect(getByText('Body scan is part of Legend')).toBeTruthy();
+    expect(getByText('Pro')).toBeTruthy();
+    expect(getByText('Body scan is part of Pro')).toBeTruthy();
     expect(queryByText('Scan now')).toBeNull();
     pressWithoutBubbling(getByTestId('body-composition-primary'));
     expect(mockPush).toHaveBeenCalledWith(PLANS);
@@ -413,7 +413,7 @@ describe('the Body Composition card', () => {
     expect(getByText('2 free scans from your Premium Pass')).toBeTruthy();
     expect(getByText('Scan now')).toBeTruthy();
     expect(queryByText('See plans')).toBeNull();
-    expect(queryByText('Legend')).toBeNull();
+    expect(queryByText('Pro')).toBeNull();
     pressWithoutBubbling(getByTestId('body-composition-primary'));
     expect(mockPush).toHaveBeenCalledWith('/body-scan/capture');
     expect(mockPush).not.toHaveBeenCalledWith(PLANS);
@@ -429,7 +429,7 @@ describe('the Body Composition card', () => {
     await act(async () => { usePremiumStore.setState({ scanCredits: 0 }); });
     rerender(<HealthScreen />);
     expect(queryByText('1 free scan')).toBeNull();
-    expect(getByText('Body scan is part of Legend')).toBeTruthy();
+    expect(getByText('Body scan is part of Pro')).toBeTruthy();
     expect(getByText('See plans')).toBeTruthy();
   });
 

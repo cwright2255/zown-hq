@@ -12,12 +12,12 @@ describe('what each plan lists', () => {
 
   it('gives Pro everything in Free, its own messages, and what it unlocks', () => {
     expect(planFeatures('pro')).toEqual([
-      'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import', 'Wearable sync',
+      'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import', 'Wearable sync', 'Body scan and 3D body',
     ]);
   });
 
-  it('gives Legend everything in Pro, its own messages, and what only it unlocks', () => {
-    expect(planFeatures('legend')).toEqual(['Everything in Pro', '750 AI messages a month', 'Message packs at a member price', 'Body scan and 3D body']);
+  it('gives Legend everything in Pro, its own messages and the member price on packs, and no feature of its own that Pro lacks', () => {
+    expect(planFeatures('legend')).toEqual(['Everything in Pro', '750 AI messages a month', 'Message packs at a member price']);
   });
 
   it('is built from the rules, so every locked feature is listed once, under the plan that needs it', () => {

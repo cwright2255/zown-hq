@@ -40,7 +40,14 @@ describe('a person whose plan includes the feature', () => {
     expect(utils.queryByTestId('gate-locked')).toBeNull();
   });
 
-  it('is a Legend person for a Legend feature', () => {
+  it('is a Pro person for the body scan', () => {
+    setStore({ plan: plan(), isLoaded: true });
+    const utils = show('bodyScan');
+    expect(utils.getByText('THE SCREEN')).toBeTruthy();
+    expect(utils.queryByTestId('gate-locked')).toBeNull();
+  });
+
+  it('is a Legend person for the body scan', () => {
     setStore({ plan: plan({ tier: 'legend' }), isLoaded: true });
     expect(show('bodyScan').getByText('THE SCREEN')).toBeTruthy();
   });
@@ -67,11 +74,11 @@ describe('a person whose plan does not', () => {
     expect(lines).toContain('Upgrade to Pro to unlock it.');
   });
 
-  it('is told Legend, not Pro, for the body scan, even with Pro', () => {
-    setStore({ plan: plan(), isLoaded: true });
+  it('is told Pro for the body scan, on Free', () => {
+    setStore({ isLoaded: true });
     const lines = textOf(show('bodyScan'));
-    expect(lines).toContain('Body scan and 3D body is part of Legend');
-    expect(lines).toContain('Upgrade to Legend to unlock it.');
+    expect(lines).toContain('Body scan and 3D body is part of Pro');
+    expect(lines).toContain('Upgrade to Pro to unlock it.');
   });
 
   it('is locked out when the plan has ended', () => {

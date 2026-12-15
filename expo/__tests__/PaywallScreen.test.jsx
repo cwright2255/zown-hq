@@ -69,13 +69,14 @@ describe('the three plans', () => {
   it('shows Free, Pro and Legend, each with what it includes', () => {
     const utils = render(<PaywallScreen />);
     expect(textIn(utils, 'plan-free')).toEqual(expect.arrayContaining(['Free', 'Log workouts, runs, hikes and meals', 'No AI messages included: add a message pack when you want them']));
-    expect(textIn(utils, 'plan-pro')).toEqual(expect.arrayContaining(['Pro', 'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import']));
-    expect(textIn(utils, 'plan-legend')).toEqual(expect.arrayContaining(['Legend', 'Everything in Pro', '750 AI messages a month', 'Message packs at a member price', 'Body scan and 3D body']));
+    expect(textIn(utils, 'plan-pro')).toEqual(expect.arrayContaining(['Pro', 'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import', 'Body scan and 3D body']));
+    expect(textIn(utils, 'plan-legend')).toEqual(expect.arrayContaining(['Legend', 'Everything in Pro', '750 AI messages a month', 'Message packs at a member price']));
   });
 
   it('lists a feature under its own plan only', () => {
     const utils = render(<PaywallScreen />);
-    expect(textIn(utils, 'plan-pro')).not.toContain('Body scan and 3D body');
+    expect(textIn(utils, 'plan-free')).not.toContain('Body scan and 3D body');
+    expect(textIn(utils, 'plan-legend')).not.toContain('Body scan and 3D body');
     expect(textIn(utils, 'plan-free')).not.toContain('Analytics');
     expect(textIn(utils, 'plan-free')).not.toContain('Meal photo scan');
     expect(textIn(utils, 'plan-free')).not.toContain('Recipe import');
@@ -380,7 +381,7 @@ describe('the feature the person was turned away from', () => {
     global.__params = { feature: 'analytics' };
     expect(textIn(render(<PaywallScreen />), 'paywall-wanted')).toEqual(['Analytics is part of Pro.']);
     global.__params = { feature: 'bodyScan' };
-    expect(textIn(render(<PaywallScreen />), 'paywall-wanted')).toEqual(['Body scan and 3D body is part of Legend.']);
+    expect(textIn(render(<PaywallScreen />), 'paywall-wanted')).toEqual(['Body scan and 3D body is part of Pro.']);
   });
 
   it('is left out when the person already has it, or it is not a feature, or none was named', () => {

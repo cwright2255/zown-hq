@@ -59,8 +59,12 @@ describe('a feature on a higher plan', () => {
     expect(upgradeFromError(planError({ feature: 'aiWorkoutPlan', needs: 'pro', tier: 'free' }))).toEqual({
       kind: 'plan_required', message: 'AI workout plans is part of Pro. Upgrade to unlock it.', needs: 'pro', feature: 'aiWorkoutPlan',
     });
-    expect(upgradeFromError(planError({ feature: 'bodyScan', needs: 'legend', tier: 'pro' }))).toEqual({
-      kind: 'plan_required', message: 'Body scan and 3D body is part of Legend. Upgrade to unlock it.', needs: 'legend', feature: 'bodyScan',
+    expect(upgradeFromError(planError({ feature: 'bodyScan', needs: 'pro', tier: 'free' }))).toEqual({
+      kind: 'plan_required', message: 'Body scan and 3D body is part of Pro. Upgrade to unlock it.', needs: 'pro', feature: 'bodyScan',
+    });
+    // No feature needs Legend today; the message is still right if one is ever moved up.
+    expect(upgradeFromError(planError({ feature: 'analytics', needs: 'legend', tier: 'pro' }))).toEqual({
+      kind: 'plan_required', message: 'Analytics is part of Legend. Upgrade to unlock it.', needs: 'legend', feature: 'analytics',
     });
   });
 

@@ -57,7 +57,7 @@ describe('what the plan includes', () => {
     const { can } = renderHook(() => useEntitlement()).result.current;
     expect(can('analytics')).toBe(true);
     expect(can('aiWorkoutPlan')).toBe(true);
-    expect(can('bodyScan')).toBe(false);
+    expect(can('bodyScan')).toBe(true);
     expect(can('somethingNotLocked')).toBe(true);
   });
 

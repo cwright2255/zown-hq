@@ -135,10 +135,10 @@ describe('bodyScanCard', () => {
     expect(bodyScanCard({ latestScan: { id: 's1', bodyFatPercent: 0 }, locked: false }).subtitle).toBe('Last scan: 0% body fat');
   });
 
-  it('is marked Legend, and goes to the plans, for someone whose plan does not include it', () => {
+  it('is marked Pro, and goes to the plans, for someone whose plan does not include it', () => {
     expect(bodyScanCard({ latestScan: null, locked: true })).toEqual({
-      pill: 'Legend',
-      subtitle: 'Body scan is part of Legend',
+      pill: 'Pro',
+      subtitle: 'Body scan is part of Pro',
       primaryLabel: 'See plans',
       primaryRoute: PLANS,
       cardRoute: PLANS,
@@ -177,7 +177,7 @@ describe('bodyScanCard', () => {
 
   it('is still locked with no free scans, or a count that is not a whole scan', () => {
     for (const freeScans of [0, undefined, -1, 0.5, NaN]) {
-      expect(bodyScanCard({ latestScan: null, locked: true, freeScans })).toMatchObject({ pill: 'Legend', primaryLabel: 'See plans', primaryRoute: PLANS });
+      expect(bodyScanCard({ latestScan: null, locked: true, freeScans })).toMatchObject({ pill: 'Pro', primaryLabel: 'See plans', primaryRoute: PLANS });
     }
   });
 
@@ -196,7 +196,7 @@ describe('bodyScanCard', () => {
 
   it('still opens a scan that was taken, even when the plan does not include a new one', () => {
     expect(bodyScanCard({ latestScan: SCAN, locked: true })).toEqual({
-      pill: 'Legend',
+      pill: 'Pro',
       subtitle: 'Last scan: 18.5% body fat',
       primaryLabel: 'See plans',
       primaryRoute: PLANS,

@@ -222,7 +222,7 @@ document within a few seconds, with no restart. See `lib/entitlements.js` for wh
 - [ ] Free: Home, tap the calendar icon at the top right (it opens Analytics, `app/analytics.jsx`). The screen says "Analytics is
       part of Pro" with "See plans" and "Not now". "See plans" opens Plans with "Analytics is part of Pro." at the top. "Not now"
       goes back to Home.
-- [ ] Free: Health or Progress, start a body scan. It says "Body scan and 3D body is part of Legend". An old scan that was saved
+- [ ] Free: Health or Progress, start a body scan. It says "Body scan and 3D body is part of Pro". An old scan that was saved
       before is still open to view from the scan list.
 - [ ] Free: the Coach. Send a message. It is answered with "You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.",
       with "See plans" and "Get more messages" under it (Free includes no AI messages since 15 December 2026; see "Plans: monthly AI messages").
@@ -241,7 +241,7 @@ document within a few seconds, with no restart. See `lib/entitlements.js` for wh
       (a Pro or Legend account's show under `gpt-4o`). Both answers read normally, and an off-topic question still gets the fixed
       "I can only help with fitness..." sentence.
 - [ ] Set `tier` to `pro`: within seconds Settings says "Pro", Analytics opens, the Coach answers past the 3rd message (it stops
-      at 12), the meal photo scan and "Add Recipe" open, wearable devices can be connected, and Workouts, Generate makes a plan. The body scan is still locked ("part of Legend"). Plans shows "Your plan" on Pro and only a
+      at 12), the meal photo scan and "Add Recipe" open, wearable devices can be connected, and Workouts, Generate makes a plan. The body scan opens too (camera permission as before). Plans shows "Your plan" on Pro and only a
       Legend button.
 - [ ] Set `tier` to `legend`: the body scan opens (camera permission as before) and Plans has no upgrade buttons.
 - [ ] Set `status` to `expired` (or `expiresAt` to a past date): within seconds Settings says "Free" again and the locks are back.
@@ -267,10 +267,10 @@ JavaScript only: no rules, no functions and no new build. After CI is green, `ea
       `<uid>_<day>` document has `insight` at 1, not more, however many times you opened the page.
 - [ ] Health, Training Load: log a workout, then open Health. The numbers change, so a new comment is asked for (`insight` goes to 2).
       If you are offline the card still shows its numbers, with no comment.
-- [ ] Health, Body Composition: on Free or Pro the card says "Legend" next to its title, "Body scan is part of Legend" under it
+- [ ] Health, Body Composition: on Free the card says "Pro" next to its title, "Body scan is part of Pro" under it
       (or the last scan, if you have one), and the green button says "See plans" and opens Plans with the body scan at the top. On
-      Legend there is no label, and the button says "Scan now" or "New scan". A scan taken earlier still opens from the card on any plan.
-      Set your own account to Free (see Plans above) to see the label, then back to Legend.
+      Pro or Legend there is no label, and the button says "Scan now" or "New scan". A scan taken earlier still opens from the card on any plan.
+      Set your own account to Free (see Plans above) to see the label, then back to your plan.
 - [ ] Home, Hydration: open the Hydration card. Under +250ml and +500ml there is a "-250ml" button. Tap +250ml twice, then -250ml: the
       glass count goes down by one (the bar and the number). At 0 the button is greyed out and does nothing.
 - [ ] Nutrition tab, water card: "Remove Glass" sits next to "Add Glass" and works the same way; it is greyed out at 0.
@@ -1340,7 +1340,7 @@ If a delete says a function is not found, it was already gone, which is fine. If
       `curl -s -X POST https://us-central1-zown-3c512.cloudfunctions.net/instagramEmbed -H "Content-Type: application/json" -d '{"url":"https://instagram.com.example.com/p/abc/"}'`
 - [ ] `curl -s https://us-central1-zown-3c512.cloudfunctions.net/instagramEmbed` (a GET) prints `{"error":"Method not allowed"}`.
 - [ ] On the phone, Recipes, import a recipe from an Instagram post whose caption holds the recipe (a normal `https://www.instagram.com/p/...` or `/reel/...` link). The recipe comes in as before. This is the check that matters: if it now fails, tell me what the app showed, and do not redeploy anything else.
-- [ ] Optional, Legend only: Body Scan, build the 3D body. It still builds (the first one after a quiet spell takes a minute or two to start, as before).
+- [ ] Optional, Pro or Legend: Body Scan, build the 3D body. It still builds (the first one after a quiet spell takes a minute or two to start, as before).
 
 ## An honest Shop tab (once, on the first update with it)
 
@@ -1619,7 +1619,7 @@ A key that works answers `INVALID_LOGIN_CREDENTIALS` (or `EMAIL_NOT_FOUND`), `IN
 
 - [ ] "Every update" at the top of this file.
 - [ ] Recipes, import a recipe from an Instagram post whose caption holds the recipe. It comes in as before.
-- [ ] Legend only: Body Scan, open a scan's 3D body. It builds as before.
+- [ ] Pro or Legend: Body Scan, open a scan's 3D body. It builds as before.
 
 These two show only that nothing broke. The server does not check the token yet, so they cannot show that it is being sent; stages 3 and 4 do.
 
@@ -1672,7 +1672,7 @@ gcloud run deploy anny-mesh-service --source . --region us-central1 --project zo
 - [ ] `curl -s https://anny-mesh-service-431690627943.us-central1.run.app/health` prints `{"status":"ok"}`. The first request after a deploy starts a new copy, so allow a minute or two.
 - [ ] A request with no token is refused: this prints `HTTP/2 401` and `{"detail":"Sign in to build the 3D body."}`
       `curl -s -i -X POST https://anny-mesh-service-431690627943.us-central1.run.app/generate-mesh -H "Content-Type: application/json" -d '{"height_cm":178,"weight_kg":95,"gender":"male","body_fat_percent":22}'`
-- [ ] Legend only, on the phone: Settings, Clear Cache (a mesh already saved on the phone never reaches the service), then Body Scan and open a scan's 3D body. It builds (the first one after a quiet spell takes a minute or two).
+- [ ] Pro or Legend, on the phone: Settings, Clear Cache (a mesh already saved on the phone never reaches the service), then Body Scan and open a scan's 3D body. It builds (the first one after a quiet spell takes a minute or two).
 - [ ] Google Cloud console, Cloud Run, `anny-mesh-service`, Logs: there is a `POST /generate-mesh` with status 200 from that. This is the check that shows the token reached the service. If the log shows a 401 and the app showed the plain mannequin instead of the 3D body, the app's token was refused. The service writes the reason (never the token) to its log as "Refused a sign-in token"; send me that line. A 401 with no such line means Cloud Run itself turned the request away; tell me that too.
 
 **If something goes wrong**
@@ -2230,8 +2230,8 @@ When purchases are connected, the RevenueCat function writes this same document.
 **What each reward does.**
 
 - *Bonus AI messages* are spent only after the plan's own messages for the month run out (from the first message on Free), one at a time, and never expire. They never pay for the daily comments the app asks for by itself. A message that fails is given back.
-- *Free body scan* opens the scan camera and its AI insight on a plan that does not include them (Free and Pro). It is used up when the insight is made, not when
-  the camera opens, so a scan that fails costs nothing. Comparing scans stays part of Legend.
+- *Free body scan* opens the scan camera and its AI insight on a plan that does not include them (Free). It is used up when the insight is made, not when
+  the camera opens, so a scan that fails costs nothing. Comparing scans needs a plan that includes the body scan (Pro or Legend).
 - *Days of Legend* are a Legend plan that ends on a date (`entitlements/{uid}`, `source: 'battlepass'`). They are given only to a person on Free, or added to the
   end of a Battle Pass trial they already have. A person on a plan they bought, were given by hand, or earned from a friend (referral Pro days) keeps it, is told
   "You Already Have a Plan", and the tier stays there to claim: nothing is lost and nothing is replaced.
@@ -3129,7 +3129,7 @@ The AI messages follow the subscription plan from the setup document. **This is 
 
 - **Nothing can be bought yet.** Packs and plans are still "Coming soon". To open the packs, make the six products in App Store Connect and RevenueCat (the three standard ones and the three `_member` ones), and add the server step that credits a purchase (see "Message packs").
 - **The month is the calendar month, not the day a person subscribed.** It starts over for everybody at midnight Eastern on the 1st.
-- **The rest of the setup document is not built:** Zown Coins, gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan is still Legend only, and try-on is as it was.
+- **The rest of the setup document is not built:** Zown Coins, gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan moved to Pro and Legend on 15 December 2026 (see "Body scan on Pro and Legend"); try-on is as it was.
 - **The member price is set in the store**, not in the app: the app only picks which products to show.
 - **Going back.** `git revert` the commit, `eas update`, and deploy `postLLM` again. The monthly `aiUsage` documents left behind do no harm.
 
@@ -3203,3 +3203,39 @@ The function uses the YMove secret that is already set (`YMOVE_API_KEY`). An app
 - **The first open asks YMove a lot.** About 70 names for the community workouts, and more for the stretches and the saved workouts, 10 per call. These are list requests and they do not count against the trial's exercise cap, but they do go to YMove and it can answer "too many requests": the function waits and tries once more, and a name it could not ask about is asked again the next time the screen opens. There is no limit per person on the function; a person who opens the Workouts tab repeatedly with nothing kept can ask the same names again.
 - **The pictures are YMove's, as the videos are.** When the plan with YMove ends, they end with it (the kept addresses stop loading and the boxes go back to grey; after 30 days nothing is kept).
 - **Going back.** `git revert` the commit and `eas update`; the function can stay deployed, unused.
+
+## Body scan on Pro and Legend (15 December 2026)
+
+What it is: the body scan, its AI insight, the 3D body and comparing scans are part of Pro as well as Legend. Free still has none (a free scan from the Premium Pass still opens the camera and the insight once). It is a rule change in `lib/entitlements.js` and its copy in `functions/src/entitlements.js`, so it needs the function deployed and then an update.
+
+**Deploying it (once)**
+
+From `expo/functions`, then from `expo/`:
+
+```
+firebase deploy --only functions:generateBodyCompositionInsight --project zown-3c512
+eas update --branch main --environment production --message "Body scan on Pro, own the day"
+```
+
+An app that is updated before the function is deployed shows the scan to a Pro person, and the insight then answers "Body scan and 3D body needs Legend" until the function is deployed.
+
+**What it does**
+
+- **Plans screen.** "Body scan and 3D body" is listed under Pro, and Legend lists "Everything in Pro" (the lists are built from the rules, so they move together).
+- **Health, Body Composition.** On Free the card says "Pro" and "Body scan is part of Pro". On Pro and Legend there is no label.
+- **Locked screens** (the scan camera and Compare Scans) say "part of Pro" to a Free person, and open for Pro and Legend.
+- **Not changed:** Premium Pass (it is not part of Pro or Legend), the AI message allowances, try-on, and anything on Free.
+
+**Checking it on the phone**
+
+- [ ] Free: Health, Body Composition says "Pro" and "Body scan is part of Pro", with "See plans". Plans shows "Body scan and 3D body" under Pro, and not under Legend.
+- [ ] Set `tier` to `pro` in `entitlements/<uid>`: within seconds the Body Composition label goes, "Scan now" opens the camera, and a scan gets its AI insight.
+- [ ] On Pro: Progress or Health, open Compare Scans (needs two scans): it opens.
+- [ ] On Pro: open a scan's 3D body. It builds as before.
+- [ ] Set `tier` back to `free`: the label comes back, and a scan you took on Pro still opens from the list.
+
+**Things this does not do**
+
+- **It has not been run on a phone.** The tests check the rules, the Plans screen, the Health card, both locked screens and the function with the plan stood in.
+- **Cost.** Each scan's insight is one small `gpt-4o-mini` call. It is not counted against the plan's AI messages, as before, and there is no limit per person on how often a Pro person can ask for one. The 3D body is built by the separate mesh service, which checks that the person is signed in and not their plan; the plan is checked on the phone.
+- **Going back.** `git revert` the commit, deploy the function and `eas update`.

@@ -29,16 +29,16 @@ describe('the plans', () => {
 });
 
 describe('which plan a feature needs', () => {
-  it('puts AI workout plans, analytics, the meal photo scan, recipe import and wearable sync on Pro and the body scan on Legend', () => {
+  it('puts AI workout plans, analytics, the meal photo scan, recipe import and wearable sync and the body scan on Pro', () => {
     expect(FEATURES).toEqual({
-      aiWorkoutPlan: 'pro', analytics: 'pro', mealPhotoScan: 'pro', recipeImport: 'pro', wearableSync: 'pro', bodyScan: 'legend',
+      aiWorkoutPlan: 'pro', analytics: 'pro', mealPhotoScan: 'pro', recipeImport: 'pro', wearableSync: 'pro', bodyScan: 'pro',
     });
     expect(featureTier('aiWorkoutPlan')).toBe('pro');
     expect(featureTier('analytics')).toBe('pro');
     expect(featureTier('mealPhotoScan')).toBe('pro');
     expect(featureTier('recipeImport')).toBe('pro');
     expect(featureTier('wearableSync')).toBe('pro');
-    expect(featureTier('bodyScan')).toBe('legend');
+    expect(featureTier('bodyScan')).toBe('pro');
   });
 
   it('keeps wearable sync from Free and opens it to Pro and Legend', () => {
@@ -76,7 +76,7 @@ describe('which plan a feature needs', () => {
     expect(canUseFeature('pro', 'analytics')).toBe(true);
     expect(canUseFeature('legend', 'analytics')).toBe(true);
     expect(canUseFeature('free', 'bodyScan')).toBe(false);
-    expect(canUseFeature('pro', 'bodyScan')).toBe(false);
+    expect(canUseFeature('pro', 'bodyScan')).toBe(true);
     expect(canUseFeature('legend', 'bodyScan')).toBe(true);
   });
 });

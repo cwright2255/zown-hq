@@ -115,8 +115,8 @@ async function requireFeature(uid, feature) {
   throw planRequired(feature, gate);
 }
 
-// A body scan is part of Legend, or a free scan from the Premium Pass (rewardsWallet.js). Resolves to true when the person is getting it from a
-// free scan, which is used up once the insight is made (generateBodyCompositionInsight), and to false when their plan includes it.
+// A body scan is part of Pro and Legend, or a free scan from the Premium Pass (rewardsWallet.js) for a person on Free. Resolves to true when the person is
+// getting it from a free scan, which is used up once the insight is made (generateBodyCompositionInsight), and to false when their plan includes it.
 async function requireBodyScan(uid) {
   const db = getFirestore();
   const gate = await checkFeature({ db, uid, feature: 'bodyScan' });
@@ -337,7 +337,7 @@ export const generateBodyCompositionInsight = onCall(
     // request took the last one in the meantime, this one is turned away, like a person with no scan left.
     if (viaFreeScan) {
       const taken = await takeScanCredit({ db: getFirestore(), uid });
-      if (!taken.ok) throw planRequired('bodyScan', { needs: 'legend', tier: 'free' });
+      if (!taken.ok) throw planRequired('bodyScan', { needs: 'pro', tier: 'free' });
     }
 
     await saveRecommendation({

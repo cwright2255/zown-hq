@@ -74,7 +74,7 @@ describe('a request the server turned away because of the plan', () => {
   });
 
   it('includes a feature that is on a higher plan', async () => {
-    const error = Object.assign(new Error('plan'), { code: 'functions/permission-denied', details: { reason: 'plan_required', feature: 'bodyScan', needs: 'legend', tier: 'pro' } });
+    const error = Object.assign(new Error('plan'), { code: 'functions/permission-denied', details: { reason: 'plan_required', feature: 'bodyScan', needs: 'pro', tier: 'free' } });
     call.mockRejectedValue(error);
     const { e } = await finish(chatAI(MESSAGES));
     expect(e).toBe(error);

@@ -31,7 +31,7 @@ export const FEATURES = {
   mealPhotoScan: 'pro',
   recipeImport: 'pro',
   wearableSync: 'pro',
-  bodyScan: 'legend',
+  bodyScan: 'pro',
 };
 export const FEATURE_NAMES = {
   aiWorkoutPlan: 'AI workout plans',
