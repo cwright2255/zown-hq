@@ -20,9 +20,14 @@ describe('the middle button of the workout controls', () => {
     expect(centerButtonLabel(true, true, true)).toBe('Finish workout');
   });
 
-  it('skips the rest while it counts down, and starts a paused rest again as it starts a stopped timer', () => {
+  it('skips the rest while it counts down, and starts a paused rest again', () => {
     expect(centerButtonLabel(false, false, true, true)).toBe('Skip rest');
-    expect(centerButtonLabel(false, false, false, true)).toBe('Start timer');
+    expect(centerButtonLabel(false, false, false, true)).toBe('Resume rest');
+  });
+
+  it('is a rest, not a move on to the next exercise, while the set that was just done is still on screen', () => {
+    expect(centerButtonLabel(false, true, true, true)).toBe('Skip rest');
+    expect(centerButtonLabel(false, true, false, true)).toBe('Resume rest');
   });
 
   it('finishes the workout, not skips a rest, when the workout is done', () => {
@@ -36,8 +41,9 @@ describe('the middle button of the workout controls', () => {
       centerButtonLabel(false, true, false),
       centerButtonLabel(true, true, false),
       centerButtonLabel(false, false, true, true),
+      centerButtonLabel(false, false, false, true),
     ];
-    expect(new Set(said).size).toBe(5);
+    expect(new Set(said).size).toBe(6);
   });
 });
 

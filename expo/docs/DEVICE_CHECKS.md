@@ -3028,6 +3028,8 @@ Then from `expo/`, `eas update --branch main --environment production --message 
 
 What it is: the timer in the video box of the workout screen paces one rep at a time, and a rest follows each set. This replaces the whole-set timer described under "The video box" earlier in this file (a set of 10 reps showed 0:30 and counted down once).
 
+The next section, "The workout screen runs itself", changes how the rest begins and ends (it now begins by itself when a set ends, on the set that was just done). Where the two differ, follow the next section.
+
 **What it does**
 
 - **A set of reps shows "Rep 4 of 12" and the seconds left for that rep.** Each rep is 3 seconds (a controlled pace). The bar under it fills as the whole set goes by. At the end it says "Set done" and stops, as it did.
@@ -3054,3 +3056,43 @@ What it is: the timer in the video box of the workout screen paces one rep at a 
 - **It has not been run on a phone.** It was played in tests on the real screen with the clock moved forward, the middle button and the menu pressed.
 - **The pace is fixed at 3 seconds a rep** for every exercise. A tempo per exercise (a slow squat, a quick jump) is not set anywhere yet.
 - **No sound or buzz** when a rest ends or a rep begins.
+
+## The workout screen runs itself: set, rest, next set (15 December 2026)
+
+What it is: the workout screen now flows the way a coach-led timer does. A set ends, the rest begins, the next set starts, without a tap. The layout is the one it had; the voice, the buzz, the rest buttons and the video behave differently.
+
+**What it does**
+
+- **A set that runs out goes into its rest by itself.** The voice counts the last 5 seconds (5, 4, 3, 2, 1), says "Set done", and the phone buzzes. The box says "Set done" for 2 seconds, then "Rest" with the countdown, on the same set. There is none after the last set of the workout: it stays on "Set done" with the green check.
+- **Rating a set before it runs out ends it there** and starts the rest, with the rest worked out from the reps you logged.
+- **The set stays on screen while you rest.** Its Easy / OK / Hard buttons (or its logged numbers) are still there. Rating it during the rest logs it and leaves the rest running. When the rest ends the next set comes up, and the one before can no longer be rated.
+- **The rest ends by itself and the next set starts**, with a light buzz. The middle button says "Skip rest" and does it now. While you rest the back and forward buttons say "Rest 10 seconds shorter" and "Rest 10 seconds longer"; a rest made shorter than what is left ends; the longest rest is 10 minutes. The time already rested is kept (the bar does not jump). "Pause Workout" stops the rest; the middle button then says "Resume rest".
+- **The video holds still** while the workout is paused and during the rest, and plays again when the next set starts. The next exercise's video is looked up while you are on the one before it, so it is there when its set starts.
+- **The count agrees with the reps box.** A range such as "8-10" is paced as 8 (the number the reps box starts with); when the Coach's or the load rules' target for the set arrives a moment after it began, the count moves to it from where the set is.
+- **A set whose reps are written as a time** ("30 sec", "1 min") is a hold: the timer counts that time down with no rep count, and rests 45 seconds (or the exercise's own rest). A timed exercise with no sets rests the same way.
+- **Workout Progress counts the sets that were done** (run out on their timer, or rated). A set skipped with the forward arrow is not counted. A set that ran out and was not rated counts as done, and is not reported to the training engine as skipped. The saved workout still treats a set gone past as before.
+- **Voice Cues** in the menu (the three dots) turn the voice on or off; the choice is kept. The buzz stays on.
+
+**Checking it on the phone**
+
+- [ ] Start a workout and let the first set run. In the last 5 seconds you hear 5, 4, 3, 2, 1, then "Set done" and feel a buzz. The box says "Set done", then after 2 seconds "Rest" with a countdown. You tapped nothing.
+- [ ] During the rest the set you just did is still on screen. Tap Easy, OK or Hard: it logs, and the countdown keeps going.
+- [ ] Let the rest run out: the next exercise comes up at "Rep 1 of N", with a light buzz.
+- [ ] Tap the middle button during a rest: it ends the rest and starts the set. Tap back and forward during a rest: 10 seconds off and 10 seconds on.
+- [ ] Rate a set before it runs out: the rest starts at once.
+- [ ] Pause the workout from the menu during a set and during a rest: the video stops with it, and the voice stops. Start again: it goes on, and a number already said is not said twice.
+- [ ] The last set of the workout: "Set done" and the green check, with no rest.
+- [ ] In the menu, tap Voice Cues: Off: no more voice. Close the app and open it: it is still off. Turn it on.
+- [ ] Play music (Spotify or Apple Music) and run a set: the voice can be heard over it, and the music comes back at its volume afterwards. This is the one to watch for.
+- [ ] A plank written "3 x 30 sec": it counts 0:30 down with no "Rep", then rests 0:45.
+- [ ] Skip two sets with the forward arrow: Workout Progress does not move.
+- [ ] Open a workout whose exercises have a range, such as 8-10: the reps box and "Rep 1 of 8" agree.
+
+**Things this does not do**
+
+- **It has not been run on a phone.** It was played in tests on the real screen with the clock moved forward and the buttons pressed; the voice and the buzz were stood in for, so whether they are heard and felt, and how they sit with music, are for the phone.
+- **The next video can still take a moment to start.** Only the lookup is done ahead. The video itself begins loading when its set starts.
+- **The layout is as it was.** The floating buttons still cover the first cards under Next Moves, and the box moves when "Check my form" appears.
+- **The clip is not retimed** to the 3-second rep (same as before).
+- **While you rest, the back button is "10 seconds shorter", not "previous exercise".** Skip the rest first to go back.
+- **Looking one exercise ahead** makes YMove count that exercise a few minutes earlier than before, and also when you stop before reaching it.

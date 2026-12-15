@@ -185,7 +185,10 @@ describe('the feedback loop on the workout screen', () => {
     const at = active.indexOf('const reportEnd = (partial) => {');
     const body = active.slice(at, active.indexOf('/* ', at));
     expect(body).toMatch(/sessionOutcome\(selectedWorkout\?\.source, done, partial\)/);
-    expect(body).toMatch(/exercisesToSave\(\)\.filter\(\(_, i\) => !restoredIndices\.current\.includes\(i\)\)/);
+    expect(body).toMatch(/\.filter\(\(_, i\) => !restoredIndices\.current\.includes\(i\)\)/);
+    // an exercise that has a set done (run out on its timer, or rated) is not a skip, even though no set was logged
+    expect(body).toMatch(/const worked = exercisesWithStepIn\(steps, doneSteps\);/);
+    expect(body).toMatch(/\.map\(\(x, i\) => \(worked\.has\(i\) \? \{ \.\.\.x, done: false \} : x\)\)/);
     expect(body).toMatch(/if \(outcome\) useTrainingFeedbackStore\.getState\(\)\.recordEnd\(outcome\);/);
     expect(body).toMatch(/catch \(e\) \{\s*console\.warn\(/); // counting never holds up saving
     expect(active).toMatch(/const restoredIndices = useRef\(savedIndices\);/);

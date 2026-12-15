@@ -36,8 +36,11 @@ import { getGoalIds } from '@/lib/userProfileData';
 import { goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, prescriptionText } from '@/lib/loadRules';
 import { adjustNextSet, repRangeOf } from '@/lib/setAdjust';
 import {
-  buildSteps, roundCount, finishedExercises, stepSeconds, isSetExercise, repProgress, restSecondsFor,
+  buildSteps, roundCount, finishedExercises, exercisesWithStepIn, stepSeconds, isSetExercise, isHold, plannedReps, repProgress, restAfterStep, nudgedRest,
+  REST_NUDGE_SECONDS,
 } from '@/lib/workoutRounds';
+import { countdownCue, SET_DONE_SECONDS } from '@/lib/workoutCues';
+import { loadVoiceCues, setVoiceCues, voiceCuesOn, cueCount, cueSetDone, cueSetStart, stopCues } from '@/services/workoutCueService';
 import ExerciseDemo from '@/components/ExerciseDemo';
 import { unitFromSetting, historyIn, targetIn, toPounds, fromPounds, weightText } from '@/lib/weightUnits';
 import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
@@ -297,6 +300,13 @@ export default function ActiveWorkoutScreen() {
   // The steps gone past: a set logged, a timed exercise finished, or a step skipped over. An exercise is done once all its steps are.
   const [passedSteps, setPassedSteps] = useState(() => new Set());
   const markPassed = (idx) => setPassedSteps((prev) => (prev.has(idx) ? prev : new Set(prev).add(idx)));
+  // The steps that were done: a set logged or run out on its timer (a step skipped over is passed but not done). This is what Workout Progress counts, and what
+  // tells a set that was done but not rated from one that was skipped.
+  const [doneSteps, setDoneSteps] = useState(() => new Set());
+  const markSetDone = (idx) => {
+    setDoneSteps((prev) => (prev.has(idx) ? prev : new Set(prev).add(idx)));
+    markPassed(idx);
+  };
   const currentStep = steps[stepIndex];
   const currentIndex = currentStep ? currentStep.exerciseIndex : 0;
   const currentSetIndex = currentStep ? currentStep.setIndex : 0;
@@ -310,20 +320,20 @@ export default function ActiveWorkoutScreen() {
   }, [steps, passedSteps, exercises]);
   const [isPlaying, setIsPlaying] = useState(true);
   // The set is paced a rep at a time: the box shows which rep it is and the seconds left to do it in, at 3 seconds a rep (lib/workoutRounds.js's
-  // stepSeconds and repProgress). The timer under that counts down the whole set. A timed exercise has no reps to pace.
+  // stepSeconds and repProgress). The timer under that counts down the whole set. A hold (a timed exercise, or reps written as a time) has no reps to pace.
+  // The reps are the ones the reps box starts at (the low end of a range such as "8-10", or the target the load rules gave), so the box and the pace agree.
   const planSeconds = (idx) => {
     const st = steps[idx];
     const ex = st && exercises[st.exerciseIndex];
     if (!ex) return 45;
-    if (st.timed) return stepSeconds(ex, undefined);
-    return stepSeconds(ex, Math.round(parseNumericReps(ex.reps) || 0));
+    return stepSeconds(ex, st.timed ? undefined : plannedReps(ex) || undefined);
   };
   // The reps to pace in the step at `idx` (`known` is the target the load rules gave for the set, when they gave one): 0 when there are none.
   const repsForStep = (idx, known) => {
     const st = steps[idx];
     const ex = st && exercises[st.exerciseIndex];
-    if (!ex || st.timed) return 0;
-    const reps = known ?? Math.round(parseNumericReps(ex.reps) || 0);
+    if (!ex || isHold(ex, st)) return 0;
+    const reps = known ?? plannedReps(ex);
     return reps > 0 ? reps : 0;
   };
   const [timeLeft, setTimeLeft] = useState(() => planSeconds(0));
@@ -334,7 +344,23 @@ export default function ActiveWorkoutScreen() {
   const [restTotal, setRestTotal] = useState(0);
   // Whether the step on screen is over: its timer ran out, or its set was logged. On the last step that finishes the workout.
   const [stepComplete, setStepComplete] = useState(false);
+  const stepCompleteRef = useRef(false);
+  stepCompleteRef.current = stepComplete;
+  // The last number counted down out loud (the step and the number), so a pause and a resume do not say it twice.
+  const cueSpokenRef = useRef(null);
   const [showMenu, setShowMenu] = useState(false);
+  // False once the screen is closed, so a lookup or a saved choice that comes back late does not set state on it.
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+  // Whether the voice counts down the end of a set and says it is done (kept between visits; the menu turns it on and off).
+  const [voiceOn, setVoiceOn] = useState(() => voiceCuesOn());
+  useEffect(() => {
+    loadVoiceCues().then((on) => { if (aliveRef.current) setVoiceOn(on); });
+    return () => stopCues();
+  }, []);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   // Real, new: real per-set weight/reps logging, feeding
@@ -380,9 +406,8 @@ export default function ActiveWorkoutScreen() {
   const currentExercise = exercises[currentIndex];
   const totalExercises = exercises.length;
 
-  /* Demo video lookup, per exercise, only for whichever exercise is on
-     screen right now (not the whole upcoming list) to keep API calls to
-     a minimum. YMove first (a real video of the movement, found through
+  /* Demo video lookup, per exercise: the one on screen, and the one that comes next (looked up as soon as the one on screen has been, so its video is
+     there when its set starts), not the whole upcoming list, to keep API calls to a minimum. YMove first (a real video of the movement, found through
      the getYmoveExercise function), then AscendAPI when YMove has no
      match, no video or cannot be reached. Cached by exercise id in a ref
      so skipping back to an exercise already checked this session
@@ -390,16 +415,14 @@ export default function ActiveWorkoutScreen() {
      expire after 48 hours and its plan allows streaming only. */
   // What the lookup found for each exercise: { videoUrl, imageUrl } (a real video of the movement when there is one, otherwise the GIF or picture).
   const [demoMedia, setDemoMedia] = useState({});
-  const [videoLoadingId, setVideoLoadingId] = useState(null);
+  const [demoLoading, setDemoLoading] = useState({});
   const [showFullscreenVideo, setShowFullscreenVideo] = useState(false);
   const checkedVideoIdsRef = useRef(new Set());
 
-  useEffect(() => {
-    const ex = exercises[currentIndex];
+  const lookupDemo = (ex) => {
     if (!ex || checkedVideoIdsRef.current.has(ex.id)) return;
     checkedVideoIdsRef.current.add(ex.id);
-    let cancelled = false;
-    setVideoLoadingId(ex.id);
+    setDemoLoading((prev) => ({ ...prev, [ex.id]: true }));
     (async () => {
       let media = null;
       try {
@@ -413,19 +436,27 @@ export default function ActiveWorkoutScreen() {
       } catch (e) {
         console.warn('[ActiveWorkout] exercise video lookup failed:', ex.name, e?.message);
       }
-      if (!cancelled) {
+      if (aliveRef.current) {
         setDemoMedia((prev) => ({ ...prev, [ex.id]: media }));
-        setVideoLoadingId(null);
+        setDemoLoading((prev) => ({ ...prev, [ex.id]: false }));
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+  };
+
+  useEffect(() => {
+    lookupDemo(exercises[currentIndex]);
   }, [currentIndex, exercises]);
+
+  // The exercise after this set, once the one on screen has been looked up (an exercise looked up already is not looked up again).
+  const upNext = steps[stepIndex + 1] ? exercises[steps[stepIndex + 1].exerciseIndex] : null;
+  useEffect(() => {
+    if (!upNext || upNext.id === currentExercise?.id || !currentExercise || !(currentExercise.id in demoMedia)) return;
+    lookupDemo(upNext);
+  }, [upNext?.id, currentExercise?.id, demoMedia]);
 
   const currentMedia = currentExercise ? demoMedia[currentExercise.id] : null;
   const hasDemo = !!(currentMedia && (currentMedia.videoUrl || currentMedia.imageUrl));
-  const isCurrentVideoLoading = currentExercise ? videoLoadingId === currentExercise.id : false;
+  const isCurrentVideoLoading = currentExercise ? demoLoading[currentExercise.id] === true : false;
 
   // Small helper so the two TextInputs in each unlogged set row don't
   // each need their own inline setSetInputs callback.
@@ -527,7 +558,11 @@ export default function ActiveWorkoutScreen() {
   // short. Any other workout tells it nothing. Never holds up saving.
   const reportEnd = (partial) => {
     try {
-      const done = exercisesToSave().filter((_, i) => !restoredIndices.current.includes(i));
+      // An exercise whose set ran out on its timer was done, though not rated: only one that was passed over without a set done is a skip.
+      const worked = exercisesWithStepIn(steps, doneSteps);
+      const done = exercisesToSave()
+        .map((x, i) => (worked.has(i) ? { ...x, done: false } : x))
+        .filter((_, i) => !restoredIndices.current.includes(i));
       const outcome = sessionOutcome(selectedWorkout?.source, done, partial);
       if (outcome) useTrainingFeedbackStore.getState().recordEnd(outcome);
     } catch (e) {
@@ -536,38 +571,6 @@ export default function ActiveWorkoutScreen() {
   };
 
   /* Ã¢ÂÂÃ¢ÂÂ Timer Ã¢ÂÂÃ¢ÂÂ */
-  useEffect(() => {
-    if (isPlaying && timeLeft > 0 && restLeft === null) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((t) => t - 1);
-      }, 1000);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isPlaying, timeLeft, restLeft]);
-
-  /* The rest counts down (and stops while the workout is paused); when it is over the set on screen starts. */
-  useEffect(() => {
-    if (restLeft === null) return undefined;
-    if (restLeft <= 0) {
-      setRestLeft(null);
-      return undefined;
-    }
-    if (!isPlaying) return undefined;
-    const id = setInterval(() => setRestLeft((t) => (t === null ? t : t - 1)), 1000);
-    return () => clearInterval(id);
-  }, [restLeft, isPlaying]);
-
-  /* When the timer hits 0 the set is over, but do NOT auto-advance: the set is logged by rating it. A timed exercise is done. */
-  useEffect(() => {
-    if (timeLeft === 0 && isPlaying) {
-      setIsPlaying(false);
-      setStepComplete(true);
-      if (currentStep?.timed) markPassed(stepIndex);
-    }
-  }, [timeLeft, isPlaying]);
-
   // The step to show: its timer starts again from the set it is for. `targets` is the targets of the next sets when they have just changed.
   const secondsFor = (idx, targets = nextTargets) => {
     const st = steps[idx];
@@ -575,47 +578,151 @@ export default function ActiveWorkoutScreen() {
     if (!ex) return 45;
     if (st.timed) return stepSeconds(ex, undefined);
     const known = (targets[ex.id] ?? prescriptions[ex.id])?.targetReps;
-    return stepSeconds(ex, known ?? Math.round(parseNumericReps(ex.reps) || 0));
+    return stepSeconds(ex, known ?? (plannedReps(ex) || undefined));
   };
-  // `rest` is the seconds to rest before the set starts (after a set that was done); skipping or jumping to a step has none.
-  const goToStep = (idx, targets = nextTargets, rest = 0) => {
+  // Shows the set at `idx` and starts it (skipping, going back and jumping come here too; the rest between sets is in finishSet and moveOn).
+  const goToStep = (idx, targets = nextTargets) => {
     if (idx < 0 || idx >= steps.length) return;
     const seconds = secondsFor(idx, targets);
     const st = steps[idx];
     const ex = st && exercises[st.exerciseIndex];
+    cueSpokenRef.current = null;
     setStepIndex(idx);
     setTimeLeft(seconds);
     setStepTotal(seconds);
     setStepReps(repsForStep(idx, ex ? (targets[ex.id] ?? prescriptions[ex.id])?.targetReps : undefined));
     setStepComplete(false);
-    setRestLeft(rest > 0 ? rest : null);
-    setRestTotal(rest > 0 ? rest : 0);
+    setRestLeft(null);
+    setRestTotal(0);
     setIsPlaying(true);
   };
 
-  // How long to rest after the set at step `idx` (the reps it had when they are known): none after a timed step. (Callers ask only when a step follows.)
-  const restAfter = (idx, reps) => {
+  // The set at `idx` is over (its timer ran out, or it was rated before that): it counts as done, and the rest begins on it, so that it can still be rated
+  // while the person rests. `reps` is what was done when that is known. After the last set there is no rest, and the workout is done. A rest of no seconds
+  // goes straight on to the next set (with `targets`, the targets of the next sets when they have just changed).
+  const finishSet = (idx, reps, targets = nextTargets) => {
+    markSetDone(idx);
+    setTimeLeft(0);
+    if (idx >= steps.length - 1) {
+      setStepComplete(true);
+      setIsPlaying(false);
+      return;
+    }
     const st = steps[idx];
     const ex = st && exercises[st.exerciseIndex];
-    if (!ex || st.timed) return 0;
-    return restSecondsFor(ex, reps ?? Math.round(parseNumericReps(ex.reps) || 0));
-  };
-
-  /* Advance to the next step (a set that was not logged is passed over), after the rest that follows a set */
-  const advanceToNext = () => {
-    if (stepIndex < steps.length - 1) {
-      markPassed(stepIndex);
-      goToStep(stepIndex + 1, undefined, restAfter(stepIndex, stepReps || undefined));
+    const rest = restAfterStep(ex, st, reps || plannedReps(ex) || undefined);
+    if (rest > 0) {
+      setStepComplete(true);
+      setRestTotal(rest);
+      setRestLeft(rest);
+      setIsPlaying(true);
+    } else {
+      goToStep(idx + 1, targets);
     }
   };
 
-  /* Skip back */
-  const skipBack = () => {
-    if (stepIndex > 0) goToStep(stepIndex - 1);
+  // The rest is over (it ran out, or was skipped): the next set starts.
+  const moveOn = () => {
+    if (stepIndex < steps.length - 1) {
+      cueSetStart();
+      goToStep(stepIndex + 1);
+    } else {
+      setRestLeft(null);
+    }
   };
 
-  /* Skip forward (pass over this step and go on) */
+  // The back and forward buttons make the rest shorter or longer while it counts down (the time already rested stays as it was); one that takes the rest to
+  // nothing ends it.
+  const adjustRest = (delta) => {
+    if (restLeft === null) return;
+    const next = nudgedRest(restLeft, delta);
+    if (next <= 0) {
+      moveOn();
+      return;
+    }
+    setRestTotal((total) => total + (next - restLeft));
+    setRestLeft(next);
+  };
+
+  /* The set counts down (and stops while the workout is paused, in a rest, or once the set is over). */
+  useEffect(() => {
+    if (isPlaying && timeLeft > 0 && restLeft === null && !stepComplete) {
+      timerRef.current = setInterval(() => {
+        setTimeLeft((t) => t - 1);
+      }, 1000);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isPlaying, timeLeft, restLeft, stepComplete]);
+
+  /* The rest counts down (and stops while the workout is paused); when it is over the next set starts. */
+  useEffect(() => {
+    if (restLeft === null) return undefined;
+    if (restLeft <= 0) {
+      moveOn();
+      return undefined;
+    }
+    if (!isPlaying) return undefined;
+    const id = setInterval(() => setRestLeft((t) => (t === null ? t : t - 1)), 1000);
+    return () => clearInterval(id);
+  }, [restLeft, isPlaying]);
+
+  /* When the timer hits 0 the set is over: it is said, and the rest begins (the set is rated while resting). */
+  useEffect(() => {
+    if (timeLeft === 0 && isPlaying && !stepComplete && restLeft === null) {
+      cueSetDone();
+      finishSet(stepIndex, stepReps || undefined);
+    }
+  }, [timeLeft, isPlaying]);
+
+  /* The target the load rules (or the last set) give for the set on screen arrives after the set has started: the pace follows it, from where the set is. */
+  const targetRepsNow = currentExercise ? (nextTargets[currentExercise.id] ?? prescriptions[currentExercise.id])?.targetReps : undefined;
+  useEffect(() => {
+    if (stepComplete || restLeft !== null || !currentStep) return;
+    const reps = repsForStep(stepIndex, targetRepsNow);
+    if (reps === stepReps) return;
+    const seconds = secondsFor(stepIndex);
+    const elapsed = stepTotal - timeLeft;
+    setStepReps(reps);
+    setStepTotal(seconds);
+    setTimeLeft(Math.max(0, seconds - elapsed));
+  }, [targetRepsNow, stepIndex]);
+
+  /* The last seconds of a set are counted down out loud, each said once. */
+  useEffect(() => {
+    if (!isPlaying || restLeft !== null || stepComplete) return;
+    const n = countdownCue(timeLeft, stepTotal);
+    if (n === null) return;
+    const key = `${stepIndex}:${n}`;
+    if (cueSpokenRef.current === key) return;
+    cueSpokenRef.current = key;
+    cueCount(n);
+  }, [timeLeft, isPlaying]);
+
+  /* Advance to the next set (a set that was not rated is passed over) */
+  const advanceToNext = () => {
+    if (stepIndex < steps.length - 1) {
+      markPassed(stepIndex);
+      goToStep(stepIndex + 1);
+    }
+  };
+
+  /* Skip back (in a rest: a shorter rest) */
+  const skipBack = () => {
+    if (restLeft !== null) {
+      adjustRest(-REST_NUDGE_SECONDS);
+    } else if (stepIndex > 0) {
+      goToStep(stepIndex - 1);
+    }
+  };
+
+  /* Skip forward (pass over this step and go on; in a rest: a longer rest) */
   const skipForward = () => {
+    if (restLeft !== null) {
+      adjustRest(REST_NUDGE_SECONDS);
+      return;
+    }
     markPassed(stepIndex);
     if (stepIndex < steps.length - 1) {
       goToStep(stepIndex + 1);
@@ -627,12 +734,14 @@ export default function ActiveWorkoutScreen() {
 
   /* Center button handler */
   const handleCenterButton = () => {
-    if (restLeft !== null && isPlaying) {
-      // During a rest the button skips what is left of it and starts the set (a rest that is paused is started again, as a set is).
-      setRestLeft(null);
+    if (restLeft !== null) {
+      // During a rest the button skips what is left of it and starts the next set (a rest that is paused is started again, as a set is).
+      if (isPlaying) moveOn();
+      else setIsPlaying(true);
     } else if (stepComplete) {
       advanceToNext();
     } else {
+      if (isPlaying) stopCues();
       setIsPlaying((p) => !p);
     }
   };
@@ -644,7 +753,7 @@ export default function ActiveWorkoutScreen() {
   const isResting = restLeft !== null;
   const pace = !isResting && stepReps > 0 ? repProgress(stepReps, stepTotal - timeLeft) : null;
   let paceLabel = null;
-  if (isResting) paceLabel = 'Rest';
+  if (isResting) paceLabel = restTotal - restLeft < SET_DONE_SECONDS ? 'Set done' : 'Rest';
   else if (pace) paceLabel = pace.done ? 'Set done' : `Rep ${pace.rep} of ${stepReps}`;
   let clockSeconds = timeLeft;
   if (isResting) clockSeconds = restLeft;
@@ -652,7 +761,8 @@ export default function ActiveWorkoutScreen() {
   let barPercent = progressPercent;
   if (isResting) barPercent = restTotal > 0 ? ((restTotal - restLeft) / restTotal) * 100 : 0;
 
-  const overallProgressPercent = steps.length > 0 ? (passedSteps.size / steps.length) * 100 : 0;
+  // Workout Progress counts the sets that were done: one that was skipped over is not.
+  const overallProgressPercent = steps.length > 0 ? (doneSteps.size / steps.length) * 100 : 0;
 
   /* Ã¢ÂÂÃ¢ÂÂ Upcoming exercises Ã¢ÂÂÃ¢ÂÂ */
   const upcomingSteps = steps.slice(stepIndex + 1);
@@ -694,7 +804,7 @@ export default function ActiveWorkoutScreen() {
         list[setIndex] = { weight, reps, rpe, isBodyweight };
         return { ...prev, [exercise.id]: list };
       });
-      markPassed(logStep);
+      markSetDone(logStep);
 
       // Counted for the training engine's measures: whether this set reached the target the load rules gave (the weight is compared in the unit on
       // screen, the one the target is in). A set with no target to reach is not counted.
@@ -756,14 +866,10 @@ export default function ActiveWorkoutScreen() {
         : nextTargets;
       if (adjusted) setNextTargets(targets);
 
-      // On to the next set of the round, unless the person has already moved on from this one while it was being saved.
-      if (stepIndexRef.current === logStep) {
-        if (logStep < steps.length - 1) {
-          goToStep(logStep + 1, targets, restAfter(logStep, reps));
-        } else {
-          setStepComplete(true);
-          setIsPlaying(false);
-        }
+      // A set rated before its timer ran out is over now, and the rest begins; one rated in the rest, or at the end of the workout, is only logged (the rest
+      // goes on). Nothing is done when the person has already moved on from this set while it was being saved.
+      if (stepIndexRef.current === logStep && !stepCompleteRef.current) {
+        finishSet(logStep, reps, targets);
       }
     } finally {
       setLoggingSetKey(null);
@@ -771,7 +877,8 @@ export default function ActiveWorkoutScreen() {
   };
 
   const centerIcon = useMemo(() => {
-    if ((restLeft !== null && isPlaying) || stepComplete) return 'play-forward';
+    if (restLeft !== null) return isPlaying ? 'play-forward' : 'play';
+    if (stepComplete) return 'play-forward';
     if (isPlaying) return 'pause';
     return 'play';
   }, [restLeft, stepComplete, isPlaying]);
@@ -958,6 +1065,7 @@ export default function ActiveWorkoutScreen() {
               imageUrl={currentMedia.imageUrl}
               style={StyleSheet.absoluteFillObject}
               fit="cover"
+              playing={isPlaying && !isResting}
               onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
             />
           ) : (
@@ -1093,7 +1201,7 @@ export default function ActiveWorkoutScreen() {
           <View style={styles.progressRow}>
             <Text style={styles.progressLabel}>Workout Progress</Text>
             <Text style={styles.progressCount}>
-              {passedSteps.size}/{steps.length}
+              {doneSteps.size}/{steps.length}
             </Text>
           </View>
           <View style={styles.progressBarBg}>
@@ -1149,14 +1257,14 @@ export default function ActiveWorkoutScreen() {
           <Pressable
             style={styles.skipBtn}
             onPress={skipBack}
-            disabled={stepIndex === 0}
+            disabled={stepIndex === 0 && !isResting}
             accessibilityRole="button"
-            accessibilityLabel="Previous exercise"
+            accessibilityLabel={isResting ? `Rest ${REST_NUDGE_SECONDS} seconds shorter` : 'Previous exercise'}
           >
             <Ionicons
               name="play-back"
               size={20}
-              color={stepIndex === 0 ? 'rgba(255,255,255,0.3)' : '#FFF'}
+              color={stepIndex === 0 && !isResting ? 'rgba(255,255,255,0.3)' : '#FFF'}
             />
           </Pressable>
 
@@ -1240,7 +1348,7 @@ export default function ActiveWorkoutScreen() {
             onPress={skipForward}
             disabled={isWorkoutDone}
             accessibilityRole="button"
-            accessibilityLabel="Next exercise"
+            accessibilityLabel={isResting ? `Rest ${REST_NUDGE_SECONDS} seconds longer` : 'Next exercise'}
           >
             <Ionicons
               name="play-forward"
@@ -1301,7 +1409,18 @@ export default function ActiveWorkoutScreen() {
               icon="pause-circle-outline"
               label="Pause Workout"
               onPress={() => {
+                stopCues();
                 setIsPlaying(false);
+                setShowMenu(false);
+              }}
+            />
+            <MenuOption
+              icon={voiceOn ? 'volume-high-outline' : 'volume-mute-outline'}
+              label={voiceOn ? 'Voice Cues: On' : 'Voice Cues: Off'}
+              onPress={() => {
+                const next = !voiceOn;
+                setVoiceOn(next);
+                setVoiceCues(next);
                 setShowMenu(false);
               }}
             />

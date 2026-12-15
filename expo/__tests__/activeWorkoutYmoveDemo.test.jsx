@@ -135,11 +135,24 @@ describe('the demonstration of the exercise on screen', () => {
     console.warn.mockRestore();
   });
 
-  it('asks for the exercise on screen only, once, not for the whole workout up front', async () => {
+  it('asks for the exercise on screen and the one after it, once each, not for the whole workout up front', async () => {
+    useWorkoutStore.setState({
+      workouts: [{ ...WORKOUT, exercises: [PRESS, RAISE, { id: 'e4', name: 'Face Pull', sets: 2, reps: 12, muscleGroups: ['shoulders'] }] }],
+    });
     findYmoveDemo.mockResolvedValue(YMOVE);
     await open();
-    expect(findYmoveDemo).toHaveBeenCalledTimes(1);
-    expect(findYmoveDemo).not.toHaveBeenCalledWith('Lateral Raise');
+    expect(findYmoveDemo.mock.calls.map((c) => c[0])).toEqual(['Overhead Press', 'Lateral Raise']);
+    expect(findYmoveDemo).not.toHaveBeenCalledWith('Face Pull');
+  });
+
+  it('asks for the one after only once the one on screen has been answered', async () => {
+    let answer;
+    findYmoveDemo.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(YMOVE); }));
+    await open();
+    expect(findYmoveDemo.mock.calls.map((c) => c[0])).toEqual(['Overhead Press']);
+    await act(async () => { answer(); });
+    await settle();
+    expect(findYmoveDemo.mock.calls.map((c) => c[0])).toEqual(['Overhead Press', 'Lateral Raise']);
   });
 
   it('keeps nothing of what YMove sent in the person\'s workout: the video address is not in the workout store', async () => {

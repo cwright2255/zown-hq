@@ -152,4 +152,13 @@ describe('Help & FAQ: how a workout is done', () => {
     expect(utils.getByText(/about 3 minutes after a heavy set of 5 reps or fewer, 75 seconds after 6 to 12 reps and 45 seconds after more/)).toBeTruthy();
     expect(utils.getByText(/The middle button skips the rest/)).toBeTruthy();
   });
+
+  it('says in the same answer that a set goes into its rest by itself, that the buttons nudge it, and that the voice can be turned off', () => {
+    const utils = open('timer', 'What is the timer in the video box?');
+    expect(utils.getByText(/the voice counts down its last 5 seconds and says Set done, and the Rest countdown starts on its own/)).toBeTruthy();
+    expect(utils.getByText(/you can still rate a set during its rest/)).toBeTruthy();
+    expect(utils.getByText(/the back and forward buttons make it 10 seconds shorter or longer/)).toBeTruthy();
+    expect(utils.getByText(/When the rest ends, the next set starts by itself/)).toBeTruthy();
+    expect(utils.getByText(/Voice Cues in the menu turns the voice off/)).toBeTruthy();
+  });
 });

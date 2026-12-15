@@ -25,6 +25,13 @@ describe('the exercise demo', () => {
     expect(screen.queryByTestId('exercise-demo-image')).toBeNull();
   });
 
+  it('holds the video where it is while it is told not to play, and plays it again when told to', () => {
+    const { rerender } = render(<ExerciseDemo videoUrl={VIDEO} playing={false} />);
+    expect(screen.getByTestId('exercise-demo-video').props.shouldPlay).toBe(false);
+    rerender(<ExerciseDemo videoUrl={VIDEO} playing />);
+    expect(screen.getByTestId('exercise-demo-video').props.shouldPlay).toBe(true);
+  });
+
   it('fills the box, or shows the whole movement when asked to (full screen)', () => {
     const { rerender } = render(<ExerciseDemo videoUrl={VIDEO} />);
     expect(screen.getByTestId('exercise-demo-video').props.resizeMode).toBe('cover');

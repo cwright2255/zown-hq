@@ -173,6 +173,8 @@ export const LOG_OUT_KEYS = [
   'zown-insight-cache',
   // The body scan's spoken-prompts switch (services/voiceGuidanceService.js)
   'zown:bodyScan:voiceGuidanceEnabled',
+  // The workout screen's voice-cues switch (services/workoutCueService.js)
+  'zown:workout:voiceCues',
 ];
 
 /** Keys that are one per account, so the key itself ends with the account's id: all of them are removed. */

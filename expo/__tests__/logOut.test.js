@@ -190,6 +190,7 @@ const EVERY_KEY_THE_APP_SAVES = [
   'apple_music_authorized',
   'zown-brief-cache', 'zown-insight-cache',
   'zown:bodyScan:voiceGuidanceEnabled',
+  'zown:workout:voiceCues',
 ];
 
 describe('logging out: every saved key', () => {
@@ -600,6 +601,7 @@ describe('nothing the app saves is missing from the log-out list', () => {
     'services/insightService.js': 'zown-insight-cache',
     'services/spotifyService.js': 'the eight spotify_ keys',
     'services/voiceGuidanceService.js': 'zown:bodyScan:voiceGuidanceEnabled',
+    'services/workoutCueService.js': 'zown:workout:voiceCues',
     'src/config/firebase.js': "Firebase's own sign-in record: signing out removes it",
     'src/services/spotify.js': 'not used by the app: nothing imports src/hooks/useSpotify.js',
     'src/stores/spotifyStore.js': 'not used by the app: nothing imports src/hooks/useSpotify.js',

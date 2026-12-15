@@ -1,5 +1,6 @@
 import {
-  buildSteps, roundCount, lastStepOfEach, finishedExercises, stepSeconds, isSetExercise, SECONDS_PER_REP, repProgress, restSecondsFor, REST_SECONDS,
+  buildSteps, roundCount, lastStepOfEach, finishedExercises, exercisesWithStepIn, stepSeconds, isSetExercise, SECONDS_PER_REP, repProgress, restSecondsFor, REST_SECONDS,
+  holdSecondsOf, isHold, plannedReps, restAfterStep, nudgedRest, MOST_REST_SECONDS, REST_NUDGE_SECONDS,
 } from '../lib/workoutRounds';
 
 const lift = (name, sets = 3, reps = 10) => ({ id: name, name, sets, reps });
@@ -174,5 +175,121 @@ describe('restSecondsFor: how long to rest after a set', () => {
     expect(restSecondsFor(ex(undefined), 0)).toBe(75);
     expect(restSecondsFor(ex(undefined), undefined)).toBe(75);
     expect(restSecondsFor(null, 10)).toBe(75);
+  });
+});
+
+describe('holdSecondsOf: reps written as a time', () => {
+  it('reads seconds, minutes and a clock time, in the ways a plan writes them', () => {
+    expect(holdSecondsOf('30 sec')).toBe(30);
+    expect(holdSecondsOf('30 seconds')).toBe(30);
+    expect(holdSecondsOf('45s')).toBe(45);
+    expect(holdSecondsOf('1 min')).toBe(60);
+    expect(holdSecondsOf('2 minutes')).toBe(120);
+    expect(holdSecondsOf('1.5 min')).toBe(90);
+    expect(holdSecondsOf('1:30')).toBe(90);
+    expect(holdSecondsOf(' 30 SEC ')).toBe(30);
+    expect(holdSecondsOf('30 sec each side')).toBe(30);
+  });
+
+  it('takes the low end of a range of time', () => {
+    expect(holdSecondsOf('30-45 sec')).toBe(30);
+    expect(holdSecondsOf('30 to 45 seconds')).toBe(30);
+    expect(holdSecondsOf('30\u201345 sec')).toBe(30);
+  });
+
+  it('is null for reps, whatever shape they are written in', () => {
+    [10, '10', '8-10', '12 reps', '10 sets', '3x10', '50 meters', '', '0 sec', '0:00', null, undefined, {}, NaN].forEach((reps) => {
+      expect(holdSecondsOf(reps)).toBeNull();
+    });
+  });
+});
+
+describe('plannedReps: the reps a set is paced at when nothing else says', () => {
+  it('is the low end of a range, as the reps box starts at, and a plain number as it is', () => {
+    expect(plannedReps({ reps: '8-10' })).toBe(8);
+    expect(plannedReps({ reps: 12 })).toBe(12);
+    expect(plannedReps({ reps: '12' })).toBe(12);
+    expect(plannedReps({ reps: '10 reps' })).toBe(10);
+  });
+
+  it('is 0 when there are none, and for a hold', () => {
+    [{}, null, undefined, { reps: 0 }, { reps: '' }, { reps: 'max' }, { reps: '30 sec' }, { reps: '1 min' }].forEach((ex) => {
+      expect(plannedReps(ex)).toBe(0);
+    });
+  });
+});
+
+describe('a hold', () => {
+  const step = { timed: false };
+
+  it('is a timed exercise, or a set whose reps are written as a time', () => {
+    expect(isHold({ name: 'Plank' }, { timed: true })).toBe(true);
+    expect(isHold({ sets: 3, reps: '30 sec' }, step)).toBe(true);
+    expect(isHold({ sets: 3, reps: 10 }, step)).toBe(false);
+    expect(isHold({ sets: 3, reps: '8-10' }, step)).toBe(false);
+    expect(isHold({ reps: '30 sec' }, step)).toBe(false); // no sets: not a set exercise (a timed step is what it gets, from buildSteps)
+  });
+
+  it('is held for the time it is written as, not paced as reps', () => {
+    expect(stepSeconds({ sets: 3, reps: '30 sec' }, 30)).toBe(30);
+    expect(stepSeconds({ sets: 3, reps: '1 min' }, undefined)).toBe(60);
+    expect(stepSeconds({ sets: 3, reps: '30 sec', duration: 40 }, 30)).toBe(40); // the exercise's own time first
+    expect(stepSeconds({ sets: 3, reps: 10 }, 10)).toBe(10 * SECONDS_PER_REP);
+  });
+});
+
+describe('exercisesWithStepIn: the exercises with a step done', () => {
+  const steps = buildSteps(WORKOUT);
+
+  it('is those that have at least one of their steps in the set', () => {
+    expect([...exercisesWithStepIn(steps, new Set([0, 4]))].sort()).toEqual([0, 1]);
+    expect([...exercisesWithStepIn(steps, new Set())]).toEqual([]);
+    expect([...exercisesWithStepIn(steps, new Set([8]))]).toEqual([2]);
+  });
+
+  it('copes with nothing to look at', () => {
+    expect([...exercisesWithStepIn(null, new Set([0]))]).toEqual([]);
+    expect([...exercisesWithStepIn(undefined, new Set())]).toEqual([]);
+  });
+});
+
+describe('restAfterStep: the rest after a step', () => {
+  const rep = (reps, extra = {}) => ({ sets: 3, reps, ...extra });
+  const repStep = { timed: false };
+
+  it('is by the reps after a set of reps, as restSecondsFor has it', () => {
+    expect(restAfterStep(rep(5), repStep, 5)).toBe(180);
+    expect(restAfterStep(rep(10), repStep, 10)).toBe(75);
+    expect(restAfterStep(rep(15), repStep, 15)).toBe(45);
+    expect(restAfterStep(rep(10, { restSeconds: 90 }), repStep, 10)).toBe(90);
+    expect(restAfterStep(rep(10, { restSeconds: 0 }), repStep, 10)).toBe(0);
+  });
+
+  it('is the exercise\'s own rest, else the endurance rest, after a timed exercise or a hold', () => {
+    expect(restAfterStep({ name: 'Plank' }, { timed: true })).toBe(REST_SECONDS.endurance);
+    expect(restAfterStep(rep('30 sec'), repStep)).toBe(REST_SECONDS.endurance);
+    expect(restAfterStep({ name: 'Plank', restSeconds: 20 }, { timed: true })).toBe(20);
+    expect(restAfterStep(rep('30 sec', { restSeconds: 0 }), repStep)).toBe(0);
+    expect(restAfterStep({ name: 'Plank', restSeconds: 9999 }, { timed: true })).toBe(MOST_REST_SECONDS);
+    expect(restAfterStep({ name: 'Plank', restSeconds: '20' }, { timed: true })).toBe(REST_SECONDS.endurance);
+  });
+
+  it('is no rest for an exercise that is not there', () => {
+    expect(restAfterStep(undefined, repStep, 10)).toBe(0);
+  });
+});
+
+describe('nudgedRest: the rest made shorter or longer', () => {
+  it('moves by the amount, and is never more than the longest rest', () => {
+    expect(REST_NUDGE_SECONDS).toBe(10);
+    expect(nudgedRest(75, 10)).toBe(85);
+    expect(nudgedRest(75, -10)).toBe(65);
+    expect(nudgedRest(595, 10)).toBe(MOST_REST_SECONDS);
+    expect(nudgedRest(MOST_REST_SECONDS, 10)).toBe(MOST_REST_SECONDS);
+  });
+
+  it('is 0 or less when the rest is made shorter than what is left, which is the rest being over', () => {
+    expect(nudgedRest(10, -10)).toBe(0);
+    expect(nudgedRest(4, -10)).toBeLessThanOrEqual(0);
   });
 });
