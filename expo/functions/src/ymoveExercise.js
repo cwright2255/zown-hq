@@ -192,16 +192,17 @@ export function shapeExercise(exercise) {
 }
 
 // One GET to YMove: the answer as JSON, or null with the status logged (never the key, never the address with a name in it).
-async function getJson({ fetchFn, apiKey, url, label }) {
+// `tag` is the name the log lines carry; ymoveNutrition.js asks the same way for foods and recipes.
+export async function getJson({ fetchFn, apiKey, url, label, tag = 'getYmoveExercise' }) {
   let res;
   try {
     res = await fetchFn(url, { headers: { 'X-API-Key': apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
-    console.warn(`[getYmoveExercise] ${label} could not be reached`);
+    console.warn(`[${tag}] ${label} could not be reached`);
     return null;
   }
   if (!res.ok) {
-    console.warn(`[getYmoveExercise] ${label} failed`, { status: res.status });
+    console.warn(`[${tag}] ${label} failed`, { status: res.status });
     return null;
   }
   return res.json().catch(() => null);

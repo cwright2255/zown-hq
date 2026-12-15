@@ -2941,3 +2941,31 @@ It also fixes a mistake in the first version: "Cable Fly High to Low" and "Cable
 Replaying the 69 misses with what YMove sent first for each, 32 now match, which would be 139 of 176 (79%). That is an estimate: the report only showed YMove's first three titles for a name, and the lookup reads ten. The rest stay on the old source on purpose, for example "Reverse Pec Deck" (YMove's "Pec Deck Fly" is the chest exercise), "Standing Dumbbell Shoulder Press" (YMove's plain one does not say standing), "Pistol Squat" (only box, cable and dumbbell versions) and the names YMove has nothing for (Glute-Ham Raise, Side-Lying Hip Abduction, Ab Crunch Machine).
 
 This is a change to the function only, so there is no `eas update`: from `expo/functions`, `firebase deploy --only functions:getYmoveExercise --project zown-3c512`, and then `node scripts/ymoveMatch.js` again for the new total. Look over the "Matched by the looser rule" list in that output: each name there got its video by one of the rules above, and a wrong one is a wrong video.
+
+### Before food and recipes move to YMove: what does YMove send? (15 December 2026)
+
+YMove's Pro plan has a food search, a barcode lookup and a recipe search, and the plan is $29 a month, so the app's food search (CalorieAPI), barcode scan and recipes could move there. Nothing has moved yet. This check asks YMove the questions the app would ask and prints what comes back, so the move is built on what YMove really sends. It is the same kind of check as the match check for exercises, and it can be run again at any time. The check never asks for an exercise or a video, so it does not count toward the plan's limit of exercises.
+
+1. Get the new code on your computer: apply the patch and `git push`, as for the others. This is a check, not a change to the app, so there is no `eas update` and no function to deploy.
+2. In the terminal, `cd functions` from `expo/`, then put the key in this terminal (it is printed nowhere and goes only to YMove): `export YMOVE_API_KEY="ym_..."`
+3. First the plan: `node scripts/ymoveFoodCheck.js --only=usage`. It prints what YMove says about the account. Look for the plan's name (Trial or Pro), `monthlyExercisesUsed` against `monthlyExerciseLimit`, and the video minutes. A trial has a lower limit and watermarked videos, and the 7 days may be running.
+4. Then everything: `node scripts/ymoveFoodCheck.js`. It asks about 40 everyday foods, 4 barcodes and 7 recipe searches, and opens one recipe whole. It takes about a minute. Paste the whole output back.
+5. For one part or other words: `--only=foods`, `--only=barcodes` or `--only=recipes`; `--limit=10` (the first 10 foods); `--foods="oatmeal,tuna salad"`; `--barcodes="041631000564"`; `--recipes="lasagna,curry"`; `--country=US` (YMove favours that country's packaged products).
+
+**What to look for in the output**
+
+- [ ] **FOODS**: "40 of 40 searches answered" and "had a first result" for nearly all. A food with "nothing" is one YMove does not have under that name.
+- [ ] **Sodium and saturated fat.** The line "First results missing a figure" counts the foods whose first result lacks each figure. The app's star rating needs sodium and saturated fat; a food without them cannot be rated. If these two are missing for many foods, YMove alone is not enough and the app keeps filling them from the free USDA data as it does now.
+- [ ] **Per 100 g.** Each food shows its figures per serving and per 100 g. Compare a few with the package or with what the app shows now (oatmeal, chicken breast, banana).
+- [ ] **Which foods are everyday ones and which are packaged brands.** "pork street tacos", "protein shake" and "greek yogurt" show what a person typing a meal gets back first.
+- [ ] **BARCODES**: how many of the 4 were found, with a name, a brand and the figures. "no such product" for a common product (Coca-Cola 5449000000996, Nutella 3017620422003) says YMove's packaged-food data is thin for that country.
+- [ ] **RECIPES**: how many recipes YMove has for each search, the figures per serving, a time and a picture. "chicken", "salad" and "smoothie" should have many; "vegan dinner" and "under 400 calories lunch" show whether the filters work.
+- [ ] **One recipe whole**: its ingredients, how many have a weight in grams, and its steps. The app's recipe page needs ingredients with amounts and numbered steps.
+- [ ] **USAGE** again at the end of a full run: the exercise count has not moved.
+
+**Things this does not do**
+
+- **It changes nothing in the app.** The app still uses CalorieAPI, USDA and Spoonacular for food and recipes. Nothing was moved.
+- **It has never been run against YMove's food and recipe data.** My workspace cannot reach YMove, so the check was written from YMove's own documentation and tested against copies of what it says YMove returns. The first real run is yours.
+- **YMove has no recipe from a web link and no "cook with what I have" search.** The app's link import and its ingredient search use Spoonacular. Those two have no YMove equivalent and are a decision for after this check.
+- **Terms.** Whether YMove lets the app keep a copy of a food it sent (the app would otherwise ask YMove for it every time) is not clear on the plan's page. Its barcode page says no attribution is needed and that results may be cached; the Pro plan's terms were not read.
