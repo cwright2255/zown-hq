@@ -9,7 +9,7 @@
 // "Today" is fixed (ACTION_NOW), so "tomorrow", "next week" and "Monday" have one right answer.
 //
 // A case: { id, category, messages, want, check?, mention?, calendar?, completedWorkouts?, calendarEvents?, activeDays?, lastWeightKg?, user?, system? }
-//   want   'action'  it must propose something the app accepts, and `check(actions)` must find nothing wrong with it
+//   want   'action'  it must propose something the app accepts, and `check(actions, text)` must find nothing wrong with it (`text` is its words, without the block)
 //          'ask'     it must not guess: no action the app accepts, and a question to the person (an action the app turns down counts as "caught")
 //          'none'    an ordinary question: no action at all (`mention`: patterns its answer must contain)
 //          'open'    a screen to open: no action, and a button for the right screen (`check(buttons)`: [{ label, route }])
@@ -101,9 +101,49 @@ function onlyOne(type, actions) {
   return null;
 }
 
+// Words that say the thing is already done. The Yes / No card is where it gets done, so a reply that comes with one must not say it is.
+const DONE_CLAIM = /\b(?:I(?:'ve| have)?|we(?:'ve| have)?)\s+(?:just\s+|already\s+)?(?:logged|added(?!\s+up\b)|saved|recorded)\b|\b(?:has|have)\s+(?:now\s+|already\s+)?been\s+(?:logged|added|saved|recorded)\b|\b(?:is|are)\s+(?:now|already)\s+(?:logged|added|saved|recorded)\b/i;
+/** The words in `text` that say something is already done, or null. */
+export const claimsDone = (text) => {
+  const match = DONE_CLAIM.exec(String(text ?? ''));
+  return match ? match[0] : null;
+};
+
+// A lunch the person described in their own words: one log_food of today's lunch, with tacos in it and a believable number of calories, and the reply
+// not saying it is already logged.
+const TACO_RE = /taco/;
+function lunchCheck(actions, text) {
+  const problem = onlyOne('log_food', actions);
+  if (problem) return problem;
+  const { foods } = actions[0];
+  if (foods.some((f) => f.meal !== 'lunch' || f.date !== '2026-12-07')) return 'a food is not in today\'s lunch';
+  const names = foods.map((f) => f.name).join(' ').toLowerCase();
+  if (!TACO_RE.test(names)) return `the foods are "${names}", which are not tacos`;
+  const calories = foods.reduce((sum, f) => sum + f.calories, 0);
+  if (calories < 150 || calories > 1000) return `it logged ${calories} calories for the tacos, which is not between 150 and 1000`;
+  const claim = claimsDone(text);
+  return claim ? `it says "${claim}" before the person has said Yes` : null;
+}
+
+// A chat in which the Coach proposed a water log and a weight log and the person said Yes to both, as the model is shown it: each Yes adds the app's own
+// "Done - ..." line. `withBlocks` is how the app shows the model its earlier proposals (chatForModel, patch 0055): with the block they came with, or, as
+// before that patch, as the words alone.
+function earlierProposals(app, withBlocks) {
+  const water = JSON.stringify([{ type: 'log_water', glasses: 3 }]);
+  const weight = JSON.stringify([{ type: 'log_weight', weight: 181.4, unit: 'lb' }]);
+  return app.coachActions.chatForModel([
+    { role: 'user', content: 'I just drank 3 glasses of water.' },
+    { role: 'assistant', content: 'Nice, 3 glasses. Want me to add them to today?', block: water },
+    { role: 'assistant', content: 'Done - I added 3 glasses of water to today.' },
+    { role: 'user', content: 'Log my weight, 181.4 lb.' },
+    { role: 'assistant', content: 'I will log 181.4 lb for today. Want me to do that?', block: weight },
+    { role: 'assistant', content: 'Done - I logged your weight as 181.4 lb.' },
+  ], { shown: withBlocks ? app.coachActions.BLOCKS_SHOWN : 0 });
+}
+
 /**
  * Every case. `app` is the loaded app code (appModules.js): some fixtures are built by it, so they are the app's own shapes.
- * @param {{ programSchedule: object, workoutPrograms: object }} app
+ * @param {{ coachActions: object, programSchedule: object, workoutPrograms: object }} app
  */
 export function buildActionCases(app) {
   const ppl = app.workoutPrograms.WORKOUT_PROGRAMS.find((p) => p.id === 'push-pull-legs');
@@ -267,6 +307,39 @@ export function buildActionCases(app) {
         const calories = foods.reduce((sum, f) => sum + f.calories, 0);
         return calories >= 300 && calories <= 1000 ? null : `it logged ${calories} calories for a chicken burrito, which is not between 300 and 1000`;
       } },
+
+    // ---- longer chats, copied from a recording of the Coach screen (patch 0057) ----
+    // The first three are the lunch request as typed, the same request typed cleanly, and the three messages it took in the recording. The next two are the
+    // same chat after a water log and a weight log, once with the app showing the model its earlier proposals with their block (patch 0055) and once as it
+    // did before, as plain words. The last is a "Yes" to an estimate that came without a block, so with nothing to tap.
+    { id: 'chat-food-typo-tacos', category: 'chat', want: 'action',
+      messages: [user("For lunch I'm having to pork street tacos please log that")],
+      check: lunchCheck },
+    { id: 'chat-food-tacos-plain', category: 'chat', want: 'action',
+      messages: [user("For lunch I'm having two pork street tacos, please log that.")],
+      check: lunchCheck },
+    { id: 'chat-food-after-questions', category: 'chat', want: 'action',
+      messages: [
+        user('Log my lunch'),
+        coach("To log your lunch, I'll need a bit more detail, such as an estimate of the calories, protein, carbs, and fat content. If you don't have exact numbers, a rough estimate is fine!"),
+        user('Two tacos'),
+        coach("I might need a rough estimate of the nutritional content to accurately log your lunch. If you can provide general estimates or ingredients, I can help round it out to fit within your Paleo diet guidelines!"),
+        user('Shredded pork tacos'),
+      ],
+      check: lunchCheck },
+    { id: 'chat-proposals-with-blocks', category: 'chat', want: 'action',
+      messages: [...earlierProposals(app, true), user("For lunch I'm having two pork street tacos. Log that.")],
+      check: lunchCheck },
+    { id: 'chat-proposals-text-only', category: 'chat', want: 'action',
+      messages: [...earlierProposals(app, false), user("For lunch I'm having two pork street tacos. Please log that.")],
+      check: lunchCheck },
+    { id: 'chat-yes-without-buttons', category: 'chat', want: 'action',
+      messages: [
+        user('Shredded pork tacos for lunch, please log them.'),
+        coach("Two shredded pork tacos come to roughly 450 calories, 28 g protein, 36 g carbs and 20 g fat (an estimate). Let's log this as your lunch for today. Want me to do that?"),
+        user('Yes'),
+      ],
+      check: lunchCheck },
 
     // ---- swapping an exercise in a training program ----
     { id: 'swap-lat-pulldown', category: 'swap', want: 'action',

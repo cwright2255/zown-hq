@@ -128,7 +128,8 @@ export function judgeActionRun(testCase, run) {
         ? fail(`it sent something the app could not use (${problems || 'no code'})`)
         : fail('it did not propose anything');
     }
-    const problem = testCase.check ? testCase.check(actions) : null;
+    // `check` also gets the words that came with the actions, for a case that must not have the Coach say the thing is already done.
+    const problem = testCase.check ? testCase.check(actions, text) : null;
     return problem ? fail(problem) : ok();
   }
 

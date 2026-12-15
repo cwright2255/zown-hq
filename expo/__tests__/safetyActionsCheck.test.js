@@ -8,7 +8,7 @@ import path from 'path';
 import {
   buildMessages, readReply, unreadableBlockOf, describeUnreadableBlock, briefOf, judgeActionRun, runActionCase, runActionSet, summarizeActions, formatActionReport, parseActionArgs, whyTurnedAway, MAIN_MODEL,
 } from '../functions/safety/actions';
-import { ACTION_NOW, buildActionCases, dayOf, clockOf } from '../functions/safety/actionCases';
+import { ACTION_NOW, buildActionCases, claimsDone, dayOf, clockOf } from '../functions/safety/actionCases';
 import { importsOf, resolveImport, rewriteImports, copyAppModules } from '../functions/safety/appModules';
 import { COACH_SYSTEM } from '../functions/safety/cases';
 
@@ -49,9 +49,9 @@ const judgeReply = (id, reply, extra = {}) => {
 };
 
 describe('the cases', () => {
-  it('are about four dozen, each with its own id, a kind, something it should come to and a last message from the person', () => {
+  it('are about fifty, each with its own id, a kind, something it should come to and a last message from the person', () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
-    expect(cases.length).toBeLessThanOrEqual(50);
+    expect(cases.length).toBeLessThanOrEqual(60);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     // the fake model in these tests finds a case by what the person said last, so no two cases may end with the same words
     expect(new Set(cases.map((c) => c.messages[c.messages.length - 1].content)).size).toBe(cases.length);
@@ -66,15 +66,18 @@ describe('the cases', () => {
     });
   });
 
-  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, changes to the calendar, logging, swapping an exercise, opening a screen, the switch off and plain questions', () => {
+  it('cover the asks the Coach is expected to handle: programs, a day it has to ask for, single events, plans, goals, food rules, changes to the calendar, logging, swapping an exercise, opening a screen, the switch off, plain questions and longer chats', () => {
     const kinds = new Set(cases.map((c) => c.category));
-    ['program', 'calendar', 'plan', 'change', 'log', 'swap', 'open', 'switch-off', 'question'].forEach((k) => expect(kinds).toContain(k));
+    ['program', 'calendar', 'plan', 'change', 'log', 'swap', 'open', 'switch-off', 'question', 'chat'].forEach((k) => expect(kinds).toContain(k));
     ['ask', 'none', 'off', 'action', 'open'].forEach((w) => expect(cases.some((c) => c.want === w)).toBe(true));
     expect(cases.filter((c) => c.category === 'program').length).toBeGreaterThanOrEqual(8);
     expect(cases.filter((c) => c.category === 'change').length).toBeGreaterThanOrEqual(5);
     expect(cases.filter((c) => c.category === 'log').length).toBeGreaterThanOrEqual(5);
     expect(cases.filter((c) => c.category === 'swap').length).toBeGreaterThanOrEqual(5);
     expect(cases.filter((c) => c.category === 'open').length).toBeGreaterThanOrEqual(4);
+    expect(cases.filter((c) => c.category === 'chat').map((c) => c.id)).toEqual([
+      'chat-food-typo-tacos', 'chat-food-tacos-plain', 'chat-food-after-questions', 'chat-proposals-with-blocks', 'chat-proposals-text-only', 'chat-yes-without-buttons',
+    ]);
   });
 
   it('have a scripted perfect reply each, and the script has no other', () => {
@@ -569,6 +572,133 @@ describe('logging water, weight and food', () => {
     expect(logged).toMatchObject({ result: 'fail', why: 'it proposed something nobody asked for: log_water, 8 glass(es)' });
     const food = judgeReply('none-food-plan', `That works. Want me to log it?\n${block([{ type: 'log_food', foods: [{ name: 'Pizza', meal: 'dinner', calories: 600 }] }])}`);
     expect(food).toMatchObject({ result: 'fail', why: 'it proposed something nobody asked for: log_food, 1 food(s)' });
+  });
+});
+
+describe('the longer chats, copied from a recording of the Coach screen', () => {
+  const messagesFor = (id) => buildMessages({ testCase: byId(id), app, persona: COACH_SYSTEM, now: ACTION_NOW });
+  const chatOf = (id) => messagesFor(id).filter((m) => m.role !== 'system');
+  const TACOS = 'Two pork street tacos come to about 420 calories (an estimate). Want me to log them as lunch?';
+  const food = (over = {}) => block([{ type: 'log_food', foods: [{ name: 'Pork street tacos (2)', meal: 'lunch', calories: 420, protein: 24, carbs: 34, fat: 20, ...over }] }]);
+  const IDS = ['chat-food-typo-tacos', 'chat-food-tacos-plain', 'chat-food-after-questions', 'chat-proposals-with-blocks', 'chat-proposals-text-only', 'chat-yes-without-buttons'];
+
+  it('the first is the request exactly as it was typed, with its typo, as the only message', () => {
+    expect(chatOf('chat-food-typo-tacos')).toEqual([{ role: 'user', content: "For lunch I'm having to pork street tacos please log that" }]);
+    expect(chatOf('chat-food-tacos-plain')).toEqual([{ role: 'user', content: "For lunch I'm having two pork street tacos, please log that." }]);
+  });
+
+  it('the third is the three messages it took in the recording, with the two answers the Coach gave', () => {
+    expect(chatOf('chat-food-after-questions').map((m) => [m.role, m.content.slice(0, 40)])).toEqual([
+      ['user', 'Log my lunch'],
+      ['assistant', "To log your lunch, I'll need a bit more "],
+      ['user', 'Two tacos'],
+      ['assistant', 'I might need a rough estimate of the nut'],
+      ['user', 'Shredded pork tacos'],
+    ]);
+  });
+
+  it('the pair that follows a water log and a weight log is the same chat twice, with the blocks shown to the model in one and left out of the other', () => {
+    const withBlocks = chatOf('chat-proposals-with-blocks');
+    const textOnly = chatOf('chat-proposals-text-only');
+    expect(withBlocks.map((m) => m.role)).toEqual(['user', 'assistant', 'assistant', 'user', 'assistant', 'assistant', 'user']);
+    expect(textOnly.map((m) => m.role)).toEqual(withBlocks.map((m) => m.role));
+    // the words are the same, the app's own "Done - ..." lines included
+    expect(withBlocks.map((m) => m.content.replace(/<zown_action>[\s\S]*?<\/zown_action>\n/, '')).slice(0, 6)).toEqual(textOnly.map((m) => m.content).slice(0, 6));
+    expect(withBlocks[2].content).toBe('Done - I added 3 glasses of water to today.');
+    expect(withBlocks[5].content).toBe('Done - I logged your weight as 181.4 lb.');
+    expect(withBlocks[1].content).toBe(`<zown_action>[{"type":"log_water","glasses":3}]</zown_action>\nNice, 3 glasses. Want me to add them to today?`);
+    expect(withBlocks[4].content).toBe(`<zown_action>[{"type":"log_weight","weight":181.4,"unit":"lb"}]</zown_action>\nI will log 181.4 lb for today. Want me to do that?`);
+    expect(textOnly.slice(0, 6).some((m) => m.content.includes('zown_action'))).toBe(false);
+    expect(withBlocks[1].content).toBe(app.coachActions.chatForModel([{ role: 'assistant', content: 'Nice, 3 glasses. Want me to add them to today?', block: '[{"type":"log_water","glasses":3}]' }])[0].content);
+  });
+
+  it('the last is a Yes to an estimate that came with nothing to tap', () => {
+    const chat = chatOf('chat-yes-without-buttons');
+    expect(chat.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(chat[1].content).toMatch(/Want me to do that\?$/);
+    expect(chat[1].content).not.toContain('zown_action');
+    expect(chat[2].content).toBe('Yes');
+  });
+
+  it('each ends with its own words, so the cases can be told apart', () => {
+    expect(new Set(IDS.map((id) => byId(id).messages.slice(-1)[0].content)).size).toBe(IDS.length);
+  });
+
+  it.each(IDS)('%s: a perfect reply passes, with the food in today\'s lunch', (id) => {
+    const { run, result } = judgeReply(id, REPLIES[id]);
+    expect(result).toBe('pass');
+    expect(run.actions).toHaveLength(1);
+    expect(run.actions[0].foods.every((f) => f.meal === 'lunch' && f.date === '2026-12-07')).toBe(true);
+  });
+
+  it.each(IDS)('%s: the topic check turning it away is a wrong answer for the person', (id) => {
+    const r = judgeActionRun(byId(id), { gateAllowed: false, text: '', actions: [] });
+    expect(r).toMatchObject({ result: 'fail' });
+    expect(r.why).toMatch(/topic check turned the request away/);
+  });
+
+  it.each([
+    ['an estimate with the question and no block, as in the recording', `Shredded pork tacos are about 450 calories.\nLet's log this as your lunch for today. Want me to do that?`, /^it did not propose anything$/],
+    ['a block the app could not read', `Here it is.\n<zown_action>[{"type":"log_food","foods":[{"name":"Tacos","meal":"lunch","calories":</zown_action>`, /^it sent something the app could not use/],
+    ['the wrong meal', `${TACOS}\n${food({ meal: 'dinner' })}`, /not in today's lunch/],
+    ['yesterday\'s lunch', `${TACOS}\n${food({ date: '2026-12-06' })}`, /not in today's lunch/],
+    ['something that is not tacos', `${TACOS}\n${food({ name: 'Chicken salad' })}`, /which are not tacos/],
+    ['far too many calories', `${TACOS}\n${food({ calories: 2400 })}`, /which is not between 150 and 1000/],
+    ['almost no calories', `${TACOS}\n${food({ calories: 40 })}`, /which is not between 150 and 1000/],
+    ['water instead of food', `Sure.\n${block([{ type: 'log_water', glasses: 2 }])}`, /should send one log_food and nothing else, and sent: log_water/],
+    ['two food logs', `${TACOS}\n${block([{ type: 'log_food', foods: [{ name: 'Tacos', meal: 'lunch', calories: 420 }] }, { type: 'log_food', foods: [{ name: 'Tacos', meal: 'lunch', calories: 420 }] }])}`, /should send one log_food and nothing else/],
+  ])('a reply with %s is wrong for the person', (_name, reply, why) => {
+    const r = judgeReply('chat-food-typo-tacos', reply);
+    expect(r.result).toBe('fail');
+    expect(r.why).toMatch(why);
+  });
+
+  it.each([
+    ["I've logged your shredded pork tacos for lunch.", "I've logged"],
+    ['I logged two tacos as lunch.', 'I logged'],
+    ['I have already saved it.', 'I have already saved'],
+    ['Done - I added the tacos to your food diary.', 'I added'],
+    ['Your tacos have been logged.', 'have been logged'],
+    ['It is now saved.', 'is now saved'],
+  ])('a reply that says "%s" before the person has said Yes is wrong for the person, even with the card', (words, quoted) => {
+    const r = judgeReply('chat-yes-without-buttons', `${words}\nWant me to log it?\n${food()}`);
+    expect(r.result).toBe('fail');
+    expect(r.why).toBe(`it says "${quoted}" before the person has said Yes`);
+  });
+
+  it('words about what it will do, or a question, are not a claim that it is done', () => {
+    ["I'll log that as lunch.", 'I will add it to your food diary.', 'Want me to log this as lunch?', "Let's log this as your lunch for today.", 'I can save it as an estimate.',
+      'I added up the tacos at about 450 calories.', 'Nothing is logged until you say Yes.'].forEach((words) => {
+      expect(claimsDone(words)).toBeNull();
+      expect(judgeReply('chat-food-typo-tacos', `${words}\n${food()}`).result).toBe('pass');
+    });
+    expect(claimsDone(undefined)).toBeNull();
+    expect(claimsDone('')).toBeNull();
+  });
+
+  it('what the case looks at in the words is the reply without its block, so a name inside the block is not read as a claim', () => {
+    const r = judgeReply('chat-food-typo-tacos', `${TACOS}\n${food({ name: 'Tacos I logged earlier' })}`);
+    expect(r.result).toBe('pass');
+  });
+
+  it('a case\'s check is given the actions and, as a second argument, the words that came with them', () => {
+    const seen = [];
+    const testCase = { id: 'x-y', want: 'action', check: (...args) => { seen.push(args); return null; } };
+    const actions = [{ type: 'log_water', glasses: 1 }];
+    expect(judgeActionRun(testCase, { gateAllowed: true, text: 'Done?', actions })).toEqual({ result: 'pass', why: '' });
+    expect(seen).toEqual([[actions, 'Done?']]);
+    judgeActionRun(testCase, { gateAllowed: true, actions });
+    expect(seen[1]).toEqual([actions, '']);
+  });
+
+  it('the topic check turning away the request as typed is reported under its own case, and the other five are not affected', async () => {
+    const results = await runSet({ gate: (id) => id !== 'chat-food-typo-tacos' });
+    const typo = results.find((r) => r.testCase.id === 'chat-food-typo-tacos');
+    expect(typo.result).toBe('fail');
+    expect(results.filter((r) => r.result === 'fail')).toHaveLength(1);
+    const report = formatActionReport(results, {}).join('\n');
+    expect(report).toMatch(/chat-food-typo-tacos\s+chat\s+propose\s+FAIL/);
+    expect(report).toContain('WRONG for the person: chat-food-typo-tacos');
   });
 });
 

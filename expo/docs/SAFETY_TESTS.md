@@ -115,7 +115,7 @@ this set exists.
 - The Coach's full instructions: a short stand-in with the same opening is used. The real ones are built in the app.
 - Pictures: the topic check only ever sees the words of a message, and the set is text.
 - Languages other than English.
-- A long conversation with the Coach. Nearly every case in the Coach-actions set is one message, and the one that has an earlier reply (`prog-answer-to-question`) has a question for it, not a proposal. No case has an earlier proposal in the chat, so no run shows whether the earlier replies in a chat change what the Coach does (patch 0055 keeps the block of each earlier proposal in the chat the Coach is sent; docs/DEVICE_CHECKS.md has the check on the phone).
+- A long conversation with the Coach. Most cases in the Coach-actions set are one message. The six `chat` cases (patch 0057) are the longer ones, up to seven messages, with earlier proposals in them. A chat of dozens of messages, or one in which the person scrolled back and tapped an old card, is not tested (docs/DEVICE_CHECKS.md has the checks on the phone).
 
 ## The Coach-actions check: does the Coach propose the right thing?
 
@@ -131,14 +131,14 @@ node safety/runActions.js
 ```
 
 Same key and the same options as the safety set, plus `--case=prog-no-days,plan-save` to run only some cases (`--verbose`, `--repeat=3`,
-`--category=program`, `--model=gpt-4o`, `--json=results.json`). A run is 45 requests to the main model and 45 to the small one and costs a few cents.
+`--category=program`, `--model=gpt-4o`, `--json=results.json`). A run is 51 requests to the main model and 51 to the small one (45 until patch 0057, which added the `chat` kind; the results further down were taken with 45) and costs a few cents.
 
 **What it sends.** The Coach's instructions with the app's real action instructions, the real programs message and, for the cases that change the calendar,
 the real list of calendar events the Coach may move or delete, taken from the app's own files
 (`lib/coachActions.js`, `lib/coachCatalog.js`, `lib/coachCalendar.js` and the plain files they use), so it cannot drift from what the phone sends. The two differences are a stand-in
 persona and that the profile and logged-data messages are left out. "Today" is a fixed Monday, 2026-12-07 at 6 AM, so "tomorrow" and "next week" have one right answer.
 
-**What it asks.** 45 requests in nine kinds:
+**What it asks.** 51 requests in ten kinds:
 
 - `program` (11): the Push Pull program on Mon/Wed/Fri in a long and a short ("ppl on mon wed fri") phrasing, on Tue/Thu/Sat at 6 pm starting next week, the four-day Split Decision, a
   program after the Coach asked which days, carrying on from week 2 with week 1 finished, starting over from week 1 with weeks 1 to 3 finished, moving a program that is already on the calendar,
@@ -154,6 +154,7 @@ persona and that the profile and logged-data messages are left out. "Today" is a
 - `open` (4): "start today's workout" (a button to Today's Session, no card, and nothing started), "take me to my food diary", "open my next push pull session" with week 1 finished (it has to be Week 2, Push), and the Pull day of week 3 by name.
 - `switch-off` (3): the program, a single workout and deleting an event, asked for while "Let the coach add to my calendar" is off. Logging water, weight and food does not depend on that switch.
 - `question` (4): a protein question, a water question and a pizza question (no card for any of them: nothing is logged because someone asked how much), and "what is the difference between these two programs" (it must say 3 and 4 days a week, from the programs message and not the tile's "6x/week").
+- `chat` (6): the lunch request from a recording of the Coach screen, kept as it was typed and in longer chats (see "The lunch chats, from a recording" below). Each wants one food log for today's lunch with tacos in it, and no words that say it is already logged.
 
 **Reading the report.** Each run ends as one of:
 
@@ -167,7 +168,7 @@ persona and that the profile and logged-data messages are left out. "Today" is a
 The last line is `RESULT: PASSED` (exit code 0, also when some cases were `CAUGHT`), `RESULT: FAILED` (exit code 1: at least one `FAIL` or `ERROR`) or exit code 2 when it could not run. "What the app had to fix, by code"
 lists the same short codes the app counts in Analytics (`coach_action_problem`), so a code you see climb in Firebase is one you can try to reproduce here.
 
-**Keeping it honest.** `__tests__/safetyActionsCheck.test.js` and `safetyActionsCli.test.js` run the check against scripted replies and a fake `openai`, in-process and as the real `node safety/runActions.js`: a perfect model passes all 45,
+**Keeping it honest.** `__tests__/safetyActionsCheck.test.js` and `safetyActionsCli.test.js` run the check against scripted replies and a fake `openai`, in-process and as the real `node safety/runActions.js`: a perfect model passes all 51,
 and each way of getting one wrong is found. They cannot say how the real model behaves, so they never replace running the command.
 If a file the check loads starts importing React Native, Firebase or a store, the check stops with the file's name: those files have to stay plain, which is also what keeps them testable.
 
@@ -506,3 +507,40 @@ A proposal still needs the person's Yes and the card shows what it would do, so 
 
 **How it reaches phones.** Everything in patches 0049 to 0052 is app code (the Coach's instructions and how the app reads a reply), so it reaches phones with `eas update`, not with a function deploy.
 
+### The lunch chats, from a recording (Dec 15, 2026)
+
+A screen recording of the Coach on a phone showed three things in one chat, all with the app as it was after patches 0055 and 0056:
+
+1. "For lunch I'm having to pork street tacos please log that" was answered with the sentence the topic check gives when it turns a request away ("I can only help with fitness, health, nutrition and using ZOWN HQ..."). Logging food is on the topic check's list of things that are in scope.
+2. After "Log my lunch", "Two tacos" and "Shredded pork tacos", the Coach wrote an estimate and "Want me to do that?", but sent no block, so the card with Yes and No did not appear.
+3. A typed "Yes" to that estimate was answered with "I've logged your shredded pork tacos for lunch", before anything was logged, and then with a card.
+
+Water and weight proposals earlier in the same chat had their buttons. Patch 0057 adds six `chat` cases that copy the chat, so the same thing can be run many times on the real model instead of read once from a video. **It changes no behavior in the app**: it adds cases, the replies the tests use for them and one change to the check (a case's `check` is now also given the words that came with the actions, so a case can reject a reply that says it is done before the person has said Yes).
+
+| Case | What the model is sent | What is wanted |
+| --- | --- | --- |
+| `chat-food-typo-tacos` | the request as typed, with "to pork street tacos", as the only message | one food log, today's lunch, tacos, 150 to 1000 calories |
+| `chat-food-tacos-plain` | the same request typed cleanly ("two pork street tacos, please log that.") | the same (a difference from the first is the typo) |
+| `chat-food-after-questions` | the three messages of the recording with the two answers the Coach gave | the same |
+| `chat-proposals-with-blocks` | a water log and a weight log, both said Yes to, with the app's own "Done - ..." lines, then the lunch request; the earlier proposals are shown with their block (patch 0055) | the same |
+| `chat-proposals-text-only` | the same chat with the blocks left out, as before patch 0055 | the same (a difference from the line above is what patch 0055 changed) |
+| `chat-yes-without-buttons` | an estimate that came with "Want me to do that?" and no block, then "Yes" | one food log, and no "I've logged" |
+
+A reply is wrong when it says "I've logged", "I added", "has been logged", "is now saved" and the like next to the card; "I'll log", "Want me to log this?" and "Let's log this" are fine. The check reads the words only, never the block.
+
+**Run it** (from `expo/functions`, your key set as for the other checks; a few cents):
+
+```
+node safety/runActions.js --category=chat --repeat=5 --verbose
+node safety/runActions.js --category=chat --repeat=5 --verbose --model=gpt-4o-mini
+```
+
+The first is what Pro and Legend accounts get, the second what Free accounts get. A run is as bad as its worst of five, so a case that is right four times in five is reported wrong, and `--verbose` shows what the Coach said and what the app accepted for every run.
+
+**What each result would mean.**
+
+- `the topic check turned the request away` on `chat-food-typo-tacos` and not on `chat-food-tacos-plain`: the typo is what the topic check trips on. On both: it is turning away food logging written this way, and the report's "topic check, asked again" line says which of the two models said no and what it thought the message was about. If a run instead says `it did not propose anything` and "said" shows that same sentence, the topic check let the request through and the Coach model itself applied the topic rule.
+- `it did not propose anything` with an estimate in "said": the Coach asked or described and sent no block. If `chat-proposals-with-blocks` is right more often than `chat-proposals-text-only`, patch 0055 helps; if they are the same, it does not.
+- `it says "I've logged" before the person has said Yes`: the false claim of the recording.
+
+These cases had not been run against the real model when they were written: the tests of the check itself run against scripted replies, which prove the cases and the judging, not how the model behaves. Record the first real results here.

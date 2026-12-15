@@ -22,6 +22,7 @@ const APP_FILES = [
 ];
 
 const app = {
+  coachActions: require('../lib/coachActions'),
   programSchedule: require('../lib/programSchedule'),
   workoutPrograms: require('../data/workoutPrograms'),
 };
@@ -190,6 +191,16 @@ describe('node safety/runActions.js', () => {
     expect(kind.out).toContain('Running 3 cases x 1');
     expect(kind.out).toContain('off-program');
     expect(kind.out).toContain('off-delete-event');
+  });
+
+  it('runs the six longer chats with --category=chat, and --verbose shows what the Coach said', () => {
+    const r = run(makeTree(), ['--category=chat', '--verbose'], withKey());
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('Running 6 cases x 1');
+    ['chat-food-typo-tacos', 'chat-food-tacos-plain', 'chat-food-after-questions', 'chat-proposals-with-blocks', 'chat-proposals-text-only', 'chat-yes-without-buttons']
+      .forEach((id) => expect(r.out).toContain(id));
+    expect(r.out).toContain('RESULT: PASSED - all 6 cases are right.');
+    expect(r.out).toContain('said: "Here it is. Want me to log it as lunch?');
   });
 
   it('runs every case that many times with --repeat', () => {
