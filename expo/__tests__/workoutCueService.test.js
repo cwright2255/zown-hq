@@ -8,13 +8,15 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     setItem: jest.fn(async (key, value) => { mockStore[key] = value; }),
   },
 }));
-jest.mock('expo-speech', () => ({ speak: jest.fn(), stop: jest.fn() }), { virtual: true });
+// Both packages are installed, so they are mocked by what they really are (a virtual mock is looked up by the requiring file, and another test file in the same
+// worker that loaded the real ones first can leave the service holding them).
+jest.mock('expo-speech', () => ({ speak: jest.fn(), stop: jest.fn() }));
 jest.mock('expo-haptics', () => ({
   notificationAsync: jest.fn(),
   impactAsync: jest.fn(),
   NotificationFeedbackType: { Success: 'success' },
   ImpactFeedbackStyle: { Light: 'light' },
-}), { virtual: true });
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Speech from 'expo-speech';

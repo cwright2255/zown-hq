@@ -379,50 +379,53 @@ describe('photo scanner', () => {
     expect(utils.getByTestId('scan-capture')).toBeTruthy();
   });
 
-  describe('when today\'s AI requests are used up', () => {
+  describe('when the AI messages are used up', () => {
     const used = (tier, limit) => Object.assign(new Error('used up'), {
       code: 'functions/resource-exhausted',
       details: { reason: 'ai_limit', bucket: 'assist', tier, limit },
     });
-    const limitAlert = () => alertSpy.mock.calls.find((c) => c[0] === 'Daily limit reached');
+    const limitAlert = () => alertSpy.mock.calls.find((c) => c[0] === 'AI messages used up');
 
     // The scanner is Pro, so a free person reaches this only when their plan ends while the screen is open.
-    it('says so, instead of blaming the connection, and offers the plans to a person whose plan has just ended', async () => {
+    it('says so, instead of blaming the connection, and offers the plans and a message pack to a person whose plan has just ended', async () => {
       setup();
-      mockNetwork(() => { throw used('free', 2); });
+      mockNetwork(() => { throw used('free', 0); });
       const utils = render(<FoodScanScreen />);
       await capture(utils);
       await waitFor(() => expect(limitAlert()).toBeTruthy());
       const [, message, buttons] = limitAlert();
-      expect(message).toContain('You have used your 2 free AI requests for today.');
-      expect(message).toContain('Upgrade to Pro for 8 a day');
+      expect(message).toBe('You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.');
       expect(alertSpy).not.toHaveBeenCalledWith('Analysis Failed', expect.any(String));
-      expect(buttons.map((b) => b.text)).toEqual(['Not now', 'See plans']);
+      expect(buttons.map((b) => b.text)).toEqual(['Not now', 'See plans', 'Get more messages']);
       expect(buttons[0].style).toBe('cancel');
       expect(global.__router.push).not.toHaveBeenCalled();
       buttons[1].onPress();
       expect(global.__router.push).toHaveBeenCalledWith('/paywall');
+      buttons[2].onPress();
+      expect(global.__router.push).toHaveBeenCalledWith({ pathname: '/paywall', params: { section: 'messages' } });
       expect(utils.getByTestId('scan-capture')).toBeTruthy();
     });
 
-    it('offers Legend to a Pro person', async () => {
+    it('offers Legend, and a message pack, to a Pro person', async () => {
       setup();
-      mockNetwork(() => { throw used('pro', 8); });
+      mockNetwork(() => { throw used('pro', 300); });
       const utils = render(<FoodScanScreen />);
       await capture(utils);
       await waitFor(() => expect(limitAlert()).toBeTruthy());
-      expect(limitAlert()[1]).toContain('Upgrade to Legend for 15 a day');
-      expect(limitAlert()[2].map((b) => b.text)).toEqual(['Not now', 'See plans']);
+      expect(limitAlert()[1]).toContain('Upgrade to Legend for 750 a month');
+      expect(limitAlert()[2].map((b) => b.text)).toEqual(['Not now', 'See plans', 'Get more messages']);
     });
 
-    it('offers no plans to a Legend person, who has none higher to go to', async () => {
+    it('offers no plans to a Legend person, who has none higher to go to, but still a message pack', async () => {
       setup();
-      mockNetwork(() => { throw used('legend', 15); });
+      mockNetwork(() => { throw used('legend', 750); });
       const utils = render(<FoodScanScreen />);
       await capture(utils);
       await waitFor(() => expect(limitAlert()).toBeTruthy());
-      expect(limitAlert()[1]).toContain('They come back at midnight Eastern.');
-      expect(limitAlert()[2]).toEqual([{ text: 'OK' }]);
+      expect(limitAlert()[1]).toBe("You have used all 750 of this month's AI messages. Add a message pack, or they come back on the 1st.");
+      expect(limitAlert()[2].map((b) => b.text)).toEqual(['Not now', 'Get more messages']);
+      limitAlert()[2][1].onPress();
+      expect(global.__router.push).toHaveBeenCalledWith({ pathname: '/paywall', params: { section: 'messages' } });
     });
   });
 

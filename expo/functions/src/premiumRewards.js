@@ -8,7 +8,7 @@
 // stay free of imports.
 //
 // What each kind of reward gives (functions/src/premiumPass.js does it, here nothing is a rule but the list):
-//   aiMessages   `amount` bonus AI messages. They are used only when the day's own messages run out, and they do not expire.
+//   aiMessages   `amount` bonus AI messages. They are used only after the plan's own messages for the month run out (from the first message on Free), and they do not expire.
 //   scanCredit   `amount` free body scans (a scan and its AI insight) on a plan that does not include them.
 //   legendTrial  `days` days of the Legend plan, starting when it is claimed. Only for a person on Free (or already on one of these trials):
 //                a plan that was bought or given by hand is never replaced, so the reward stays unclaimed until it can be used.

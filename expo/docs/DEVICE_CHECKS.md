@@ -224,11 +224,12 @@ document within a few seconds, with no restart. See `lib/entitlements.js` for wh
       goes back to Home.
 - [ ] Free: Health or Progress, start a body scan. It says "Body scan and 3D body is part of Legend". An old scan that was saved
       before is still open to view from the scan list.
-- [ ] Free: the Coach. Send 3 messages. The fourth gets an answer from the coach saying you have used your 3 free messages for today
-      and that Pro gives 12 a day, with a "See plans" button under it. Close and reopen the Coach: that message is not in the history.
+- [ ] Free: the Coach. Send a message. It is answered with "You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.",
+      with "See plans" and "Get more messages" under it (Free includes no AI messages since 15 December 2026; see "Plans: monthly AI messages").
+      Close and reopen the Coach: that message is not in the history.
 - [ ] Free: Workouts, tap to get a recommendation (or Quick Workout, Generate Workout). It opens Plans with "AI workout plans is part
       of Pro." at the top, and does not say something went wrong.
-- [ ] Free: the AI Help chat gets 2 requests a day. After the 2nd, Help falls back to its built-in FAQ answers.
+- [ ] Free: the AI Help chat uses the same messages as the Coach, so with none (and no pack) Help falls back to its built-in FAQ answers.
 - [ ] Free: Nutrition, Scan (the meal photo scan). It says "Meal photo scan is part of Pro" with "See plans" and "Not now", and the
       camera does not open. The barcode scanner still works.
 - [ ] Free: Recipes, tap "Add Recipe". It opens Plans with "Recipe import is part of Pro." at the top, not the import window.
@@ -244,8 +245,9 @@ document within a few seconds, with no restart. See `lib/entitlements.js` for wh
       Legend button.
 - [ ] Set `tier` to `legend`: the body scan opens (camera permission as before) and Plans has no upgrade buttons.
 - [ ] Set `status` to `expired` (or `expiresAt` to a past date): within seconds Settings says "Free" again and the locks are back.
-- [ ] Day reset: the count starts over at midnight Eastern. In the console, the `aiUsage` documents are named `<uid>_<day>` and
-      hold `coach`, `assist` and `insight` counts; deleting today's resets that person's count (you cannot do this from the app).
+- [ ] Month reset: the count starts over at midnight Eastern on the 1st. In the console, the `aiUsage` documents named `<uid>_<month>` (such as
+      `<uid>_2026-12`) hold `messages`, the Coach and the AI helpers together; the ones named `<uid>_<day>` hold the daily `insight` count and the nutrition
+      and Instagram counts. Deleting this month's resets that person's messages (you cannot do this from the app).
 - [ ] Sign out and sign in as someone else: they see their own plan, not the first person's.
 
 ## Health page, the training-load comment and removing a glass of water (once, on the first update with them)
@@ -2227,7 +2229,7 @@ When purchases are connected, the RevenueCat function writes this same document.
 
 **What each reward does.**
 
-- *Bonus AI messages* are spent only after the day's own messages for that helper run out, one at a time, and never expire. A message that fails is given back.
+- *Bonus AI messages* are spent only after the plan's own messages for the month run out (from the first message on Free), one at a time, and never expire. They never pay for the daily comments the app asks for by itself. A message that fails is given back.
 - *Free body scan* opens the scan camera and its AI insight on a plan that does not include them (Free and Pro). It is used up when the insight is made, not when
   the camera opens, so a scan that fails costs nothing. Comparing scans stays part of Legend.
 - *Days of Legend* are a Legend plan that ends on a date (`entitlements/{uid}`, `source: 'battlepass'`). They are given only to a person on Free, or added to the
@@ -2866,21 +2868,21 @@ Check on the phone, on a Free account if you have one (it is the model that slip
 
 ## Message packs: where a person adds more AI messages (once, on the first update with it)
 
-When the day's AI messages are used up, a person can now see where to add more. On the Plans screen, under the three plans, there is a "More messages" part with three packs (25, 100 and 250 messages) and, when the person has any, how many bonus messages they have left. The Coach's "you have used all of today's messages" reply has a **Get more messages** button, for every plan (Legend too, who has no higher plan to go to), that opens the Plans screen with the packs first.
+When a person's AI messages are used up, they can now see where to add more. On the Plans screen, under the three plans, there is a "More messages" part with three packs (25, 100 and 250 messages) and, when the person has any, how many bonus messages they have left. The Coach's "you have used all of today's messages" reply has a **Get more messages** button, for every plan (Legend too, who has no higher plan to go to), that opens the Plans screen with the packs first.
 
-A pack adds bonus messages, the same ones the Premium Pass gives (`aiMessages` in `users/{uid}/data/premiumRewards`). The server already spends those only when the day's own messages run out, and they do not expire, which is what the screen says. **Nothing can be bought yet:** the pack buttons say "Coming soon", like the plans, and no price is written anywhere in the app (a price has to come from the store, in the person's own currency). The packs have their own switch (`MESSAGE_PACKS_ENABLED` in `services/purchases.js`), apart from the one for the plans, so either can open first.
+A pack adds bonus messages, the same ones the Premium Pass gives (`aiMessages` in `users/{uid}/data/premiumRewards`). The server spends those only when the plan's own messages run out (see "Plans: monthly AI messages"), and they do not expire, which is what the screen says. **Nothing can be bought yet:** the pack buttons say "Coming soon", like the plans, and no price is written anywhere in the app (a price has to come from the store, in the person's own currency). The packs have their own switch (`MESSAGE_PACKS_ENABLED` in `services/purchases.js`), apart from the one for the plans, so either can open first.
 
 Check on the phone:
 
 - [ ] Settings, Your plan: under the three plans there is "More messages" with 25, 100 and 250 messages, each with a "Coming soon" button that does nothing, and the line "Message packs are not open yet."
 - [ ] If you have bonus messages (from the Battle Pass Premium side), the line "N bonus AI messages left" shows above the packs. With none, there is no such line.
-- [ ] Use up a Free account's 3 Coach messages. The reply says the messages are used up and has **See plans** and **Get more messages**. Get more messages opens the Plans screen with "More messages" at the top.
+- [ ] Send the Coach a message from a Free account with no pack messages. The reply says there are none left and has **See plans** and **Get more messages**. Get more messages opens the Plans screen with "More messages" at the top.
 - [ ] On a Legend account at its limit there is only **Get more messages**.
 - [ ] Nothing says a price, and nothing can be bought.
 
 **What it takes to open the packs (not done, and not possible from the app alone)**
 
-1. In App Store Connect, make three consumable products with the ids `messages_25`, `messages_100` and `messages_250` (the ids in `lib/messagePacks.js`; the sizes there are the one place to change what is offered), and the same in RevenueCat.
+1. In App Store Connect, make three consumable products with the ids `messages_25`, `messages_100` and `messages_250` (the ids in `lib/messagePacks.js`; the sizes there are the one place to change what is offered), and the same in RevenueCat. Then three more at the member price Legend pays (a lower price than the one each matches): `messages_25_member`, `messages_100_member` and `messages_250_member`, each adding the same messages as its pack.
 2. On the server, when the store confirms a purchase, add the pack's messages to `aiMessages` once only, keyed by the store's transaction id, so a repeated confirmation adds nothing. This needs the RevenueCat webhook, which does not exist yet either.
 3. Make `purchaseMessagePack` start the real purchase, show the store's price on the button, and turn `MESSAGE_PACKS_ENABLED` on.
 
@@ -3096,3 +3098,37 @@ What it is: the workout screen now flows the way a coach-led timer does. A set e
 - **The clip is not retimed** to the 3-second rep (same as before).
 - **While you rest, the back button is "10 seconds shorter", not "previous exercise".** Skip the rest first to go back.
 - **Looking one exercise ahead** makes YMove count that exercise a few minutes earlier than before, and also when you stop before reaching it.
+
+## Plans: monthly AI messages, packs for every plan, member-price packs for Legend (15 December 2026)
+
+The AI messages follow the subscription plan from the setup document. **This is a change for people on Free:** Free now includes no AI messages, and a Free person talks to the Coach only while they have pack messages (or Premium Pass bonus messages) left. Before, Free had 3 Coach messages a day.
+
+**What it does**
+
+- **The messages a person sends are one monthly allowance:** Free 0, Pro 300, Legend 750. The Coach, the help chat, the meal photo scan and recipe import are counted together. The month is the calendar month in New York, so it starts over at midnight Eastern on the 1st. The numbers are in one place, `AI_MONTHLY_LIMITS` in `lib/entitlements.js` (and its exact copy `functions/src/entitlements.js`).
+- **Allowance first, then packs.** When the month's messages are used up (on Free, from the first message), a pack message pays for one, one at a time. Pack messages never expire. They are the same bonus messages the Premium Pass gives (`aiMessages` in `users/{uid}/data/premiumRewards`).
+- **The comments the app asks for by itself keep a daily allowance** (the Health comment, the Today brief, the Coach's notes: 3 a day on Free, 8 on Pro, 15 on Legend), apart from the messages a person sends, and are open to every plan. Pack messages never pay for them, so the app cannot use up what someone bought.
+- **The Plans screen.** Free reads "No AI messages included: add a message pack when you want them", Pro "300 AI messages a month", Legend "750 AI messages a month" and "Message packs at a member price". Free sees an intro that says Free includes no messages; Legend sees the packs as their own member-price products (`messages_25_member`, `messages_100_member`, `messages_250_member`); Free and Pro see the standard ones.
+- **When a person runs out** the Coach's reply says so in words for the plan: Free "You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month."; Pro "You have used all 300 of this month's AI messages. Upgrade to Legend for 750 a month, add a message pack, or they come back on the 1st."; Legend the same without the upgrade. Each has **Get more messages**.
+
+**Putting it live: the app update, then the function**
+
+1. `eas update` for the app (the screen and the wording).
+2. `firebase deploy --only functions:postLLM --project zown-3c512` from `expo/functions`. `postLLM` is the one function that counts messages, so until it is deployed the server still gives Free its 3 a day and the old daily limits, while the app already says otherwise. Deploy both close together.
+
+**Checking it**
+
+- [ ] Free, no pack messages: send the Coach a message. It says you have no AI messages left, with **See plans** and **Get more messages**. In the console no `aiUsage` document for this month is made.
+- [ ] Console: `users/<uid>/data/premiumRewards`, set `aiMessages` (number) to 2 on the Free account. Send two messages: both are answered, and `aiMessages` goes to 1, then 0. The third is refused.
+- [ ] Console: `entitlements/<uid>` set to tier `pro`. Send a message: it is answered and `aiUsage/<uid>_<month>` holds `messages: 1`. Set `messages` to 300: the next message is refused with "You have used all 300 of this month's AI messages". Set `aiMessages` to 3 on the rewards document: the next message is answered, `messages` stays 300 and `aiMessages` drops by one.
+- [ ] A meal photo scan (Pro) and a Coach message both raise the same `messages` count.
+- [ ] A Pro account at 300 with pack messages left opens Health: the comment still comes (up to 8 a day) and `aiMessages` does not drop.
+- [ ] Plans screen, Free: the Free card says no AI messages are included; "More messages" says Free does not include AI messages and Pro gives a monthly allowance. Pro: "300 AI messages a month". Legend: "750 AI messages a month" and "Message packs at a member price", and the three packs are the member ones. (Buttons still say "Coming soon": nothing can be bought.)
+
+**Things this does not do**
+
+- **Nothing can be bought yet.** Packs and plans are still "Coming soon". To open the packs, make the six products in App Store Connect and RevenueCat (the three standard ones and the three `_member` ones), and add the server step that credits a purchase (see "Message packs").
+- **The month is the calendar month, not the day a person subscribed.** It starts over for everybody at midnight Eastern on the 1st.
+- **The rest of the setup document is not built:** Zown Coins, gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan is still Legend only, and try-on is as it was.
+- **The member price is set in the store**, not in the app: the app only picks which products to show.
+- **Going back.** `git revert` the commit, `eas update`, and deploy `postLLM` again. The monthly `aiUsage` documents left behind do no harm.

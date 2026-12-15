@@ -1,6 +1,7 @@
 // lib/entitlements.js
 //
-// The three plans (Free, Pro, Legend), which features each one includes, and how many AI messages a day each one gets.
+// The three plans (Free, Pro, Legend), which features each one includes, and how many AI messages each one gets (a month's worth of the
+// messages a person sends, a day's worth of the comments the app asks for by itself).
 //
 // This file is used by the app AND by the Cloud Functions that enforce the plans (functions/src/entitlements.js is an exact copy:
 // a deployed function cannot import from the app, and __tests__/entitlementsParity.test.js makes sure the two never differ).
@@ -42,22 +43,27 @@ export const FEATURE_NAMES = {
 };
 
 /**
- * AI messages are counted in three buckets per day, each with its own allowance. 'coach' is the Coach chat. 'assist' is the AI helpers
- * a person asks for that share the same server function (the help chat, the meal photo scanner, recipe import). 'insight' is the short
- * comment the Health screen asks for by itself when it opens, so it cannot use up the messages a person chooses to send. A request that
- * does not say which it is counts as 'coach', the strictest.
+ * AI messages come in two kinds. The messages a person chooses to send are one MONTHLY allowance for their plan: 'coach' is the Coach chat
+ * and 'assist' is the AI helpers that share the same server function (the help chat, the meal photo scanner, recipe import), and the two
+ * are counted together against the one allowance. Free has none: a Free person uses message packs (lib/messagePacks.js), which are spent
+ * once the plan's own messages run out, so for Free that is from the first message. 'insight' is the short comment the Health screen asks
+ * for by itself when it opens, the Today brief and the Coach's notes about a person: it is counted by the DAY, on its own, and is open to
+ * every plan, so it cannot use up the messages a person chooses to send. A request that does not say which it is counts as 'coach', the
+ * strictest.
  */
 export const AI_BUCKETS = ['coach', 'assist', 'insight'];
+export const AI_MONTHLY_LIMITS = { free: 0, pro: 300, legend: 750 };
 export const AI_DAILY_LIMITS = {
-  coach: { free: 3, pro: 12, legend: 25 },
-  assist: { free: 2, pro: 8, legend: 15 },
   insight: { free: 3, pro: 8, legend: 15 },
 };
 
 export const bucketOf = (kind) => (AI_BUCKETS.includes(kind) ? kind : 'coach');
-export const dailyLimit = (tier, bucket) => {
-  const limits = AI_DAILY_LIMITS[bucketOf(bucket)];
-  return limits[TIERS.includes(tier) ? tier : 'free'];
+/** What a bucket's allowance is counted over: 'month' for the messages a person sends, 'day' for the comments the app asks for by itself. */
+export const aiPeriod = (bucket) => (bucketOf(bucket) === 'insight' ? 'day' : 'month');
+/** How many AI messages a plan includes in a bucket's period (a month's for 'coach' and 'assist' together, a day's for 'insight'). */
+export const aiLimit = (tier, bucket) => {
+  const plan = TIERS.includes(tier) ? tier : 'free';
+  return aiPeriod(bucket) === 'month' ? AI_MONTHLY_LIMITS[plan] : AI_DAILY_LIMITS.insight[plan];
 };
 
 export const tierAtLeast = (tier, needed) => (RANK[tier] ?? 0) >= (RANK[needed] ?? 0);
@@ -114,3 +120,6 @@ export function aiDayKey(now = new Date()) {
     return now.toISOString().slice(0, 10);
   }
 }
+
+/** The month the monthly allowance is counted in, as 'YYYY-MM': the calendar month in New York, so it starts over at midnight Eastern on the 1st. */
+export const aiMonthKey = (now = new Date()) => aiDayKey(now).slice(0, 7);

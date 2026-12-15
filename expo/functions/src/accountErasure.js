@@ -21,7 +21,7 @@
 //   calendarInvites (participantIds)       calendar invites they sent or were sent, removed for both people (they hold both names)
 //   challengeEntries (uid)                 their progress on challenges
 //   raceEntries (uid)                      their times on the virtual race boards
-//   entitlements/{uid}, aiUsage (uid)      their plan (Free, Pro or Legend) and the days' AI message counts
+//   entitlements/{uid}, aiUsage (uid)      their plan (Free, Pro or Legend) and the days' and months' AI message counts
 //   inviteCodes (uid)                      their invite code (the counts of friends who joined are in users/{uid}/stats/invite, which goes with the profile)
 //   rewardCodes (uid)                      the single-use shop codes the Premium Pass gave them (what they claimed, and the pass itself, are in users/{uid}/data, which goes with the profile)
 //   users/*/groupMemberships               their group memberships (the onGroupLeft function lowers each group's member count)

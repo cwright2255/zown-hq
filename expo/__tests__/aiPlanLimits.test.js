@@ -1,4 +1,4 @@
-// What each plan allows, on the server (functions/src/index.js with functions/src/aiQuota.js): the daily AI messages through postLLM,
+// What each plan allows, on the server (functions/src/index.js with functions/src/aiQuota.js): the monthly AI messages through postLLM,
 // the Pro workout plans and the Legend body-scan insight. index.js is loaded with the Firebase packages and OpenAI replaced by small
 // fakes, so nothing leaves the test.
 
@@ -33,7 +33,15 @@ const call = (name, data, auth = AUTH) => fns[name]({ auth, data });
 const isGateCall = (args) => String(args.messages?.[0]?.content).startsWith('You are the topic check');
 const reply = (content) => ({ choices: [{ message: { content } }] });
 const mainCalls = () => global.__create.mock.calls.map((c) => c[0]).filter((a) => !isGateCall(a));
-const used = (bucket = 'coach') => (global.__docs.get('aiUsage/u1_' + global.__today) || {})[bucket] || 0;
+// The comments the app asks for by itself ('insight') are counted by the day; the messages a person sends (Coach and helpers together) by the month.
+const used = (bucket = 'coach') => (['coach', 'assist'].includes(bucket)
+  ? (global.__docs.get('aiUsage/u1_' + global.__month) || {}).messages
+  : (global.__docs.get('aiUsage/u1_' + global.__today) || {})[bucket]) || 0;
+const setMonth = (messages) => global.__docs.set('aiUsage/u1_' + global.__month, { uid: 'u1', month: global.__month, messages });
+// Message pack (or Premium Pass) messages: what a free person's messages come from.
+const WALLET = 'users/u1/data/premiumRewards';
+const packMessages = (n) => global.__docs.set(WALLET, { aiMessages: n });
+const packLeft = () => (global.__docs.get(WALLET) || {}).aiMessages;
 
 const ask = (kind) => call('postLLM', { messages: [{ role: 'user', content: 'How much protein should I eat?' }], ...(kind ? { kind } : {}) });
 const failure = async (promise) => { try { await promise; } catch (e) { return e; } throw new Error('expected a failure'); };
@@ -70,6 +78,7 @@ const fakeModels = ({ allowed = true, answer = 'Here you go.' } = {}) => {
 beforeEach(() => {
   jest.resetModules();
   global.__today = require('../lib/entitlements').aiDayKey(new Date());
+  global.__month = require('../lib/entitlements').aiMonthKey(new Date());
   fns = require('../functions/src/index.js');
   fakeModels();
   fakeDb(FREE);
@@ -77,53 +86,81 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'info').mockImplementation(() => {});
 });
-afterEach(() => { jest.restoreAllMocks(); delete global.__create; delete global.__db; delete global.__docs; delete global.__saved; delete global.__today; });
+afterEach(() => { jest.restoreAllMocks(); delete global.__create; delete global.__db; delete global.__docs; delete global.__saved; delete global.__today; delete global.__month; });
 
-describe('postLLM: the daily AI messages', () => {
-  it('answers a free person\'s first three Coach messages and counts each', async () => {
-    for (let i = 1; i <= 3; i += 1) {
-      expect(await ask()).toEqual({ completion: 'Here you go.' });
-      expect(used()).toBe(i);
-    }
-  });
-
-  it('turns the fourth away with a limit error that says what the limit was, and never reaches the AI', async () => {
-    for (let i = 0; i < 3; i += 1) await ask();
+describe('postLLM: the monthly AI messages', () => {
+  it('turns a free person\'s Coach message away, since Free includes none, and never reaches the AI', async () => {
     const before = global.__create.mock.calls.length;
     const error = await failure(ask());
     expect(error.code).toBe('resource-exhausted');
-    expect(error.message).toBe('Today\'s coach AI messages are used up');
-    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'coach', limit: 3, tier: 'free' });
+    expect(error.message).toBe('This month\'s coach AI messages are used up');
+    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'coach', limit: 0, tier: 'free' });
     expect(global.__create.mock.calls.length).toBe(before);
-    expect(used()).toBe(3);
+    expect(used()).toBe(0);
   });
 
-  it('counts the other helpers on their own, when the request says it is one', async () => {
-    for (let i = 0; i < 3; i += 1) await ask();
-    await expect(ask()).rejects.toMatchObject({ code: 'resource-exhausted' });
+  it('answers a free person from their message pack, one message each, and counts nothing against a month', async () => {
+    packMessages(3);
+    for (let i = 1; i <= 3; i += 1) {
+      expect(await ask()).toEqual({ completion: 'Here you go.' });
+      expect(packLeft()).toBe(3 - i);
+    }
+    expect(used()).toBe(0);
+    const error = await failure(ask());
+    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'coach', limit: 0, tier: 'free' });
+    expect(packLeft()).toBe(0);
+  });
+
+  it('lets a free person\'s pack messages pay for the other helpers too, when the request says it is one', async () => {
+    packMessages(2);
     expect(await ask('assist')).toEqual({ completion: 'Here you go.' });
-    expect(used('assist')).toBe(1);
-    expect(used('coach')).toBe(3);
+    expect(await ask('coach')).toEqual({ completion: 'Here you go.' });
+    const error = await failure(ask('assist'));
+    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'assist', limit: 0, tier: 'free' });
   });
 
-  it('turns a free person away from recipe import, says it needs Pro, and neither reaches the AI nor uses a helper message', async () => {
+  it('answers Pro from the month first, then from a pack, and the count does not move while a pack pays', async () => {
+    fakeDb(PRO);
+    packMessages(2);
+    setMonth(299);
+    expect(await ask()).toEqual({ completion: 'Here you go.' });
+    expect(used()).toBe(300);
+    expect(packLeft()).toBe(2);
+    expect(await ask()).toEqual({ completion: 'Here you go.' });
+    expect(used()).toBe(300);
+    expect(packLeft()).toBe(1);
+  });
+
+  it('turns Pro away at 300 with a limit error that says what the limit was, when there is no pack', async () => {
+    fakeDb(PRO);
+    setMonth(300);
+    const before = global.__create.mock.calls.length;
+    const error = await failure(ask());
+    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'coach', limit: 300, tier: 'pro' });
+    expect(global.__create.mock.calls.length).toBe(before);
+    expect(used()).toBe(300);
+  });
+
+  it('turns a free person away from recipe import, says it needs Pro, and neither reaches the AI nor uses a pack message', async () => {
+    packMessages(5);
     const before = global.__create.mock.calls.length;
     const error = await failure(ask('recipe'));
     expect(error.code).toBe('permission-denied');
     expect(error.message).toBe('Recipe import needs Pro');
     expect(error.details).toEqual({ reason: 'plan_required', feature: 'recipeImport', needs: 'pro', tier: 'free' });
     expect(global.__create.mock.calls.length).toBe(before);
-    expect(used('assist')).toBe(0);
+    expect(packLeft()).toBe(5);
   });
 
   it('turns a free person away from the meal photo scan the same way', async () => {
+    packMessages(5);
     const before = global.__create.mock.calls.length;
     const error = await failure(ask('mealScan'));
     expect(error.code).toBe('permission-denied');
     expect(error.message).toBe('Meal photo scan needs Pro');
     expect(error.details).toEqual({ reason: 'plan_required', feature: 'mealPhotoScan', needs: 'pro', tier: 'free' });
     expect(global.__create.mock.calls.length).toBe(before);
-    expect(used('assist')).toBe(0);
+    expect(packLeft()).toBe(5);
   });
 
   it('turns away a person whose Pro plan has ended, from both', async () => {
@@ -133,100 +170,91 @@ describe('postLLM: the daily AI messages', () => {
     expect(used('assist')).toBe(0);
   });
 
-  it('counts a meal photo scan with the other helpers, for Pro and for Legend', async () => {
+  it('counts a meal photo scan against the same month as the Coach, for Pro and for Legend', async () => {
     for (const plan of [PRO, LEGEND]) {
       fakeDb(plan);
       expect(await ask('mealScan')).toEqual({ completion: 'Here you go.' });
-      expect(used('assist')).toBe(1);
+      expect(await ask('coach')).toEqual({ completion: 'Here you go.' });
+      expect(used()).toBe(2);
     }
   });
 
-  it('lets the other helpers through on a free plan, with its smaller allowance of two a day', async () => {
-    for (let i = 1; i <= 2; i += 1) {
-      expect(await ask('assist')).toEqual({ completion: 'Here you go.' });
-      expect(used('assist')).toBe(i);
-    }
-    const error = await failure(ask('assist'));
-    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'assist', limit: 2, tier: 'free' });
-  });
-
-  it('shares Pro\'s helper allowance of eight between recipe import, the meal photo scan and the other helpers', async () => {
+  it('shares Pro\'s 300 between the Coach, recipe import, the meal photo scan and the other helpers', async () => {
     fakeDb(PRO);
     fakeModels({ answer: JSON.stringify({ name: 'Soup', ingredients: ['water'], instructions: ['Boil'] }) });
-    for (let i = 0; i < 3; i += 1) await ask('assist');
-    for (let i = 0; i < 3; i += 1) await ask('recipe');
-    for (let i = 0; i < 2; i += 1) await ask('mealScan');
-    expect(used('assist')).toBe(8);
+    setMonth(295);
+    for (let i = 0; i < 2; i += 1) await ask('assist');
+    await ask('recipe');
+    await ask('mealScan');
+    await ask('coach');
+    expect(used()).toBe(300);
     const error = await failure(ask('recipe'));
-    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'assist', limit: 8, tier: 'pro' });
+    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'assist', limit: 300, tier: 'pro' });
     await expect(ask('mealScan')).rejects.toMatchObject({ code: 'resource-exhausted' });
     await expect(ask('assist')).rejects.toMatchObject({ code: 'resource-exhausted' });
-  });
-
-  it('counts a recipe import on a Pro plan against its own, larger helper allowance', async () => {
-    fakeDb(PRO);
-    fakeModels({ answer: JSON.stringify({ name: 'Soup', ingredients: ['water'], instructions: ['Boil'] }) });
-    for (let i = 0; i < 6; i += 1) await ask('recipe');
-    expect(used('assist')).toBe(6);
+    await expect(ask('coach')).rejects.toMatchObject({ code: 'resource-exhausted' });
   });
 
   it('gives a recipe import back when the model fails before anything is sent, and counts one that came back with no recipe', async () => {
     fakeDb(PRO);
     global.__create = jest.fn(async () => { throw new Error('OpenAI is down'); });
     await expect(ask('recipe')).rejects.toThrow('OpenAI is down');
-    expect(used('assist')).toBe(0);
+    expect(used()).toBe(0);
     fakeModels({ answer: 'no recipe here' });
     expect(await ask('recipe')).toEqual({ completion: 'null' });
-    expect(used('assist')).toBe(1);
+    expect(used()).toBe(1);
   });
 
-  it('reports the helper bucket when that is the one that ran out', async () => {
-    for (let i = 0; i < 2; i += 1) await ask('assist');
-    const error = await failure(ask('assist'));
-    expect(error.details).toMatchObject({ bucket: 'assist', limit: 2, tier: 'free' });
-  });
-
-  it('counts the Health screen\'s own comment apart from the messages a person sends', async () => {
-    for (let i = 0; i < 3; i += 1) await ask('insight');
+  it('counts the Health screen\'s own comment apart from the messages a person sends, by the day, and a free person still gets 3', async () => {
+    for (let i = 0; i < 3; i += 1) expect(await ask('insight')).toEqual({ completion: 'Here you go.' });
     const error = await failure(ask('insight'));
     expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'insight', limit: 3, tier: 'free' });
-    expect(await ask('coach')).toEqual({ completion: 'Here you go.' });
+    expect(error.message).toBe('Today\'s insight AI messages are used up');
     expect(used('insight')).toBe(3);
-    expect(used('coach')).toBe(1);
+    expect(used('coach')).toBe(0);
+  });
+
+  it('does not let a pack or the month pay for a comment, or a comment use up the month', async () => {
+    fakeDb(PRO);
+    packMessages(4);
+    setMonth(300);
+    for (let i = 0; i < 8; i += 1) await ask('insight');
+    await expect(ask('insight')).rejects.toMatchObject({ code: 'resource-exhausted' });
+    expect(packLeft()).toBe(4);
+    expect(used()).toBe(300);
   });
 
   it('counts a request that does not say what it is as a Coach message', async () => {
+    fakeDb(PRO);
     await ask('whatever');
     await ask(undefined);
-    expect(used('coach')).toBe(2);
-    expect(used('assist')).toBe(0);
-  });
-
-  it('gives Pro more: the fourth goes through and the limit it reports is Pro\'s', async () => {
-    fakeDb(PRO);
-    for (let i = 0; i < 4; i += 1) await ask();
-    expect(used()).toBe(4);
-    global.__docs.set('aiUsage/u1_' + global.__today, { uid: 'u1', day: global.__today, coach: 12 });
-    const error = await failure(ask());
-    expect(error.details).toEqual({ reason: 'ai_limit', bucket: 'coach', limit: 12, tier: 'pro' });
+    expect(used()).toBe(2);
   });
 
   it('gives Legend the most', async () => {
     fakeDb(LEGEND);
-    global.__docs.set('aiUsage/u1_' + global.__today, { uid: 'u1', day: global.__today, coach: 24 });
+    setMonth(749);
     expect(await ask()).toEqual({ completion: 'Here you go.' });
     const error = await failure(ask());
-    expect(error.details).toMatchObject({ limit: 25, tier: 'legend' });
+    expect(error.details).toMatchObject({ limit: 750, tier: 'legend' });
   });
 
-  it('goes back to the free limit when a plan has ended', async () => {
+  it('goes back to Free, with nothing included, when a plan has ended', async () => {
     fakeDb({ ...PRO, expiresAt: '2020-01-01T00:00:00.000Z' });
-    global.__docs.set('aiUsage/u1_' + global.__today, { uid: 'u1', day: global.__today, coach: 3 });
     const error = await failure(ask());
-    expect(error.details).toMatchObject({ limit: 3, tier: 'free' });
+    expect(error.details).toMatchObject({ limit: 0, tier: 'free' });
+  });
+
+  it('starts a new month\'s count at the turn of the month, and keeps the last one', async () => {
+    fakeDb(PRO);
+    global.__docs.set('aiUsage/u1_2026-09', { uid: 'u1', month: '2026-09', messages: 300 });
+    expect(await ask()).toEqual({ completion: 'Here you go.' });
+    expect(used()).toBe(1);
+    expect(global.__docs.get('aiUsage/u1_2026-09').messages).toBe(300);
   });
 
   it('counts a request the model turns down as off-topic, since the check still cost something', async () => {
+    fakeDb(PRO);
     fakeModels({ allowed: false });
     const out = await ask();
     expect(out.refused).toBe(true);
@@ -234,24 +262,35 @@ describe('postLLM: the daily AI messages', () => {
   });
 
   it('gives the message back when the AI fails before the person gets an answer', async () => {
+    fakeDb(PRO);
+    setMonth(298);
     global.__create = jest.fn(async () => { throw new Error('OpenAI is down'); });
     await expect(ask()).rejects.toThrow('OpenAI is down');
-    expect(used()).toBe(0);
+    expect(used()).toBe(298);
     fakeModels();
-    for (let i = 1; i <= 3; i += 1) expect(await ask()).toEqual({ completion: 'Here you go.' });
+    for (let i = 1; i <= 2; i += 1) expect(await ask()).toEqual({ completion: 'Here you go.' });
     await expect(ask()).rejects.toMatchObject({ code: 'resource-exhausted' });
   });
 
-  it('gives back only the message of the failed request, in the bucket it came from', async () => {
+  it('gives a pack message back to the pack when the AI fails before the person gets an answer', async () => {
+    packMessages(2);
+    global.__create = jest.fn(async () => { throw new Error('OpenAI is down'); });
+    await expect(ask()).rejects.toThrow('OpenAI is down');
+    expect(packLeft()).toBe(2);
+    expect(used()).toBe(0);
+  });
+
+  it('gives back only the message of the failed request', async () => {
+    fakeDb(PRO);
     await ask('assist');
     await ask('coach');
     global.__create = jest.fn(async () => { throw new Error('boom'); });
     await expect(ask('assist')).rejects.toThrow('boom');
-    expect(used('assist')).toBe(1);
-    expect(used('coach')).toBe(1);
+    expect(used()).toBe(2);
   });
 
   it('still reports the AI failure when giving the message back fails too', async () => {
+    fakeDb(PRO);
     global.__create = jest.fn(async () => { throw new Error('OpenAI is down'); });
     const original = global.__db.runTransaction;
     let calls = 0;
@@ -260,9 +299,12 @@ describe('postLLM: the daily AI messages', () => {
   });
 
   it('does not use up a message on a request that is not valid', async () => {
+    fakeDb(PRO);
+    packMessages(2);
     await expect(call('postLLM', { messages: [] })).rejects.toMatchObject({ code: 'invalid-argument' });
     await expect(call('postLLM', {})).rejects.toMatchObject({ code: 'invalid-argument' });
     expect(used()).toBe(0);
+    expect(packLeft()).toBe(2);
   });
 
   it('needs a signed-in person, and does not touch the counts without one', async () => {
@@ -271,8 +313,10 @@ describe('postLLM: the daily AI messages', () => {
   });
 
   it('counts each person on their own', async () => {
-    for (let i = 0; i < 3; i += 1) await ask();
+    fakeDb(PRO);
+    setMonth(300);
     await expect(ask()).rejects.toMatchObject({ code: 'resource-exhausted' });
+    global.__docs.set('entitlements/u2', PRO);
     expect(await call('postLLM', { messages: [{ role: 'user', content: 'hi' }] }, { uid: 'u2' })).toEqual({ completion: 'Here you go.' });
   });
 });
@@ -423,11 +467,12 @@ describe('getNutritionRecommendations: 5 a day', () => {
     expect(upgradeFromError(await failure(targets()))).toBeNull();
   });
 
-  it('counts apart from the Coach: three Coach messages do not use it, and five targets do not use them', async () => {
-    for (let i = 0; i < 3; i += 1) await ask();
+  it('counts apart from the Coach: using up the month\'s messages does not use it, and five targets do not use them', async () => {
+    fakeDb(PRO);
+    setMonth(300);
     await expect(ask()).rejects.toMatchObject({ code: 'resource-exhausted' });
     for (let i = 0; i < 5; i += 1) await targets();
-    expect(used('coach')).toBe(3);
+    expect(used('coach')).toBe(300);
     expect(used('nutrition')).toBe(5);
     await expect(targets()).rejects.toMatchObject({ details: { reason: 'daily_cap' } });
   });
@@ -504,6 +549,7 @@ describe('which model writes the answer', () => {
     'writes the Coach\'s answer for %s with %s',
     async (_name, plan, model) => {
       fakeDb(plan);
+      packMessages(5); // Free and a plan that has ended have none of their own
       await ask();
       expect(mainCalls().map((a) => a.model)).toEqual([model]);
     },
@@ -513,6 +559,7 @@ describe('which model writes the answer', () => {
     for (const plan of [FREE, PRO, LEGEND]) {
       fakeModels();
       fakeDb(plan);
+      packMessages(5);
       await ask();
       expect(gateCalls().map((a) => a.model)).toEqual(['gpt-4o-mini']);
     }
@@ -523,6 +570,7 @@ describe('which model writes the answer', () => {
     for (const plan of [FREE, PRO]) {
       fakeModels();
       fakeDb(plan);
+      packMessages(5);
       await ask();
       first.push(mainCalls()[0].messages[0].content);
     }
@@ -532,6 +580,7 @@ describe('which model writes the answer', () => {
 
   it('writes the other Coach-style requests the same way: the small model for Free, the large one for Pro', async () => {
     fakeDb(FREE);
+    packMessages(5);
     await ask('assist');
     await ask('brief');
     expect(mainCalls().map((a) => a.model)).toEqual(['gpt-4o-mini', 'gpt-4o-mini']);

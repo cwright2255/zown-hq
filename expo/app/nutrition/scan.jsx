@@ -68,15 +68,16 @@ function FoodScanScreen() {
       }
     } catch (error) {
       console.error('Food photo analysis failed:', error);
-      // Today's AI requests are used up: say so, and offer the plans when there is a higher one.
+      // The AI messages are used up: say so, and offer the plans when there is a higher one, and a message pack whatever the plan (as the Coach does).
       const limit = upgradeFromError(error);
       if (limit) {
+        const morePacks = { text: 'Get more messages', onPress: () => router.push({ pathname: '/paywall', params: { section: 'messages' } }) };
         Alert.alert(
-          'Daily limit reached',
+          'AI messages used up',
           limit.message,
           limit.needs
-            ? [{ text: 'Not now', style: 'cancel' }, { text: 'See plans', onPress: () => router.push('/paywall') }]
-            : [{ text: 'OK' }]
+            ? [{ text: 'Not now', style: 'cancel' }, { text: 'See plans', onPress: () => router.push('/paywall') }, morePacks]
+            : [{ text: 'Not now', style: 'cancel' }, morePacks]
         );
       } else {
         Alert.alert('Analysis Failed', 'Failed to analyze the image. Please check your connection and try again.');

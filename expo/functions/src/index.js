@@ -101,7 +101,7 @@ function requireAuth(auth) {
 
 // The plans (lib/entitlements.js). The app reads `details` to show the right upgrade screen; the message is for the logs.
 //   permission-denied  the feature is on a higher plan than the person has
-//   resource-exhausted the person has used today's AI messages
+//   resource-exhausted the person has used their AI messages (this month's, or today's comments the app asks for by itself)
 function planRequired(feature, gate) {
   return new HttpsError('permission-denied', `${FEATURE_NAMES[feature]} needs ${TIER_NAMES[gate.needs]}`, {
     reason: 'plan_required', feature, needs: gate.needs, tier: gate.tier,
@@ -125,7 +125,8 @@ async function requireBodyScan(uid) {
 }
 
 function aiLimitReached(quota) {
-  return new HttpsError('resource-exhausted', `Today's ${quota.bucket} AI messages are used up`, {
+  const when = quota.period === 'month' ? "This month's" : "Today's";
+  return new HttpsError('resource-exhausted', `${when} ${quota.bucket} AI messages are used up`, {
     reason: 'ai_limit', bucket: quota.bucket, limit: quota.limit, tier: quota.tier,
   });
 }
@@ -230,11 +231,11 @@ export const postLLM = onCall(
       throw new HttpsError('invalid-argument', 'messages must be a non-empty array');
     }
 
-    // One message from today's allowance for the person's plan (lib/entitlements.js). `kind` says which allowance: 'coach' for the Coach
-    // chat, 'assist' for the other helpers, 'recipe' (counted as 'assist') for recipe import; a request that says nothing, or something
-    // else, is taken as 'coach'. A request the model declines as off-topic still counts; one that fails before the person gets anything
-    // is given back.
-    // The daily Today brief ('brief') is open to every plan and counted with the 'insight' comments; a feature that needs a plan is checked before anything is counted or sent.
+    // One message from the allowance of the person's plan (lib/entitlements.js): this month's, for the messages a person sends, and a message
+    // pack's once that is used up (nothing is included on Free). `kind` says which: 'coach' for the Coach chat and 'assist' for the other
+    // helpers ('recipe', counted as 'assist', for recipe import), both counted together; a request that says nothing, or something else, is
+    // taken as 'coach'. A request the model declines as off-topic still counts; one that fails before the person gets anything is given back.
+    // The daily Today brief ('brief') is open to every plan and counted by the day with the 'insight' comments; a feature that needs a plan is checked before anything is counted or sent.
     const { bucket, feature } = aiRequestPlan(kind);
     if (feature) await requireFeature(uid, feature);
     const db = getFirestore();
@@ -264,7 +265,7 @@ export const postLLM = onCall(
       const content = answer.completion.choices[0]?.message?.content ?? '';
       return { completion: content };
     } catch (err) {
-      await giveBackAiQuota({ db, uid, bucket: quota.bucket, day: quota.day, fromBonus: quota.fromBonus })
+      await giveBackAiQuota({ db, uid, field: quota.field, day: quota.day, fromBonus: quota.fromBonus })
         .catch((e) => console.error('[postLLM] could not give the message back:', e?.message || e));
       throw err;
     }
@@ -430,7 +431,7 @@ Return strict JSON { "dailyMacros": { "calories": number, "protein": number, "ca
 
       return { recommendationId, recommendations: structured };
     } catch (err) {
-      await giveBackAiQuota({ db: getFirestore(), uid, bucket: cap.field, day: cap.day }).catch((e) => console.error('[getNutritionRecommendations] could not give the request back', e));
+      await giveBackAiQuota({ db: getFirestore(), uid, field: cap.field, day: cap.day }).catch((e) => console.error('[getNutritionRecommendations] could not give the request back', e));
       throw err;
     }
   }

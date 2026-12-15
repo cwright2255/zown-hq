@@ -139,7 +139,7 @@ describe('the functions that enforce the plan', () => {
     const post = index.slice(index.indexOf('export const postLLM'), index.indexOf('export const generateBodyCompositionInsight'));
     expect(post.indexOf("'messages must be a non-empty array'")).toBeLessThan(post.indexOf('takeAiQuota('));
     expect(post.indexOf('takeAiQuota(')).toBeLessThan(post.indexOf('askWithinScope('));
-    expect(post).toMatch(/giveBackAiQuota\(\{ db, uid, bucket: quota\.bucket, day: quota\.day, fromBonus: quota\.fromBonus \}\)/);
+    expect(post).toMatch(/giveBackAiQuota\(\{ db, uid, field: quota\.field, day: quota\.day, fromBonus: quota\.fromBonus \}\)/);
     expect(post).toMatch(/if \(!quota\.ok\) throw aiLimitReached\(quota\);/);
   });
 

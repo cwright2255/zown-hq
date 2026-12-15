@@ -7,7 +7,7 @@ import { useEntitlement } from '@/hooks/useEntitlement';
 import { planCards } from '@/lib/plans';
 import { FEATURE_NAMES, TIERS, TIER_NAMES, featureTier, tierAtLeast } from '@/lib/entitlements';
 import {
-  MESSAGE_PACKS, MESSAGE_PACKS_INTRO, MESSAGE_PACKS_NOT_OPEN, MESSAGE_PACKS_TITLE, packTitle,
+  MESSAGE_PACKS_NOT_OPEN, MESSAGE_PACKS_TITLE, packTitle, packsFor, packsIntroFor,
 } from '@/lib/messagePacks';
 import { walletSummary } from '@/lib/premiumRewardText';
 import {
@@ -20,11 +20,11 @@ import { logPaywallViewed } from '@/src/services/analytics';
 // lib/plans.js, which builds them from the rules in lib/entitlements.js. Until purchases are connected (services/purchases.js) the
 // buttons say so and do nothing, and a plan is set by hand on the person's entitlements document.
 //
-// Below the plans, "More messages": the packs a person can add when the day's AI messages run out (lib/messagePacks.js), with the bonus
-// messages they have left. Their buttons say "Coming soon" until the packs are open (MESSAGE_PACKS_ENABLED in services/purchases.js).
+// Below the plans, "More messages": the packs a person can add to their AI messages (lib/messagePacks.js; Legend sees the member-price ones), with
+// the bonus messages they have left. Their buttons say "Coming soon" until the packs are open (MESSAGE_PACKS_ENABLED in services/purchases.js).
 //
 //   ?feature=<key>      the feature the person was turned away from (lib/entitlements.js FEATURES); the screen says which plan it is on
-//   ?section=messages   the person came from "Get more messages" (the Coach, when the day's messages are used up): the packs come first
+//   ?section=messages   the person came from "Get more messages" (the Coach, when their messages are used up): the packs come first
 export default function PaywallScreen() {
   const params = useLocalSearchParams();
   const { tier } = useEntitlement();
@@ -67,9 +67,9 @@ export default function PaywallScreen() {
   const packs = (
     <View testID="message-packs" style={styles.packs}>
       <Text style={styles.packsTitle}>{MESSAGE_PACKS_TITLE}</Text>
-      <Text style={styles.packsIntro}>{MESSAGE_PACKS_INTRO}</Text>
+      <Text testID="message-packs-intro" style={styles.packsIntro}>{packsIntroFor(tier)}</Text>
       {left ? <Text testID="message-packs-left" style={styles.packsLeft}>{left}</Text> : null}
-      {MESSAGE_PACKS.map((pack) => (
+      {packsFor(tier).map((pack) => (
         <View key={pack.id} testID={`pack-${pack.id}`} style={styles.packRow}>
           <Text style={styles.packName}>{packTitle(pack)}</Text>
           <Pressable

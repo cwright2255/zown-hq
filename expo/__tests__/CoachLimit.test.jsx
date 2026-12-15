@@ -80,7 +80,7 @@ const limit = (tier, n) => Object.assign(new Error('limit'), {
   code: 'functions/resource-exhausted', details: { reason: 'ai_limit', bucket: 'coach', limit: n, tier },
 });
 
-describe('the Coach when today\'s messages are used up', () => {
+describe('the Coach when the AI messages are used up', () => {
   it('asks chatAI with the messages and a timeout only, so the request is a Coach message (chatAI\'s default allowance)', async () => {
     chatAI.mockResolvedValue('Eat more protein.');
     await say('What should I eat?');
@@ -88,15 +88,15 @@ describe('the Coach when today\'s messages are used up', () => {
     expect(chatAI.mock.calls[0]).toHaveLength(2);
   });
 
-  it('tells a free person how many they had and what Pro gives, instead of the apology', async () => {
-    chatAI.mockRejectedValue(limit('free', 3));
+  it('tells a free person they have none left, and offers a pack or what Pro gives, instead of the apology', async () => {
+    chatAI.mockRejectedValue(limit('free', 0));
     await say('One more question');
-    expect(utils.getByText('You have used your 3 free Coach messages for today. Upgrade to Pro for 12 a day, or they come back at midnight Eastern.')).toBeTruthy();
+    expect(utils.getByText('You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.')).toBeTruthy();
     expect(utils.queryByText(/couldn't respond just now/)).toBeNull();
   });
 
   it('offers the plans, and opens them', async () => {
-    chatAI.mockRejectedValue(limit('free', 3));
+    chatAI.mockRejectedValue(limit('free', 0));
     await say('One more question');
     expect(utils.getByText('See plans')).toBeTruthy();
     fireEvent.press(utils.getByTestId('coach-see-plans'));
@@ -104,20 +104,20 @@ describe('the Coach when today\'s messages are used up', () => {
   });
 
   it('offers Legend to a Pro person', async () => {
-    chatAI.mockRejectedValue(limit('pro', 12));
+    chatAI.mockRejectedValue(limit('pro', 300));
     await say('One more question');
-    expect(utils.getByText(/Upgrade to Legend for 25 a day/)).toBeTruthy();
+    expect(utils.getByText(/Upgrade to Legend for 750 a month/)).toBeTruthy();
     expect(utils.getByTestId('coach-see-plans')).toBeTruthy();
   });
 
   it('offers no plans to a Legend person, who has none higher to go to', async () => {
-    chatAI.mockRejectedValue(limit('legend', 25));
+    chatAI.mockRejectedValue(limit('legend', 750));
     await say('One more question');
-    expect(utils.getByText("You have used all 25 of today's Coach messages. They come back at midnight Eastern.")).toBeTruthy();
+    expect(utils.getByText("You have used all 750 of this month's AI messages. Add a message pack, or they come back on the 1st.")).toBeTruthy();
     expect(utils.queryByTestId('coach-see-plans')).toBeNull();
   });
 
-  it.each([['free', 3], ['pro', 12], ['legend', 25]])('offers more messages to a %s person, and opens the packs first', async (tier, n) => {
+  it.each([['free', 0], ['pro', 300], ['legend', 750]])('offers more messages to a %s person, and opens the packs first', async (tier, n) => {
     chatAI.mockRejectedValue(limit(tier, n));
     await say('One more question');
     expect(utils.getByText('Get more messages')).toBeTruthy();
@@ -126,14 +126,14 @@ describe('the Coach when today\'s messages are used up', () => {
   });
 
   it('offers more messages beside the plans for a person who has a higher plan to go to, and on its own for Legend', async () => {
-    chatAI.mockRejectedValue(limit('free', 3));
+    chatAI.mockRejectedValue(limit('free', 0));
     await say('One more question');
     expect(utils.getByTestId('coach-see-plans')).toBeTruthy();
     expect(utils.getByTestId('coach-more-messages')).toBeTruthy();
     utils.unmount();
     utils = render(<CoachScreen />);
     await flush();
-    chatAI.mockRejectedValue(limit('legend', 25));
+    chatAI.mockRejectedValue(limit('legend', 750));
     await say('One more question');
     expect(utils.queryByTestId('coach-see-plans')).toBeNull();
     expect(utils.getByTestId('coach-more-messages')).toBeTruthy();
@@ -156,7 +156,7 @@ describe('the Coach when today\'s messages are used up', () => {
   });
 
   it('does not save the limit message as something the coach said', async () => {
-    chatAI.mockRejectedValue(limit('free', 3));
+    chatAI.mockRejectedValue(limit('free', 0));
     await say('One more question');
     expect(saveCoachMessage.mock.calls.filter(([, role]) => role === 'assistant')).toEqual([]);
   });
@@ -169,7 +169,7 @@ describe('the Coach when today\'s messages are used up', () => {
   });
 
   it('answers normally again once there are messages', async () => {
-    chatAI.mockRejectedValueOnce(limit('free', 3)).mockResolvedValueOnce('Here is your answer.');
+    chatAI.mockRejectedValueOnce(limit('free', 0)).mockResolvedValueOnce('Here is your answer.');
     await say('First');
     await say('Second');
     expect(utils.getByText('Here is your answer.')).toBeTruthy();

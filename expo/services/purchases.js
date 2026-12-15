@@ -11,7 +11,7 @@ export async function purchasePlan() {
   return { ok: false, error: 'Subscriptions are not open yet.' };
 }
 
-// Buying a message pack (lib/messagePacks.js). Its own switch, so the plans can open without the packs, and the packs without the plans.
+// Buying a message pack (lib/messagePacks.js; Legend is shown the member-price products, whose ids end in _member, and each adds the same messages as the pack it matches). Its own switch, so the plans can open without the packs, and the packs without the plans.
 // Turning it on takes the same store connection and one thing more, on the server: once the store confirms a purchase, add the pack's messages to
 // users/{uid}/data/premiumRewards `aiMessages` once only (keyed by the store's transaction id, so a repeated confirmation adds nothing).
 // As with a plan, the phone never adds the messages itself.

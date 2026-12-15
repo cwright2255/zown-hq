@@ -3,50 +3,54 @@ import { planRedirect, upgradeFromError } from '../lib/upgradePrompt';
 const limitError = (details, code = 'functions/resource-exhausted') => Object.assign(new Error('limit'), { code, details: { reason: 'ai_limit', ...details } });
 const planError = (details, code = 'functions/permission-denied') => Object.assign(new Error('plan'), { code, details: { reason: 'plan_required', ...details } });
 
-describe('a daily AI limit', () => {
-  it('tells a free person how many they had, when they come back, and what Pro gives', () => {
-    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 3, tier: 'free' }))).toEqual({
+describe('a monthly AI limit', () => {
+  it('tells a free person they have none left, and offers a pack or what Pro gives', () => {
+    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 0, tier: 'free' }))).toEqual({
       kind: 'ai_limit',
-      message: 'You have used your 3 free Coach messages for today. Upgrade to Pro for 12 a day, or they come back at midnight Eastern.',
+      message: 'You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.',
       needs: 'pro',
     });
   });
 
-  it('offers Legend to a Pro person who has used them all', () => {
-    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 12, tier: 'pro' }))).toEqual({
+  it('offers Legend, a pack, and when they come back to a Pro person who has used them all', () => {
+    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 300, tier: 'pro' }))).toEqual({
       kind: 'ai_limit',
-      message: 'You have used all 12 of today\'s Coach messages. Upgrade to Legend for 25 a day, or they come back at midnight Eastern.',
+      message: 'You have used all 300 of this month\'s AI messages. Upgrade to Legend for 750 a month, add a message pack, or they come back on the 1st.',
       needs: 'legend',
     });
   });
 
-  it('offers nothing to a Legend person: there is no higher plan, so they are told when they come back', () => {
-    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 25, tier: 'legend' }))).toEqual({
+  it('offers a Legend person a pack, since there is no higher plan, and tells them when they come back', () => {
+    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 750, tier: 'legend' }))).toEqual({
       kind: 'ai_limit',
-      message: 'You have used all 25 of today\'s Coach messages. They come back at midnight Eastern.',
+      message: 'You have used all 750 of this month\'s AI messages. Add a message pack, or they come back on the 1st.',
       needs: null,
     });
   });
 
-  it('names the other helpers\' allowance as AI requests, and quotes the plan\'s own number', () => {
-    const prompt = upgradeFromError(limitError({ bucket: 'assist', limit: 2, tier: 'free' }));
-    expect(prompt.message).toBe('You have used your 2 free AI requests for today. Upgrade to Pro for 8 a day, or they come back at midnight Eastern.');
+  it('speaks of the Coach and the other helpers alike, since they share one allowance', () => {
+    const coach = upgradeFromError(limitError({ bucket: 'coach', limit: 300, tier: 'pro' }));
+    const assist = upgradeFromError(limitError({ bucket: 'assist', limit: 300, tier: 'pro' }));
+    expect(assist).toEqual(coach);
+    expect(upgradeFromError(limitError({ bucket: 'assist', limit: 0, tier: 'free' })).message).toContain('You have no AI messages left.');
   });
 
-  it('names the Health screen\'s own comments as daily insights', () => {
+  it('names the Health screen\'s own comments as daily insights, counted by the day', () => {
     const prompt = upgradeFromError(limitError({ bucket: 'insight', limit: 3, tier: 'free' }));
-    expect(prompt.message).toContain('3 free daily insights');
-    expect(prompt.message).toContain('Upgrade to Pro for 8 a day');
+    expect(prompt.message).toBe('You have used your 3 free daily insights for today. Upgrade to Pro for 8 a day, or they come back at midnight Eastern.');
+    expect(upgradeFromError(limitError({ bucket: 'insight', limit: 15, tier: 'legend' }))).toEqual({
+      kind: 'ai_limit', message: 'You have used all 15 of today\'s daily insights. They come back at midnight Eastern.', needs: null,
+    });
   });
 
   it('works whether or not the error code has the functions/ prefix the app\'s Firebase adds', () => {
-    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 5, tier: 'free' }, 'resource-exhausted')).kind).toBe('ai_limit');
+    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 0, tier: 'free' }, 'resource-exhausted')).kind).toBe('ai_limit');
   });
 
   it('falls back to the Coach and the free plan, and to the plan\'s own number, for details it cannot read', () => {
     const prompt = upgradeFromError(limitError({ bucket: 'nonsense', tier: 'platinum' }));
-    expect(prompt.message).toBe('You have used your 3 free Coach messages for today. Upgrade to Pro for 12 a day, or they come back at midnight Eastern.');
-    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 'five', tier: 'free' })).message).toContain('your 3 free');
+    expect(prompt.message).toBe('You have no AI messages left. Add a message pack, or upgrade to Pro for 300 a month.');
+    expect(upgradeFromError(limitError({ bucket: 'coach', limit: 'five', tier: 'pro' })).message).toContain('all 300 of');
   });
 });
 
@@ -94,8 +98,8 @@ describe('planRedirect: where to send a person turned away from a feature', () =
     expect(planRedirect(planError({ feature: 'nothing' }))).toEqual({ pathname: '/paywall', params: {} });
   });
 
-  it('is nothing for a daily limit, which the screen words itself, or for any other error', () => {
-    expect(planRedirect(limitError({ bucket: 'coach', limit: 5, tier: 'free' }))).toBeNull();
+  it('is nothing for an AI limit, which the screen words itself, or for any other error', () => {
+    expect(planRedirect(limitError({ bucket: 'coach', limit: 300, tier: 'pro' }))).toBeNull();
     expect(planRedirect(new Error('network'))).toBeNull();
     expect(planRedirect(null)).toBeNull();
   });

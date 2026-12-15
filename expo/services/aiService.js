@@ -34,8 +34,8 @@ const withTimeout = async (p, ms, signal) => {
 // Now calls the real postLLM Cloud Function (functions/src/index.js),
 // added alongside this fix specifically to be its real backend. Retry/
 // timeout/validation behavior is otherwise unchanged.
-// `kind` says which daily AI allowance the request uses ('coach', 'assist' or 'insight', lib/entitlements.js); a request that does not
-// say is counted as the Coach on the server.
+// `kind` says which AI allowance the request uses ('coach' and 'assist' share the month's messages, 'insight' is counted by the day,
+// lib/entitlements.js); a request that does not say is counted as the Coach on the server.
 const postLLM = async (messages, timeoutMs = 30000, retries = 1, kind) => {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {

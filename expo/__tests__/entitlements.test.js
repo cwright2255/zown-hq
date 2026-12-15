@@ -1,6 +1,6 @@
 import {
-  TIERS, TIER_NAMES, FEATURES, FEATURE_NAMES, AI_BUCKETS, AI_DAILY_LIMITS, ENTITLED_STATUSES,
-  bucketOf, dailyLimit, tierAtLeast, featureTier, canUseFeature, plainEntitlement, effectiveTier, aiDayKey,
+  TIERS, TIER_NAMES, FEATURES, FEATURE_NAMES, AI_BUCKETS, AI_DAILY_LIMITS, AI_MONTHLY_LIMITS, ENTITLED_STATUSES,
+  bucketOf, aiLimit, aiPeriod, tierAtLeast, featureTier, canUseFeature, plainEntitlement, effectiveTier, aiDayKey, aiMonthKey,
 } from '../lib/entitlements';
 
 const NOW = new Date('2026-10-20T15:00:00.000Z');
@@ -81,34 +81,41 @@ describe('which plan a feature needs', () => {
   });
 });
 
-describe('the daily AI messages', () => {
-  it('are 3 for Free, 12 for Pro and 25 for Legend for the Coach', () => {
-    expect(dailyLimit('free', 'coach')).toBe(3);
-    expect(dailyLimit('pro', 'coach')).toBe(12);
-    expect(dailyLimit('legend', 'coach')).toBe(25);
-  });
-
-  it('are 2 for Free, 8 for Pro and 15 for Legend for the other helpers', () => {
-    expect(dailyLimit('free', 'assist')).toBe(2);
-    expect(dailyLimit('pro', 'assist')).toBe(8);
-    expect(dailyLimit('legend', 'assist')).toBe(15);
-  });
-
-  it('give the comment the Health screen asks for by itself its own, separate allowance', () => {
-    expect(dailyLimit('free', 'insight')).toBe(3);
-    expect(dailyLimit('pro', 'insight')).toBe(8);
-    expect(dailyLimit('legend', 'insight')).toBe(15);
-  });
-
-  it('have a limit for every bucket and every plan, going up with the plan', () => {
-    expect(AI_BUCKETS).toEqual(['coach', 'assist', 'insight']);
-    expect(Object.keys(AI_DAILY_LIMITS).sort()).toEqual([...AI_BUCKETS].sort());
-    for (const bucket of AI_BUCKETS) {
-      const { free, pro, legend } = AI_DAILY_LIMITS[bucket];
-      expect(free).toBeGreaterThan(0);
-      expect(pro).toBeGreaterThan(free);
-      expect(legend).toBeGreaterThan(pro);
+describe('the AI messages', () => {
+  it('are one monthly allowance for the Coach and the other helpers together: none for Free, 300 for Pro, 750 for Legend', () => {
+    expect(AI_MONTHLY_LIMITS).toEqual({ free: 0, pro: 300, legend: 750 });
+    for (const bucket of ['coach', 'assist']) {
+      expect(aiLimit('free', bucket)).toBe(0);
+      expect(aiLimit('pro', bucket)).toBe(300);
+      expect(aiLimit('legend', bucket)).toBe(750);
     }
+  });
+
+  it('give the comment the Health screen asks for by itself its own, separate daily allowance: 3 for Free, 8 for Pro, 15 for Legend', () => {
+    expect(aiLimit('free', 'insight')).toBe(3);
+    expect(aiLimit('pro', 'insight')).toBe(8);
+    expect(aiLimit('legend', 'insight')).toBe(15);
+  });
+
+  it('count the messages a person sends by the month, and the comments the app asks for by itself by the day', () => {
+    expect(aiPeriod('coach')).toBe('month');
+    expect(aiPeriod('assist')).toBe('month');
+    expect(aiPeriod('insight')).toBe('day');
+    expect(aiPeriod(undefined)).toBe('month');
+    expect(aiPeriod('anything')).toBe('month');
+  });
+
+  it('go up with the plan, from none on Free, and only the daily comments are a day\'s', () => {
+    expect(AI_BUCKETS).toEqual(['coach', 'assist', 'insight']);
+    expect(Object.keys(AI_DAILY_LIMITS)).toEqual(['insight']);
+    const { free, pro, legend } = AI_MONTHLY_LIMITS;
+    expect(free).toBe(0);
+    expect(pro).toBeGreaterThan(free);
+    expect(legend).toBeGreaterThan(pro);
+    const day = AI_DAILY_LIMITS.insight;
+    expect(day.free).toBeGreaterThan(0);
+    expect(day.pro).toBeGreaterThan(day.free);
+    expect(day.legend).toBeGreaterThan(day.pro);
   });
 
   it('count a request that does not say what it is, or says something else, as the Coach', () => {
@@ -120,12 +127,13 @@ describe('the daily AI messages', () => {
     expect(bucketOf(undefined)).toBe('coach');
     expect(bucketOf('anything')).toBe('coach');
     expect(bucketOf({ kind: 'assist' })).toBe('coach');
-    expect(dailyLimit('pro', undefined)).toBe(AI_DAILY_LIMITS.coach.pro);
+    expect(aiLimit('pro', undefined)).toBe(AI_MONTHLY_LIMITS.pro);
   });
 
   it('give an unknown plan the Free allowance', () => {
-    expect(dailyLimit('platinum', 'coach')).toBe(3);
-    expect(dailyLimit(undefined, 'assist')).toBe(2);
+    expect(aiLimit('platinum', 'coach')).toBe(0);
+    expect(aiLimit(undefined, 'assist')).toBe(0);
+    expect(aiLimit('platinum', 'insight')).toBe(3);
   });
 });
 
@@ -250,5 +258,23 @@ describe('aiDayKey: the day the AI messages are counted in', () => {
 
   it('uses today when no time is given', () => {
     expect(aiDayKey()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('aiMonthKey: the month the monthly AI messages are counted in', () => {
+  it('is the calendar month in New York, written year-month with a zero', () => {
+    expect(aiMonthKey(new Date('2026-10-20T15:00:00.000Z'))).toBe('2026-10');
+    expect(aiMonthKey(new Date('2026-03-05T12:00:00.000Z'))).toBe('2026-03');
+  });
+
+  it('starts over at midnight Eastern on the 1st, not at midnight UTC', () => {
+    expect(aiMonthKey(new Date('2026-11-01T03:59:59.000Z'))).toBe('2026-10');
+    expect(aiMonthKey(new Date('2026-11-01T04:00:00.000Z'))).toBe('2026-11');
+    expect(aiMonthKey(new Date('2027-01-01T04:59:59.000Z'))).toBe('2026-12');
+    expect(aiMonthKey(new Date('2027-01-01T05:00:00.000Z'))).toBe('2027-01');
+  });
+
+  it('uses this month when no time is given', () => {
+    expect(aiMonthKey()).toMatch(/^\d{4}-\d{2}$/);
   });
 });

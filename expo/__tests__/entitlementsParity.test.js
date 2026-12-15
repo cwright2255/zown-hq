@@ -23,7 +23,13 @@ describe('the plans in the app and in the functions', () => {
     const doc = { tier: 'legend', status: 'cancelled', expiresAt: '2026-12-01T00:00:00.000Z' };
     const now = new Date('2026-10-20T12:00:00.000Z');
     expect(server.effectiveTier(doc, now)).toBe(app.effectiveTier(doc, now));
-    expect(server.dailyLimit('pro', 'assist')).toBe(app.dailyLimit('pro', 'assist'));
+    for (const bucket of ['coach', 'assist', 'insight']) {
+      for (const tier of ['free', 'pro', 'legend']) {
+        expect(server.aiLimit(tier, bucket)).toBe(app.aiLimit(tier, bucket));
+      }
+      expect(server.aiPeriod(bucket)).toBe(app.aiPeriod(bucket));
+    }
+    expect(server.aiMonthKey(now)).toBe(app.aiMonthKey(now));
     expect(server.canUseFeature('pro', 'bodyScan')).toBe(app.canUseFeature('pro', 'bodyScan'));
     expect(server.aiDayKey(now)).toBe(app.aiDayKey(now));
   });

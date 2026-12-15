@@ -1,23 +1,23 @@
 import { PLAN_TAGLINES, planCards, planFeatures } from '../lib/plans';
-import { AI_DAILY_LIMITS, FEATURES, FEATURE_NAMES, TIERS } from '../lib/entitlements';
+import { AI_MONTHLY_LIMITS, FEATURES, FEATURE_NAMES, TIERS } from '../lib/entitlements';
 
 describe('what each plan lists', () => {
-  it('starts Free with what it does and the Coach messages it has', () => {
+  it('starts Free with what it does, and says plainly that it includes no AI messages and packs are how to get them', () => {
     expect(planFeatures('free')).toEqual([
       'Log workouts, runs, hikes and meals',
       'Calendar, friends and leaderboards',
-      '3 Coach messages a day',
+      'No AI messages included: add a message pack when you want them',
     ]);
   });
 
   it('gives Pro everything in Free, its own messages, and what it unlocks', () => {
     expect(planFeatures('pro')).toEqual([
-      'Everything in Free', '12 Coach messages a day', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import', 'Wearable sync',
+      'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import', 'Wearable sync',
     ]);
   });
 
   it('gives Legend everything in Pro, its own messages, and what only it unlocks', () => {
-    expect(planFeatures('legend')).toEqual(['Everything in Pro', '25 Coach messages a day', 'Body scan and 3D body']);
+    expect(planFeatures('legend')).toEqual(['Everything in Pro', '750 AI messages a month', 'Message packs at a member price', 'Body scan and 3D body']);
   });
 
   it('is built from the rules, so every locked feature is listed once, under the plan that needs it', () => {
@@ -27,8 +27,16 @@ describe('what each plan lists', () => {
     }
   });
 
-  it('quotes the daily limits the server enforces', () => {
-    for (const tier of TIERS) expect(planFeatures(tier)).toContain(`${AI_DAILY_LIMITS.coach[tier]} Coach messages a day`);
+  it('quotes the monthly allowance the server enforces, and none for a plan that has none', () => {
+    for (const tier of TIERS.filter((t) => AI_MONTHLY_LIMITS[t] > 0)) expect(planFeatures(tier)).toContain(`${AI_MONTHLY_LIMITS[tier]} AI messages a month`);
+    expect(AI_MONTHLY_LIMITS.free).toBe(0);
+    expect(planFeatures('free').join(' ')).not.toMatch(/\d+ AI messages/);
+  });
+
+  it('gives the member price on packs to Legend only', () => {
+    expect(planFeatures('legend')).toContain('Message packs at a member price');
+    expect(planFeatures('pro')).not.toContain('Message packs at a member price');
+    expect(planFeatures('free')).not.toContain('Message packs at a member price');
   });
 
   it('never promises something that is not enforced: offline trails, AI meal plans and AI challenges are not listed', () => {

@@ -1,6 +1,6 @@
 // The plans screen (app/paywall.jsx): the three plans with what each includes, which one the person has, and the buttons to move up.
-// Until purchases are connected the buttons say "Coming soon" and do nothing. Under the plans, the message packs a person can add when the
-// day's AI messages run out (lib/messagePacks.js), with the bonus messages they have left.
+// Until purchases are connected the buttons say "Coming soon" and do nothing. Under the plans, the message packs a person can add to their
+// AI messages (lib/messagePacks.js; Legend sees the member-price ones), with the bonus messages they have left.
 import React from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -36,6 +36,7 @@ import { router } from 'expo-router';
 import PaywallScreen from '../app/paywall';
 import { useEntitlementStore } from '../store/entitlementStore';
 import { usePremiumStore } from '../store/premiumStore';
+import { packsIntroFor } from '../lib/messagePacks';
 
 const plan = (tier) => ({ tier, status: 'active', expiresAt: null, source: 'manual' });
 const as = (tier) => act(() => { useEntitlementStore.setState({ plan: tier === 'free' ? null : plan(tier), isLoaded: true }); });
@@ -67,9 +68,9 @@ afterEach(() => {
 describe('the three plans', () => {
   it('shows Free, Pro and Legend, each with what it includes', () => {
     const utils = render(<PaywallScreen />);
-    expect(textIn(utils, 'plan-free')).toEqual(expect.arrayContaining(['Free', 'Log workouts, runs, hikes and meals', '3 Coach messages a day']));
-    expect(textIn(utils, 'plan-pro')).toEqual(expect.arrayContaining(['Pro', 'Everything in Free', '12 Coach messages a day', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import']));
-    expect(textIn(utils, 'plan-legend')).toEqual(expect.arrayContaining(['Legend', 'Everything in Pro', '25 Coach messages a day', 'Body scan and 3D body']));
+    expect(textIn(utils, 'plan-free')).toEqual(expect.arrayContaining(['Free', 'Log workouts, runs, hikes and meals', 'No AI messages included: add a message pack when you want them']));
+    expect(textIn(utils, 'plan-pro')).toEqual(expect.arrayContaining(['Pro', 'Everything in Free', '300 AI messages a month', 'AI workout plans', 'Analytics', 'Meal photo scan', 'Recipe import']));
+    expect(textIn(utils, 'plan-legend')).toEqual(expect.arrayContaining(['Legend', 'Everything in Pro', '750 AI messages a month', 'Message packs at a member price', 'Body scan and 3D body']));
   });
 
   it('lists a feature under its own plan only', () => {
@@ -205,6 +206,7 @@ describe('the upgrade buttons', () => {
 
 describe('the message packs', () => {
   const PACKS = ['messages_25', 'messages_100', 'messages_250'];
+  const MEMBER_PACKS = PACKS.map((id) => `${id}_member`);
   // Where a part of the screen comes, top to bottom: its place in the whole tree written out.
   const placeOf = (utils, testID) => JSON.stringify(utils.toJSON()).indexOf(`"testID":"${testID}"`);
 
@@ -217,11 +219,35 @@ describe('the message packs', () => {
     expect(placeOf(utils, 'message-packs')).toBeGreaterThan(placeOf(utils, 'plan-legend'));
   });
 
-  it('say what a pack is: used only when the day\'s own run out, never expire, every plan', () => {
+  it('say what a pack is to a Pro person: used only after the month\'s own run out, never expire, every plan', () => {
+    as('pro');
     const text = textIn(render(<PaywallScreen />), 'message-packs').join(' ');
-    expect(text).toMatch(/only when your day's own run out/);
+    expect(text).toMatch(/only after your plan's messages for the month run out/);
     expect(text).toMatch(/never expire/);
     expect(text).toMatch(/every plan/);
+  });
+
+  it('tell a free person that Free includes no messages, so a pack is how to start', () => {
+    const utils = render(<PaywallScreen />);
+    expect(textIn(utils, 'message-packs-intro')).toEqual([packsIntroFor('free')]);
+    expect(textIn(utils, 'message-packs-intro')[0]).toMatch(/Free does not include AI messages/);
+  });
+
+  it('show Legend the member-price packs, their own products, and everyone else the standard ones', () => {
+    as('legend');
+    const legend = render(<PaywallScreen />);
+    MEMBER_PACKS.forEach((id) => expect(legend.queryByTestId(`pack-${id}`)).toBeTruthy());
+    PACKS.forEach((id) => expect(legend.queryByTestId(`pack-${id}`)).toBeNull());
+    expect(textIn(legend, 'message-packs-intro')).toEqual([packsIntroFor('legend')]);
+    expect(textIn(legend, 'message-packs-intro')[0]).toMatch(/member price/);
+    legend.unmount();
+    for (const tier of ['free', 'pro']) {
+      as(tier);
+      const other = render(<PaywallScreen />);
+      PACKS.forEach((id) => expect(other.queryByTestId(`pack-${id}`)).toBeTruthy());
+      MEMBER_PACKS.forEach((id) => expect(other.queryByTestId(`pack-${id}`)).toBeNull());
+      other.unmount();
+    }
   });
 
   it('show no price, since the store gives it in the person\'s own currency', () => {
@@ -280,6 +306,16 @@ describe('the message packs', () => {
 
   describe('once packs are open', () => {
     beforeEach(() => { global.__packsOn = true; });
+
+    it('buy the member-price product when a Legend person presses a pack', async () => {
+      as('legend');
+      const utils = render(<PaywallScreen />);
+      MEMBER_PACKS.forEach((id) => expect(textIn(utils, `pack-${id}-buy`)).toEqual(['Add']));
+      fireEvent.press(utils.getByTestId('pack-messages_250_member-buy'));
+      await act(async () => {});
+      expect(global.__purchasePack).toHaveBeenCalledTimes(1);
+      expect(global.__purchasePack).toHaveBeenCalledWith('messages_250_member');
+    });
 
     it('say "Add", drop the note, and buy the pack that is pressed', async () => {
       const utils = render(<PaywallScreen />);

@@ -115,116 +115,125 @@ describe('aiRequestPlan', () => {
   });
 });
 
+const MONTH = 'aiUsage/u1_2026-10';
+const monthDoc = (messages) => ({ uid: 'u1', month: '2026-10', messages });
+
 describe('takeAiQuota', () => {
-  it('takes one message and says how many have been used and what the limit is', async () => {
+  it('turns a free person away at once, since Free includes no messages, and changes nothing', async () => {
     const db = makeDb();
-    expect(await take(db, 'coach')).toEqual({ ok: true, used: 1, tier: 'free', bucket: 'coach', limit: 3, day: '2026-10-20' });
+    expect(await take(db, 'coach')).toEqual({ ok: false, used: 0, tier: 'free', bucket: 'coach', field: 'messages', period: 'month', limit: 0, day: '2026-10' });
+    expect(await take(db, 'assist')).toMatchObject({ ok: false, limit: 0, bucket: 'assist' });
+    expect(db.docs.size).toBe(0);
+  });
+
+  it('takes one message from the month and says how many have been used and what the limit is', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
+    expect(await take(db, 'coach')).toEqual({ ok: true, used: 1, tier: 'pro', bucket: 'coach', field: 'messages', period: 'month', limit: 300, day: '2026-10' });
     expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 2 });
   });
 
-  it('records the count for that person and day, with the person and the day on it', async () => {
-    const db = makeDb();
+  it('records the count for that person and month, with the person and the month on it', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
     await take(db, 'coach');
-    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', coach: 1 });
+    expect(db.docs.get(MONTH)).toEqual(monthDoc(1));
   });
 
-  it('gives a free person 3 Coach messages and refuses the fourth without changing the count', async () => {
-    const db = makeDb();
-    for (let i = 1; i <= 3; i += 1) expect(await take(db, 'coach')).toMatchObject({ ok: true, used: i });
-    const fourth = await take(db, 'coach');
-    expect(fourth).toMatchObject({ ok: false, used: 3, limit: 3, tier: 'free', bucket: 'coach' });
-    expect(db.docs.get('aiUsage/u1_2026-10-20').coach).toBe(3);
+  it('gives Pro 300 messages a month and Legend 750, and refuses the next without changing the count', async () => {
+    const proDb = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(299) });
+    expect(await take(proDb, 'coach')).toMatchObject({ ok: true, used: 300, limit: 300, tier: 'pro' });
+    expect(await take(proDb, 'coach')).toMatchObject({ ok: false, used: 300, limit: 300, tier: 'pro', bucket: 'coach' });
+    expect(proDb.docs.get(MONTH).messages).toBe(300);
+
+    const legendDb = makeDb({ 'entitlements/u1': legend, [MONTH]: monthDoc(749) });
+    expect(await take(legendDb, 'assist')).toMatchObject({ ok: true, used: 750, limit: 750, tier: 'legend' });
+    expect((await take(legendDb, 'assist')).ok).toBe(false);
   });
 
-  it('counts the Coach and the other helpers separately', async () => {
-    const db = makeDb();
-    for (let i = 0; i < 3; i += 1) await take(db, 'coach');
+  it('counts the Coach and the other helpers together, against the one allowance', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(298) });
+    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 299 });
+    expect(await take(db, 'assist')).toMatchObject({ ok: true, used: 300, bucket: 'assist' });
     expect((await take(db, 'coach')).ok).toBe(false);
-    expect(await take(db, 'assist')).toMatchObject({ ok: true, used: 1, bucket: 'assist' });
-    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', coach: 3, assist: 1 });
+    expect((await take(db, 'assist')).ok).toBe(false);
+    expect(db.docs.get(MONTH)).toEqual(monthDoc(300));
   });
 
-  it('counts the comment the Health screen asks for on its own, so it cannot use up the messages a person sends', async () => {
-    const db = makeDb();
-    for (let i = 1; i <= 3; i += 1) expect(await take(db, 'insight')).toMatchObject({ ok: true, used: i, bucket: 'insight', limit: 3 });
-    expect(await take(db, 'insight')).toMatchObject({ ok: false, used: 3 });
-    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 1 });
-    expect(await take(db, 'assist')).toMatchObject({ ok: true, used: 1 });
+  it('counts the comment the Health screen asks for on its own, by the day, so it cannot use up the messages a person sends', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(300) });
+    for (let i = 1; i <= 8; i += 1) expect(await take(db, 'insight')).toMatchObject({ ok: true, used: i, bucket: 'insight', field: 'insight', period: 'day', limit: 8, day: '2026-10-20' });
+    expect(await take(db, 'insight')).toMatchObject({ ok: false, used: 8 });
+    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', insight: 8 });
+    expect(db.docs.get(MONTH).messages).toBe(300);
+    expect((await take(db, 'coach')).ok).toBe(false);
   });
 
-  it('counts a request that says nothing, or something else, against the Coach', async () => {
+  it('still gives a free person their 3 daily comments, which are not messages they send', async () => {
     const db = makeDb();
+    for (let i = 1; i <= 3; i += 1) expect(await take(db, 'insight')).toMatchObject({ ok: true, used: i, limit: 3, tier: 'free' });
+    expect((await take(db, 'insight')).ok).toBe(false);
+  });
+
+  it('counts a request that says nothing, or something else, against the Coach\'s allowance', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
     await take(db, undefined);
     await take(db, 'banana');
-    expect(db.docs.get('aiUsage/u1_2026-10-20')).toMatchObject({ coach: 2 });
-    expect(db.docs.get('aiUsage/u1_2026-10-20').assist).toBeUndefined();
-  });
-
-  it('gives Pro 12 Coach messages and 8 helper uses, and Legend 25 and 15', async () => {
-    const proDb = makeDb({ 'entitlements/u1': pro, 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: 11, assist: 7, insight: 7 } });
-    expect(await take(proDb, 'coach')).toMatchObject({ ok: true, used: 12, limit: 12, tier: 'pro' });
-    expect((await take(proDb, 'coach')).ok).toBe(false);
-    expect(await take(proDb, 'assist')).toMatchObject({ ok: true, used: 8, limit: 8 });
-    expect((await take(proDb, 'assist')).ok).toBe(false);
-    expect(await take(proDb, 'insight')).toMatchObject({ ok: true, used: 8, limit: 8 });
-    expect((await take(proDb, 'insight')).ok).toBe(false);
-
-    const legendDb = makeDb({ 'entitlements/u1': legend, 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: 24, assist: 14, insight: 14 } });
-    expect(await take(legendDb, 'coach')).toMatchObject({ ok: true, used: 25, limit: 25, tier: 'legend' });
-    expect((await take(legendDb, 'coach')).ok).toBe(false);
-    expect(await take(legendDb, 'assist')).toMatchObject({ ok: true, used: 15, limit: 15 });
-    expect(await take(legendDb, 'insight')).toMatchObject({ ok: true, used: 15, limit: 15 });
+    expect(db.docs.get(MONTH)).toEqual(monthDoc(2));
+    expect(db.docs.get('aiUsage/u1_2026-10-20')).toBeUndefined();
   });
 
   it('uses the limit of the plan the person has when they ask, so an upgrade takes effect at once', async () => {
-    const db = makeDb({ 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: 3 } });
+    const db = makeDb();
     expect((await take(db, 'coach')).ok).toBe(false);
     db.docs.set('entitlements/u1', pro);
-    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 4, limit: 12 });
+    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 1, limit: 300 });
   });
 
-  it('falls back to the free limit when the plan has ended', async () => {
-    const db = makeDb({ 'entitlements/u1': { ...pro, status: 'expired' }, 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: 3 } });
-    expect(await take(db, 'coach')).toMatchObject({ ok: false, tier: 'free', limit: 3 });
+  it('falls back to the free allowance, which is none, when the plan has ended', async () => {
+    const db = makeDb({ 'entitlements/u1': { ...pro, status: 'expired' }, [MONTH]: monthDoc(10) });
+    expect(await take(db, 'coach')).toMatchObject({ ok: false, tier: 'free', limit: 0 });
   });
 
-  it('starts a new count at midnight in New York, and keeps each day\'s count', async () => {
-    const db = makeDb();
-    const late = new Date('2026-10-20T03:30:00.000Z'); // 11:30 PM on the 19th in New York
-    const early = new Date('2026-10-20T04:30:00.000Z'); // 12:30 AM on the 20th
-    for (let i = 0; i < 3; i += 1) await take(db, 'coach', { now: late });
+  it('starts a new count at midnight in New York on the 1st, and keeps each month\'s count', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, 'aiUsage/u1_2026-10': monthDoc(300) });
+    const late = new Date('2026-11-01T03:30:00.000Z'); // 11:30 PM on 31 October in New York
+    const early = new Date('2026-11-01T04:30:00.000Z'); // 12:30 AM on 1 November
     expect((await take(db, 'coach', { now: late })).ok).toBe(false);
-    expect(await take(db, 'coach', { now: early })).toMatchObject({ ok: true, used: 1, day: '2026-10-20' });
-    expect(db.docs.get('aiUsage/u1_2026-10-19').coach).toBe(3);
-    expect(db.docs.get('aiUsage/u1_2026-10-20').coach).toBe(1);
+    expect(await take(db, 'coach', { now: early })).toMatchObject({ ok: true, used: 1, day: '2026-11' });
+    expect(db.docs.get('aiUsage/u1_2026-10').messages).toBe(300);
+    expect(db.docs.get('aiUsage/u1_2026-11')).toEqual({ uid: 'u1', month: '2026-11', messages: 1 });
+  });
+
+  it('counts the same month on every day of it', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
+    await take(db, 'coach', { now: new Date('2026-10-02T15:00:00.000Z') });
+    expect(await take(db, 'coach', { now: new Date('2026-10-29T15:00:00.000Z') })).toMatchObject({ ok: true, used: 2 });
   });
 
   it('counts each person on their own', async () => {
-    const db = makeDb();
-    for (let i = 0; i < 3; i += 1) await take(db, 'coach');
+    const db = makeDb({ 'entitlements/u1': pro, 'entitlements/u2': pro, [MONTH]: monthDoc(300) });
     expect((await take(db, 'coach')).ok).toBe(false);
     expect(await take(db, 'coach', { uid: 'u2' })).toMatchObject({ ok: true, used: 1 });
   });
 
   it('lets exactly the allowance through when many messages arrive at once', async () => {
-    const db = makeDb();
-    const results = await Promise.all(Array.from({ length: 12 }, () => take(db, 'coach')));
-    expect(results.filter((r) => r.ok)).toHaveLength(3);
-    expect(results.filter((r) => !r.ok)).toHaveLength(9);
-    expect(db.docs.get('aiUsage/u1_2026-10-20').coach).toBe(3);
+    const db = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(290) });
+    const results = await Promise.all(Array.from({ length: 25 }, () => take(db, 'coach')));
+    expect(results.filter((r) => r.ok)).toHaveLength(10);
+    expect(results.filter((r) => !r.ok)).toHaveLength(15);
+    expect(db.docs.get(MONTH).messages).toBe(300);
   });
 
   it('reads a damaged count as zero rather than failing, and never as a negative', async () => {
     for (const bad of ['many', -3, null, NaN, {}]) {
-      const db = makeDb({ 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: bad } });
+      const db = makeDb({ 'entitlements/u1': pro, [MONTH]: { uid: 'u1', month: '2026-10', messages: bad } });
       expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 1 });
     }
-    const half = makeDb({ 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', coach: 2.9 } });
+    const half = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(2.9) });
     expect(await take(half, 'coach')).toMatchObject({ ok: true, used: 3 });
   });
 
   it('passes a database failure on, so the request fails instead of getting a free message', async () => {
-    const db = makeDb();
+    const db = makeDb({ 'entitlements/u1': pro });
     db.runTransaction = async () => { throw new Error('unavailable'); };
     await expect(take(db, 'coach')).rejects.toThrow('unavailable');
     const noRead = makeDb();
@@ -267,14 +276,16 @@ describe('takeDailyCap', () => {
     }
   });
 
-  it('counts beside the Coach\'s messages in the same document without touching them', async () => {
-    const db = makeDb();
-    await take(db, 'coach');
+  it('counts beside the daily comments in the same document without touching them, and apart from the month\'s messages', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
+    await take(db, 'insight');
+    await take(db, 'insight');
     await take(db, 'coach');
     await cap(db);
-    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', coach: 2, nutrition: 1 });
+    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', insight: 2, nutrition: 1 });
     for (let i = 0; i < 5; i += 1) await cap(db, { limit: 50 });
-    expect(db.docs.get('aiUsage/u1_2026-10-20').coach).toBe(2);
+    expect(db.docs.get('aiUsage/u1_2026-10-20').insight).toBe(2);
+    expect(db.docs.get(MONTH)).toEqual(monthDoc(1));
   });
 
   it('counts each field on its own', async () => {
@@ -322,70 +333,98 @@ describe('takeDailyCap', () => {
     await expect(cap(db)).rejects.toThrow('unavailable');
   });
 
-  it('can be given back with giveBackAiQuota, using its field as the bucket', async () => {
+  it('can be given back with giveBackAiQuota, using its field', async () => {
     const db = makeDb();
     for (let i = 0; i < 3; i += 1) await cap(db);
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'nutrition', day: '2026-10-20' });
+    await giveBackAiQuota({ db, uid: 'u1', field: 'nutrition', day: '2026-10-20' });
     expect(await cap(db)).toMatchObject({ ok: true, used: 3 });
   });
 });
 
 describe('giveBackAiQuota', () => {
-  it('gives back one message in the bucket it was taken from', async () => {
-    const db = makeDb();
+  const give = (db, r) => giveBackAiQuota({ db, uid: 'u1', field: r.field, day: r.day, fromBonus: r.fromBonus });
+
+  it('gives back one message to the month it was taken from', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
     await take(db, 'coach');
+    const second = await take(db, 'assist');
+    await give(db, second);
+    expect(db.docs.get(MONTH)).toEqual(monthDoc(1));
+  });
+
+  it('gives back one daily comment to its day, and leaves the month\'s messages alone', async () => {
+    const db = makeDb({ 'entitlements/u1': pro });
     await take(db, 'coach');
-    await take(db, 'assist');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', coach: 1, assist: 1 });
+    const comment = await take(db, 'insight');
+    await give(db, comment);
+    expect(db.docs.get('aiUsage/u1_2026-10-20')).toEqual({ uid: 'u1', day: '2026-10-20', insight: 0 });
+    expect(db.docs.get(MONTH).messages).toBe(1);
   });
 
   it('never goes below zero, and does nothing when there is no count', async () => {
-    const db = makeDb();
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    expect(db.docs.size).toBe(0);
-    await take(db, 'coach');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    expect(db.docs.get('aiUsage/u1_2026-10-20').coach).toBe(0);
+    const db = makeDb({ 'entitlements/u1': pro });
+    await giveBackAiQuota({ db, uid: 'u1', field: 'messages', day: '2026-10' });
+    expect(db.docs.size).toBe(1);
+    const r = await take(db, 'coach');
+    await give(db, r);
+    await give(db, r);
+    expect(db.docs.get(MONTH).messages).toBe(0);
   });
 
-  it('leaves another day\'s count alone', async () => {
-    const db = makeDb({ 'aiUsage/u1_2026-10-19': { uid: 'u1', day: '2026-10-19', coach: 3 } });
-    await take(db, 'coach');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    expect(db.docs.get('aiUsage/u1_2026-10-19').coach).toBe(3);
+  it('leaves another month\'s count alone', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, 'aiUsage/u1_2026-09': { uid: 'u1', month: '2026-09', messages: 40 } });
+    const r = await take(db, 'coach');
+    await give(db, r);
+    expect(db.docs.get('aiUsage/u1_2026-09').messages).toBe(40);
   });
 
   it('makes room for another message', async () => {
-    const db = makeDb();
-    for (let i = 0; i < 3; i += 1) await take(db, 'coach');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: 'coach', day: '2026-10-20' });
-    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 3 });
+    const db = makeDb({ 'entitlements/u1': pro, [MONTH]: monthDoc(299) });
+    const last = await take(db, 'coach');
+    expect((await take(db, 'coach')).ok).toBe(false);
+    await give(db, last);
+    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 300 });
   });
 });
 
-// Bonus AI messages from the Premium Pass (functions/src/rewardsWallet.js): they take the place of a message only once the day's own are used up.
+// Bonus AI messages (functions/src/rewardsWallet.js), from message packs and the Premium Pass: they take the place of a message only once the plan's own
+// messages for the month are used up, which on Free is from the first message.
 describe('bonus AI messages', () => {
   const WALLET = 'users/u1/data/premiumRewards';
-  const USAGE = 'aiUsage/u1_2026-10-20';
-  const spent = (extra = {}) => ({ [USAGE]: { uid: 'u1', day: '2026-10-20', coach: 3, ...extra } });
+  const USAGE = MONTH;
+  const spent = (extra = {}) => ({ 'entitlements/u1': pro, [USAGE]: { uid: 'u1', month: '2026-10', messages: 300, ...extra } });
   const bonus = (db) => db.docs.get(WALLET).aiMessages;
+  const give = (db, r) => giveBackAiQuota({ db, uid: 'u1', field: r.field, day: r.day, fromBonus: r.fromBonus });
 
-  it('are not used while the day still has messages left', async () => {
-    const db = makeDb({ [WALLET]: { aiMessages: 5 } });
+  it('are not used while the month still has messages left', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, [WALLET]: { aiMessages: 5 } });
     const r = await take(db, 'coach');
-    expect(r).toMatchObject({ ok: true, used: 1, limit: 3 });
+    expect(r).toMatchObject({ ok: true, used: 1, limit: 300 });
     expect(r.fromBonus).toBeUndefined();
     expect(bonus(db)).toBe(5);
   });
 
-  it('take the place of a message once the day\'s own are used up, and leave the day\'s count where it was', async () => {
+  it('take the place of a message once the month\'s own are used up, and leave the month\'s count where it was', async () => {
     const db = makeDb({ ...spent(), [WALLET]: { aiMessages: 2 } });
     const r = await take(db, 'coach');
-    expect(r).toMatchObject({ ok: true, fromBonus: true, used: 3, limit: 3, bucket: 'coach', day: '2026-10-20' });
+    expect(r).toMatchObject({ ok: true, fromBonus: true, used: 300, limit: 300, bucket: 'coach', day: '2026-10' });
     expect(bonus(db)).toBe(1);
-    expect(db.docs.get(USAGE).coach).toBe(3);
+    expect(db.docs.get(USAGE).messages).toBe(300);
+  });
+
+  it('are what a free person uses from the first message, since Free includes none', async () => {
+    const db = makeDb({ [WALLET]: { aiMessages: 2 } });
+    expect(await take(db, 'coach')).toMatchObject({ ok: true, fromBonus: true, tier: 'free', limit: 0, used: 0 });
+    expect(await take(db, 'assist')).toMatchObject({ ok: true, fromBonus: true });
+    expect(bonus(db)).toBe(0);
+    expect(await take(db, 'coach')).toMatchObject({ ok: false, tier: 'free' });
+    expect(db.docs.has(USAGE)).toBe(false);
+  });
+
+  it('work the same on Legend, once its 750 are used up', async () => {
+    const db = makeDb({ 'entitlements/u1': legend, [USAGE]: monthDoc(750), [WALLET]: { aiMessages: 1 } });
+    expect(await take(db, 'coach')).toMatchObject({ ok: true, fromBonus: true, tier: 'legend', limit: 750 });
+    expect((await take(db, 'coach')).ok).toBe(false);
   });
 
   it('run out one message at a time, and then the request is refused with nothing changed', async () => {
@@ -393,9 +432,9 @@ describe('bonus AI messages', () => {
     expect((await take(db, 'coach')).ok).toBe(true);
     expect((await take(db, 'coach')).ok).toBe(true);
     const third = await take(db, 'coach');
-    expect(third).toMatchObject({ ok: false, used: 3 });
+    expect(third).toMatchObject({ ok: false, used: 300 });
     expect(bonus(db)).toBe(0);
-    expect(db.docs.get(USAGE).coach).toBe(3);
+    expect(db.docs.get(USAGE).messages).toBe(300);
   });
 
   it('are not there for a person with no rewards document, or one with none left', async () => {
@@ -410,12 +449,27 @@ describe('bonus AI messages', () => {
     }
   });
 
-  it('cover the other helpers as well, each bucket by its own allowance', async () => {
-    const db = makeDb({ [USAGE]: { uid: 'u1', day: '2026-10-20', coach: 0, assist: 3 }, [WALLET]: { aiMessages: 1 } });
-    expect(await take(db, 'coach')).toMatchObject({ ok: true, used: 1 });
-    expect(bonus(db)).toBe(1);
+  it('cover the other helpers as well, from the same pool', async () => {
+    const db = makeDb({ ...spent(), [WALLET]: { aiMessages: 1 } });
     expect(await take(db, 'assist')).toMatchObject({ ok: true, fromBonus: true, bucket: 'assist' });
     expect(bonus(db)).toBe(0);
+  });
+
+  it('are not spent on the daily comments, which have their own allowance', async () => {
+    const db = makeDb({ ...spent(), [WALLET]: { aiMessages: 3 } });
+    expect(await take(db, 'insight')).toMatchObject({ ok: true, used: 1, bucket: 'insight' });
+    expect(bonus(db)).toBe(3);
+  });
+
+  it('are not spent on a daily comment even once those are used up, since the app asks for them by itself', async () => {
+    const db = makeDb({
+      ...spent(), 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', insight: 8 }, [WALLET]: { aiMessages: 3 },
+    });
+    expect(await take(db, 'insight')).toMatchObject({ ok: false, used: 8, bucket: 'insight', limit: 8 });
+    expect(bonus(db)).toBe(3);
+    const free = makeDb({ 'aiUsage/u1_2026-10-20': { uid: 'u1', day: '2026-10-20', insight: 3 }, [WALLET]: { aiMessages: 3 } });
+    expect((await take(free, 'insight')).ok).toBe(false);
+    expect(bonus(free)).toBe(3);
   });
 
   it('are the person\'s own: another person\'s bonus messages do not help', async () => {
@@ -437,19 +491,27 @@ describe('bonus AI messages', () => {
     expect(db.docs.get(WALLET)).toEqual({ claims: { 5: { kind: 'aiMessages', amount: 25 } }, aiMessages: 2, scanCredits: 2 });
   });
 
-  it('go back when the request fails, and the day\'s count is not changed by it', async () => {
+  it('go back when the request fails, and the month\'s count is not changed by it', async () => {
     const db = makeDb({ ...spent(), [WALLET]: { aiMessages: 2 } });
     const r = await take(db, 'coach');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: r.bucket, day: r.day, fromBonus: r.fromBonus });
+    await give(db, r);
     expect(bonus(db)).toBe(2);
-    expect(db.docs.get(USAGE).coach).toBe(3);
+    expect(db.docs.get(USAGE).messages).toBe(300);
   });
 
-  it('are not what a message from the day\'s own allowance is given back to', async () => {
+  it('go back to a free person\'s pack, and leave no count behind', async () => {
     const db = makeDb({ [WALLET]: { aiMessages: 2 } });
     const r = await take(db, 'coach');
-    await giveBackAiQuota({ db, uid: 'u1', bucket: r.bucket, day: r.day, fromBonus: r.fromBonus });
-    expect(db.docs.get(USAGE).coach).toBe(0);
+    await give(db, r);
+    expect(bonus(db)).toBe(2);
+    expect(db.docs.has(USAGE)).toBe(false);
+  });
+
+  it('are not what a message from the month\'s own allowance is given back to', async () => {
+    const db = makeDb({ 'entitlements/u1': pro, [WALLET]: { aiMessages: 2 } });
+    const r = await take(db, 'coach');
+    await give(db, r);
+    expect(db.docs.get(USAGE).messages).toBe(0);
     expect(bonus(db)).toBe(2);
   });
 });

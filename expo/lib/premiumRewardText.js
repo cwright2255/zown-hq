@@ -66,7 +66,7 @@ export function outcomeAlert(status, reward) {
   switch (status) {
     case 'claimed': {
       const what = {
-        aiMessages: `${reward.amount} bonus AI messages are added. They are used when your day's own messages run out.`,
+        aiMessages: `${reward.amount} bonus AI messages are added. They are used when your plan's messages for the month run out.`,
         scanCredit: 'Your free body scan is ready. Find it on the Health screen.',
         legendTrial: `Legend is on for ${plural(reward.days, 'day', 'days')}.`,
       }[reward.kind] || 'Your code is waiting under My Rewards.';

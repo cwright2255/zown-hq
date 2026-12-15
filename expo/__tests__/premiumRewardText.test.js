@@ -88,7 +88,7 @@ describe('outcomeAlert', () => {
   it('says what a claim did, by kind', () => {
     expect(outcomeAlert('claimed', premiumRewardAt(5))).toEqual({
       title: '25 Bonus AI Messages Claimed',
-      message: "25 bonus AI messages are added. They are used when your day's own messages run out.",
+      message: "25 bonus AI messages are added. They are used when your plan's messages for the month run out.",
     });
     expect(outcomeAlert('claimed', premiumRewardAt(15)).message).toBe('Your free body scan is ready. Find it on the Health screen.');
     expect(outcomeAlert('claimed', premiumRewardAt(25)).message).toBe('Legend is on for 7 days.');

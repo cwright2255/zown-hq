@@ -117,7 +117,7 @@ describe('with the Premium Pass', () => {
     const utils = render(<BattlePassScreen />);
     await openPremium(utils);
     await claim(utils, 5);
-    expect(alert).toHaveBeenCalledWith('25 Bonus AI Messages Claimed', "25 bonus AI messages are added. They are used when your day's own messages run out.");
+    expect(alert).toHaveBeenCalledWith('25 Bonus AI Messages Claimed', "25 bonus AI messages are added. They are used when your plan's messages for the month run out.");
   });
 
   it('says so when the level has not reached the tier, or the pass is not active on the server', async () => {
