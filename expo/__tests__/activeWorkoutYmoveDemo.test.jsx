@@ -2,7 +2,8 @@
 // other video source (AscendAPI) is the backup when YMove has no match, no video or cannot be reached. Played on the real screen with both lookups replaced.
 // What it cannot say is whether YMove's real answers are matched and played well: docs/DEVICE_CHECKS.md, "Exercise videos from YMove".
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('../src/config/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {} }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -28,9 +29,19 @@ jest.mock('@/services/exerciseDbService', () => ({
   isBodyweightExercise: jest.fn(() => false),
 }));
 jest.mock('@/services/ymoveService', () => ({ findYmoveDemo: jest.fn(async () => null) }));
+// Every video load, by its address: one when a video is put on the screen, and another each time a video on the screen is given a new address, so that a
+// video loaded twice (a box that goes dark while it loads again) can be seen.
+const mockVideoMounts = [];
 jest.mock('expo-av', () => {
+  const ReactLib = require('react');
   const { View } = require('react-native');
-  return { Video: (props) => <View {...props} />, ResizeMode: { CONTAIN: 'contain', COVER: 'cover' } };
+  return {
+    Video: (props) => {
+      ReactLib.useEffect(() => { mockVideoMounts.push(props.source.uri); }, [props.source.uri]);
+      return <View {...props} />;
+    },
+    ResizeMode: { CONTAIN: 'contain', COVER: 'cover' },
+  };
 });
 jest.mock('@/services/wearableService', () => ({ getCurrentReadiness: jest.fn(async () => null) }));
 jest.mock('@/src/services/analytics', () => ({ logWorkoutStarted: jest.fn(), logWorkoutCompleted: jest.fn(), logFirstWorkoutCompleted: jest.fn() }));
@@ -57,6 +68,7 @@ const STORES = [useWorkoutStore, useExpStore, useUserStore, useSettingsStore, us
 const INITIAL = STORES.map((store) => store.getState());
 
 beforeEach(() => {
+  mockVideoMounts.length = 0;
   jest.useFakeTimers();
   STORES.forEach((store, i) => store.setState(INITIAL[i], true));
   findYmoveDemo.mockReset().mockResolvedValue(null);
@@ -160,5 +172,55 @@ describe('the demonstration of the exercise on screen', () => {
     await open();
     const stored = JSON.stringify([useWorkoutStore.getState().workouts, useWorkoutStore.getState().inProgress, useWorkoutStore.getState().completedWorkouts]);
     expect(stored).not.toContain('ymove-press');
+  });
+});
+
+describe('the video of the exercise that comes next', () => {
+  const VIDEO_OF = (name) => ({ videoUrl: `https://cdn.example.com/${name.replace(/ /g, '-')}.mp4`, imageUrl: null });
+
+  it('is loaded behind the one on screen, hidden and held, so that it is there when its set starts', async () => {
+    findYmoveDemo.mockImplementation(async (name) => VIDEO_OF(name));
+    await open();
+    const shown = screen.getByTestId('exercise-demo-video');
+    const ready = screen.getByTestId('exercise-demo-preload');
+    expect(shown.props.source).toEqual({ uri: 'https://cdn.example.com/Overhead-Press.mp4' });
+    expect(shown.props.shouldPlay).toBe(true);
+    expect(ready.props.source).toEqual({ uri: 'https://cdn.example.com/Lateral-Raise.mp4' });
+    expect(ready.props.shouldPlay).toBe(false);
+    expect(ready.props.isMuted).toBe(true);
+    expect(StyleSheet.flatten(ready.props.style).opacity).toBe(0);
+  });
+
+  it('becomes the one on screen when its set starts, without being loaded again (the box does not open on black)', async () => {
+    findYmoveDemo.mockImplementation(async (name) => VIDEO_OF(name));
+    await open();
+    expect(mockVideoMounts).toEqual([
+      'https://cdn.example.com/Overhead-Press.mp4',
+      'https://cdn.example.com/Lateral-Raise.mp4',
+    ]);
+    await act(async () => { fireEvent.press(screen.getByLabelText('Next exercise')); });
+    await settle();
+    expect(screen.getByTestId('exercise-title').props.children).toBe('Lateral Raise');
+    const shown = screen.getByTestId('exercise-demo-video');
+    expect(shown.props.source).toEqual({ uri: 'https://cdn.example.com/Lateral-Raise.mp4' });
+    expect(shown.props.shouldPlay).toBe(true);
+    expect(StyleSheet.flatten(shown.props.style).opacity).toBeUndefined();
+    // The raise was loaded once, as the video held ready, and not again when it became the one shown (the press after it is now the one held ready).
+    expect(mockVideoMounts.filter((u) => u.includes('Lateral-Raise'))).toHaveLength(1);
+    expect(screen.getByTestId('exercise-demo-preload').props.source).toEqual({ uri: 'https://cdn.example.com/Overhead-Press.mp4' });
+  });
+
+  it('is not held ready when the next set is another set of the exercise on screen (its video is the one shown)', async () => {
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [PRESS] }] });
+    findYmoveDemo.mockImplementation(async (name) => VIDEO_OF(name));
+    await open();
+    expect(screen.queryByTestId('exercise-demo-preload')).toBeNull();
+    expect(mockVideoMounts).toEqual(['https://cdn.example.com/Overhead-Press.mp4']);
+  });
+
+  it('is not held ready when it has no video (a picture only, or nothing)', async () => {
+    findYmoveDemo.mockImplementation(async (name) => (name === 'Overhead Press' ? VIDEO_OF(name) : { videoUrl: null, imageUrl: 'https://cdn.example.com/raise.gif' }));
+    await open();
+    expect(screen.queryByTestId('exercise-demo-preload')).toBeNull();
   });
 });

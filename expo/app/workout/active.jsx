@@ -37,11 +37,12 @@ import { goalForLoad, countLowReadinessDays, trustedSets, isOutlierOneRepMax, pr
 import { adjustNextSet, repRangeOf } from '@/lib/setAdjust';
 import {
   buildSteps, roundCount, finishedExercises, exercisesWithStepIn, stepSeconds, isSetExercise, isHold, plannedReps, repProgress, restAfterStep, nudgedRest,
-  REST_NUDGE_SECONDS,
+  upNextLabel, REST_NUDGE_SECONDS,
 } from '@/lib/workoutRounds';
 import { countdownCue, SET_DONE_SECONDS } from '@/lib/workoutCues';
 import { loadVoiceCues, setVoiceCues, voiceCuesOn, cueCount, cueSetDone, cueSetStart, stopCues } from '@/services/workoutCueService';
 import ExerciseDemo from '@/components/ExerciseDemo';
+import RestOverlay from '@/components/RestOverlay';
 import { unitFromSetting, historyIn, targetIn, toPounds, fromPounds, weightText } from '@/lib/weightUnits';
 import { setHitTarget, sessionOutcome } from '@/lib/trainingMeasures';
 import { logWorkoutStarted, logWorkoutCompleted, logFirstWorkoutCompleted } from '@/src/services/analytics';
@@ -453,6 +454,9 @@ export default function ActiveWorkoutScreen() {
     if (!upNext || upNext.id === currentExercise?.id || !currentExercise || !(currentExercise.id in demoMedia)) return;
     lookupDemo(upNext);
   }, [upNext?.id, currentExercise?.id, demoMedia]);
+
+  // The next exercise's video, once it is known and while it is another exercise than the one on screen (a second set of the same exercise has its video already).
+  const preloadNext = upNext && upNext.id !== currentExercise?.id && demoMedia[upNext.id]?.videoUrl ? upNext : null;
 
   const currentMedia = currentExercise ? demoMedia[currentExercise.id] : null;
   const hasDemo = !!(currentMedia && (currentMedia.videoUrl || currentMedia.imageUrl));
@@ -1060,20 +1064,44 @@ export default function ActiveWorkoutScreen() {
             taller than the box is cropped at the top and bottom); the full-screen button shows the whole movement. */}
         <View style={[styles.videoArea, { height: demoHeight(windowHeight) }]} testID="video-area">
           {hasDemo ? (
-            <ExerciseDemo
-              videoUrl={currentMedia.videoUrl}
-              imageUrl={currentMedia.imageUrl}
-              style={StyleSheet.absoluteFillObject}
-              fit="cover"
-              playing={isPlaying && !isResting}
-              onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
-            />
+            [
+              <ExerciseDemo
+                key={currentExercise.id}
+                videoUrl={currentMedia.videoUrl}
+                imageUrl={currentMedia.imageUrl}
+                style={StyleSheet.absoluteFillObject}
+                fit="cover"
+                playing={isPlaying && !isResting}
+                onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
+              />,
+              // The video of the exercise that comes next is loaded behind this one, held on its first frame and hidden (the same video, kept by the
+              // exercise's id, becomes the one on screen when its set starts), so the box never opens on black while a video loads.
+              preloadNext && (
+                <ExerciseDemo
+                  key={preloadNext.id}
+                  testID="exercise-demo-preload"
+                  videoUrl={demoMedia[preloadNext.id].videoUrl}
+                  style={[StyleSheet.absoluteFillObject, styles.demoPreload]}
+                  fit="cover"
+                  playing={false}
+                />
+              ),
+            ]
           ) : (
             <Ionicons name="body-outline" size={80} color="#666" />
           )}
 
           {isCurrentVideoLoading && (
             <ActivityIndicator size="small" color="#FFF" style={styles.videoLoadingSpinner} />
+          )}
+
+          {/* The rest: the seconds left as one big number over the held movement, and what is next (a check first, when the set has just ended) */}
+          {isResting && (
+            <RestOverlay
+              seconds={restLeft}
+              setDone={restTotal - restLeft < SET_DONE_SECONDS}
+              nextLabel={upNextLabel(steps[stepIndex + 1], upNext, currentStep)}
+            />
           )}
 
           {/* Fullscreen button, only enabled once a real demo video is loaded */}
@@ -1682,12 +1710,22 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
   },
+  // Over the video, so a dark pill: white text on its own is lost on the light backgrounds of the clips.
   timerText: {
     fontSize: 14,
     color: '#FFF',
-    fontWeight: '600',
-    minWidth: 38,
-    textAlign: 'right',
+    fontWeight: '700',
+    minWidth: 48,
+    textAlign: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    fontVariant: ['tabular-nums'],
+  },
+  demoPreload: {
+    opacity: 0,
   },
   videoLoadingSpinner: {
     position: 'absolute',

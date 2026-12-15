@@ -3093,7 +3093,7 @@ What it is: the workout screen now flows the way a coach-led timer does. A set e
 **Things this does not do**
 
 - **It has not been run on a phone.** It was played in tests on the real screen with the clock moved forward and the buttons pressed; the voice and the buzz were stood in for, so whether they are heard and felt, and how they sit with music, are for the phone.
-- **The next video can still take a moment to start.** Only the lookup is done ahead. The video itself begins loading when its set starts.
+- **The next video was only looked up ahead, not loaded.** It is loaded ahead now: see "The workout screen, checked against a coach-led timer" below.
 - **The layout is as it was.** The floating buttons still cover the first cards under Next Moves, and the box moves when "Check my form" appears.
 - **The clip is not retimed** to the 3-second rep (same as before).
 - **While you rest, the back button is "10 seconds shorter", not "previous exercise".** Skip the rest first to go back.
@@ -3132,3 +3132,31 @@ The AI messages follow the subscription plan from the setup document. **This is 
 - **The rest of the setup document is not built:** Zown Coins, gear member pricing and early access, the Fit Box, and the Battle Pass tracks by plan do not exist in the app, so none is listed on the Plans screen. The Premium Pass is still its own document and is not part of Pro or Legend. Body scan is still Legend only, and try-on is as it was.
 - **The member price is set in the store**, not in the app: the app only picks which products to show.
 - **Going back.** `git revert` the commit, `eas update`, and deploy `postLLM` again. The monthly `aiUsage` documents left behind do no harm.
+
+## The workout screen, checked against a coach-led timer (15 December 2026)
+
+What it is: a second pass over the workout screen, from a recording of it next to a recording of a coach-led timer. Nothing is moved; four things behave differently. This is an update (`eas update`); no function changes.
+
+**What it does**
+
+- **The voice is heard with the phone's silent switch on.** The recording of the screen had no sound at all: an iPhone says nothing out loud when its silent switch is on unless the app has asked for sound in silent mode, and the app had not. It asks once, when the screen opens, as playback that mixes with the music (the music is not stopped or turned down). The counting (5, 4, 3, 2, 1) and "Set done" are said with the switch on or off. The buzz was never affected.
+- **The box no longer opens on black.** The video of the exercise that comes next is loaded behind the one on screen (hidden, held on its first frame) as soon as it is known. When its set starts it is the one that plays, already loaded. Only the exercise after the one on screen is held, and only when it has a video and is another exercise (a second set of the same exercise has its video already).
+- **The rest is a big number over the video.** While you rest the box shows the seconds left as one large number, with "Up next: Knee Push-Up" under it (for another set of the same exercise, "Up next: Bodyweight Squat, set 2"). For the first 2 seconds after a set it shows a white check in place of the number. The movement that was playing is held under it, dimmed. "Rest" and the bar and the small clock are still there, above it. Nothing under it stops working: the full-screen button, Easy / OK / Hard and the floating buttons all take a tap as before.
+- **The seconds over the video can be read.** The small clock was white text straight on the clip, and on the light backgrounds of the YMove clips (the plank, the squat) it could not be seen. It is white on a dark pill now, with digits of one width so it does not shift as it counts.
+
+**Checking it on the phone**
+
+- [ ] Put the silent switch on (the switch on the side of the phone, orange showing). Run a set: you hear 5, 4, 3, 2, 1 and "Set done". Put it off and run another: the same.
+- [ ] Play music (Spotify or Apple Music) and run a set: the music keeps playing at its own volume, and the voice can be heard with it. If the voice is hard to hear over loud music, tell me: turning the music down while it speaks is possible, but it also turns it down for as long as the video plays, so it was not done.
+- [ ] The first exercise of a workout opens on its video. Let a set end and the rest run out (or skip it with the middle button): the next exercise's box shows its video moving at once, with no black box and no spinner, at least on a good connection.
+- [ ] Skip ahead with the forward arrow two or three times quickly: each next exercise may take a moment, but the one after a rest does not.
+- [ ] A rest: a big white number counts down over the dimmed clip, with "Up next" under it. The first 2 seconds are a check. Tap "Skip rest" (the middle button) and the next set starts. Tap the full-screen button during a rest: it still opens.
+- [ ] The small clock at the bottom right of the box can be read on the plank and on the squat.
+
+**Things this does not do**
+
+- **It has not been run on a phone.** The tests play the real screen with the clock moved forward, a stand-in for the video and a stand-in for the voice. Whether the voice is heard in silent mode, and how it sits with music, are for the phone. The sound setting is the one the app's feed videos already use (`components/PostMedia.jsx`), with the music left playing.
+- **The voice does not turn the music down.** The app's sound mode stays on for as long as the video plays, so turning the music down while the voice speaks would turn it down for the whole set. The voice is mixed over the music instead.
+- **The running screens and the stretch player speak with the same setting still off** (`app/running/active.jsx`, `components/StretchPlayer.jsx`, hiking and off-route voices): with the silent switch on they say nothing, as the workout screen did. They were left as they are, since this pass was the workout screen.
+- **One video is held ready, not all of them.** A slow connection can still show black for a moment on the first exercise, or after a long rest if the phone dropped the held video.
+- **A video that the phone cannot play** still gives way to its picture, or to nothing, as before.

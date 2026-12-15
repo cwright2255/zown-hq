@@ -18,6 +18,11 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light' },
 }));
 
+jest.mock('expo-av', () => ({
+  Audio: { setAudioModeAsync: jest.fn(async () => undefined) },
+  InterruptionModeIOS: { MixWithOthers: 0, DoNotMix: 1, DuckOthers: 2 },
+}));
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
@@ -106,5 +111,69 @@ describe('the choice of voice', () => {
   it('is only ever on or off: anything but true turns it off', async () => {
     await setVoiceCues('yes');
     expect(voiceCuesOn()).toBe(false);
+  });
+});
+
+// The module keeps whether it has asked the phone for sound in silent mode, so each of these starts from a fresh one.
+function freshService() {
+  let service;
+  let Audio;
+  let SpeechNow;
+  jest.isolateModules(() => {
+    service = require('../services/workoutCueService');
+    Audio = require('expo-av').Audio;
+    SpeechNow = require('expo-speech');
+  });
+  return { service, Audio, Speech: SpeechNow };
+}
+const flush = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
+
+describe('sound in silent mode', () => {
+  it('is asked for when the voice choice is read (the screen does that when it opens): playback that mixes with the music, in silent mode', async () => {
+    const { service, Audio } = freshService();
+    await service.loadVoiceCues();
+    expect(Audio.setAudioModeAsync).toHaveBeenCalledTimes(1);
+    expect(Audio.setAudioModeAsync).toHaveBeenCalledWith(expect.objectContaining({
+      playsInSilentModeIOS: true,
+      interruptionModeIOS: 0, // mixes with the music: it never stops or quiets what the person is playing
+      staysActiveInBackground: false,
+    }));
+  });
+
+  it('is asked for once, however many cues are said', async () => {
+    const { service, Audio } = freshService();
+    await service.loadVoiceCues();
+    service.cueCount(3);
+    service.cueCount(2);
+    service.cueSetDone();
+    await flush();
+    expect(Audio.setAudioModeAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked for by the first cue when the choice was never read, and the cue is still said at once', async () => {
+    const { service, Audio, Speech: Voice } = freshService();
+    service.cueCount(5);
+    expect(Voice.speak).toHaveBeenCalledWith('5', expect.any(Object)); // not held up for the request
+    await flush();
+    expect(Audio.setAudioModeAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked for again by the next cue when the phone would not do it, and the voice is said all the same', async () => {
+    const { service, Audio, Speech: Voice } = freshService();
+    Audio.setAudioModeAsync.mockRejectedValueOnce(new Error('no'));
+    await service.loadVoiceCues();
+    await flush();
+    service.cueCount(4);
+    await flush();
+    expect(Voice.speak).toHaveBeenCalledWith('4', expect.any(Object));
+    expect(Audio.setAudioModeAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not asked for while the voice is off (nothing is said, so nothing needs the sound)', async () => {
+    const { service, Audio } = freshService();
+    await service.setVoiceCues(false);
+    service.cueCount(3);
+    await flush();
+    expect(Audio.setAudioModeAsync).not.toHaveBeenCalled();
   });
 });

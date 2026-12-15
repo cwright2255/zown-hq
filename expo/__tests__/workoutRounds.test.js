@@ -1,6 +1,6 @@
 import {
   buildSteps, roundCount, lastStepOfEach, finishedExercises, exercisesWithStepIn, stepSeconds, isSetExercise, SECONDS_PER_REP, repProgress, restSecondsFor, REST_SECONDS,
-  holdSecondsOf, isHold, plannedReps, restAfterStep, nudgedRest, MOST_REST_SECONDS, REST_NUDGE_SECONDS,
+  holdSecondsOf, isHold, plannedReps, restAfterStep, nudgedRest, MOST_REST_SECONDS, REST_NUDGE_SECONDS, upNextLabel,
 } from '../lib/workoutRounds';
 
 const lift = (name, sets = 3, reps = 10) => ({ id: name, name, sets, reps });
@@ -291,5 +291,33 @@ describe('nudgedRest: the rest made shorter or longer', () => {
   it('is 0 or less when the rest is made shorter than what is left, which is the rest being over', () => {
     expect(nudgedRest(10, -10)).toBe(0);
     expect(nudgedRest(4, -10)).toBeLessThanOrEqual(0);
+  });
+});
+
+describe('upNextLabel: what the rest says comes next', () => {
+  const squat = { name: 'Bodyweight Squat' };
+  const pushUp = { name: 'Knee Push-Up' };
+  const onScreen = { exerciseIndex: 0, setIndex: 0, round: 1, timed: false };
+
+  it('is the name of the next exercise', () => {
+    expect(upNextLabel({ exerciseIndex: 1, setIndex: 0, round: 1, timed: false }, pushUp, onScreen)).toBe('Knee Push-Up');
+  });
+
+  it('adds the set (counted from 1) when it is another set of the exercise on screen', () => {
+    expect(upNextLabel({ exerciseIndex: 0, setIndex: 1, round: 2, timed: false }, squat, onScreen)).toBe('Bodyweight Squat, set 2');
+  });
+
+  it('is only the name for a timed exercise, which has the one step', () => {
+    expect(upNextLabel({ exerciseIndex: 0, setIndex: 0, round: 1, timed: true }, squat, onScreen)).toBe('Bodyweight Squat');
+  });
+
+  it('is nothing when there is no next step or the exercise has no name', () => {
+    expect(upNextLabel(undefined, squat, onScreen)).toBeNull();
+    expect(upNextLabel(onScreen, { name: '  ' }, onScreen)).toBeNull();
+    expect(upNextLabel(onScreen, null, onScreen)).toBeNull();
+  });
+
+  it('is the name alone when the exercise on screen is not known', () => {
+    expect(upNextLabel({ exerciseIndex: 0, setIndex: 1, round: 2, timed: false }, squat, undefined)).toBe('Bodyweight Squat');
   });
 });

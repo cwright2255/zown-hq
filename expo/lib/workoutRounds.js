@@ -170,3 +170,14 @@ export const REST_NUDGE_SECONDS = 10;
 export function nudgedRest(left, delta) {
   return Math.min(MOST_REST_SECONDS, Math.round(Number(left) + Number(delta)));
 }
+
+/**
+ * What the rest says comes next: the name of the exercise of `next` (a step), and for another set of the exercise on screen ("Bodyweight Squat, set 2") the set
+ * too, since the name alone would say nothing new. null when there is no step or no name to say.
+ */
+export function upNextLabel(next, nextExercise, current) {
+  const name = typeof nextExercise?.name === 'string' ? nextExercise.name.trim() : '';
+  if (!next || !name) return null;
+  const sameExercise = !!current && next.exerciseIndex === current.exerciseIndex;
+  return sameExercise && !next.timed ? `${name}, set ${next.setIndex + 1}` : name;
+}

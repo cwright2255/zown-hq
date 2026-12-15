@@ -362,3 +362,20 @@ describe('what is in view without scrolling', () => {
     expect(r.withLink - demoHeight(852) + 380).toBeGreaterThan(r.pillTop);
   });
 });
+
+describe('the seconds over the video', () => {
+  it('are white on a dark pill, so that they can be read over the light backgrounds of the clips', async () => {
+    await open();
+    const s = idStyle('pace-clock');
+    expect(s.color).toBe('#FFF');
+    expect(s.backgroundColor).toBe('rgba(0,0,0,0.55)');
+    expect(s.paddingHorizontal).toBeGreaterThanOrEqual(8);
+    expect(s.borderRadius).toBeGreaterThanOrEqual(12);
+  });
+
+  it('keep their width as the numbers change (same width for every digit), so the bar does not shift', async () => {
+    await open();
+    expect(idStyle('pace-clock').fontVariant).toEqual(['tabular-nums']);
+    expect(idStyle('pace-clock').minWidth).toBeGreaterThanOrEqual(48);
+  });
+});

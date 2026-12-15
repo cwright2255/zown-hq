@@ -54,6 +54,14 @@ describe('the exercise demo', () => {
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
+  it('takes its own test id, so that the one held ready behind the one on screen can be told apart', () => {
+    const { rerender } = render(<ExerciseDemo videoUrl={VIDEO} testID="exercise-demo-preload" />);
+    expect(screen.getByTestId('exercise-demo-preload').props.source).toEqual({ uri: VIDEO });
+    expect(screen.queryByTestId('exercise-demo-video')).toBeNull();
+    rerender(<ExerciseDemo imageUrl={IMAGE} testID="exercise-demo-preload" />);
+    expect(screen.getByTestId('exercise-demo-preload-image').props.source).toEqual({ uri: IMAGE });
+  });
+
   it('draws nothing when it has neither', () => {
     render(<ExerciseDemo />);
     expect(screen.queryByTestId('exercise-demo-video')).toBeNull();

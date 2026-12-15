@@ -560,6 +560,41 @@ describe('the set is paced a rep at a time, at 3 seconds a rep', () => {
 });
 
 describe('the rest after a set', () => {
+  it('shows the rest over the video: a check first, then the seconds left as one big number, with the exercise that is next', async () => {
+    await open();
+    expect(screen.queryByTestId('rest-overlay')).toBeNull(); // a set that is running has none
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(screen.getByTestId('rest-check')).toBeTruthy();
+    expect(screen.queryByTestId('rest-seconds')).toBeNull();
+    expect(screen.getByTestId('rest-next').props.children).toBe('Up next: Incline Dumbbell Press');
+    await seconds(2);
+    expect(screen.queryByTestId('rest-check')).toBeNull();
+    const big = () => [].concat(screen.getByTestId('rest-seconds').props.children).join('');
+    expect(big()).toBe('73'); // 75 seconds of rest, 2 gone
+    await seconds(5);
+    expect(big()).toBe('68');
+    await center(); // skips the rest
+    expect(screen.queryByTestId('rest-overlay')).toBeNull();
+    expect(title()).toBe('Incline Dumbbell Press');
+  });
+
+  it('says the next set of the same exercise when that is what comes next, as the name alone would say nothing new', async () => {
+    useWorkoutStore.setState({ workouts: [{ ...WORKOUT, exercises: [PRESS] }] });
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(screen.getByTestId('rest-next').props.children).toBe('Up next: Overhead Press, set 2');
+  });
+
+  it('is over the video, under its label and bar, and lets every touch through to the buttons', async () => {
+    await open();
+    await rate('OK', { weight: 40, reps: 10 });
+    expect(screen.getByTestId('rest-overlay').props.pointerEvents).toBe('none');
+    // The label ("Rest") and the clock and bar are still there, drawn after the overlay, so over it.
+    expect(label()).toBe('Set done');
+    expect(screen.getByTestId('pace-bar')).toBeTruthy();
+    expect(screen.getByTestId('pace-clock')).toBeTruthy();
+  });
+
   it('begins on the set when it is rated: the set stays up, with what was logged, and says it is done before it says rest', async () => {
     await open();
     await rate('OK', { weight: 40, reps: 10 });
