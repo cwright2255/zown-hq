@@ -8,13 +8,17 @@
 //   export YMOVE_API_KEY="ym_..."
 //   node scripts/ymoveFoodCheck.js
 // Options: --only=usage|foods|barcodes|recipes (one section), --limit=10 (the first 10 foods), --foods="oatmeal,tuna salad", --barcodes="041631000564,3017620422003",
-// --recipes="lasagna,curry", --country=US (lets YMove favour that country's packaged products).
+// --recipes="lasagna,curry", --country=US (lets YMove favour that country's packaged products), --source=usda|openfoodfacts (foods from that source only),
+// --pace=300 (milliseconds between requests).
+// YMove refuses requests that come too fast (429). The check asks one at a time, pauses between requests, and waits as long as YMove asks before asking again;
+// the last lines say how often that happened and what YMove said about its limit.
 import {
   searchYmoveFoods, lookupYmoveBarcode, searchYmoveRecipes, getYmoveRecipe, getYmoveUsage,
 } from '../src/ymoveNutrition.js';
 import {
-  DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, runAll, formatFoods, formatBarcodes, formatRecipes, formatUsage,
+  DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, runAll, formatFoods, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
 } from './ymoveFoodReport.js';
+import { makePatientFetch } from './ymovePatientFetch.js';
 
 const apiKey = process.env.YMOVE_API_KEY;
 if (!apiKey) {
@@ -23,7 +27,7 @@ if (!apiKey) {
 }
 
 const SECTIONS = ['usage', 'foods', 'barcodes', 'recipes'];
-const options = { only: null, limit: 0, foods: [], barcodes: [], recipes: [], country: '' };
+const options = { only: null, limit: 0, foods: [], barcodes: [], recipes: [], country: '', source: '', pace: 300 };
 const list = (v) => v.split(',').map((n) => n.trim()).filter(Boolean);
 for (const arg of process.argv.slice(2)) {
   const [name, value] = arg.split(/=(.*)/s);
@@ -33,6 +37,8 @@ for (const arg of process.argv.slice(2)) {
   else if (name === '--barcodes' && value) options.barcodes = list(value);
   else if (name === '--recipes' && value) options.recipes = list(value);
   else if (name === '--country' && /^[A-Za-z]{2}$/.test(value || '')) options.country = value.toUpperCase();
+  else if (name === '--source' && ['usda', 'openfoodfacts'].includes(value)) options.source = value;
+  else if (name === '--pace' && /^\d{1,4}$/.test(value || '')) options.pace = Number(value);
   else {
     console.error(`Unknown option: ${arg}`);
     process.exit(2);
@@ -40,28 +46,34 @@ for (const arg of process.argv.slice(2)) {
 }
 const wants = (section) => !options.only || options.only === section;
 const out = (lines) => { lines.forEach((l) => console.log(l)); console.log(''); };
+const patient = makePatientFetch({ paceMs: options.pace });
+const fetchFn = patient.fetch;
 
-if (wants('usage')) out(formatUsage(await getYmoveUsage({ apiKey })));
+if (wants('usage')) out(formatUsage(await getYmoveUsage({ apiKey, fetchFn })));
 
 if (wants('foods')) {
   let queries = options.foods.length > 0 ? options.foods : DEFAULT_FOODS;
   if (options.limit > 0) queries = queries.slice(0, options.limit);
   console.log(`Asking YMove's food search about ${queries.length} foods...`);
-  const results = await runAll({ items: queries, task: (query) => searchYmoveFoods({ query, apiKey, pageSize: 10, country: options.country }) });
+  const results = await runAll({
+    items: queries, concurrency: 1, task: (query) => searchYmoveFoods({ query, apiKey, pageSize: 10, country: options.country, source: options.source, fetchFn }),
+  });
   out(formatFoods(results));
 }
 
 if (wants('barcodes')) {
   const codes = options.barcodes.length > 0 ? options.barcodes : DEFAULT_BARCODES;
   console.log(`Looking up ${codes.length} barcodes...`);
-  out(formatBarcodes(await runAll({ items: codes, task: (code) => lookupYmoveBarcode({ code, apiKey, country: options.country }) })));
+  out(formatBarcodes(await runAll({ items: codes, concurrency: 1, task: (code) => lookupYmoveBarcode({ code, apiKey, country: options.country, fetchFn }) })));
 }
 
 if (wants('recipes')) {
   const searches = options.recipes.length > 0 ? options.recipes.map((q) => ({ label: q, query: q })) : DEFAULT_RECIPE_SEARCHES;
   console.log(`Searching YMove's recipes ${searches.length} ways...`);
-  const results = await runAll({ items: searches, task: (s) => searchYmoveRecipes({ query: s.query, filters: s.filters, apiKey, pageSize: 10 }) });
+  const results = await runAll({ items: searches, concurrency: 1, task: (s) => searchYmoveRecipes({ query: s.query, filters: s.filters, apiKey, pageSize: 10, fetchFn }) });
   const first = results.find((r) => r.asked && r.value.items[0]?.id !== undefined);
-  const detail = first ? await getYmoveRecipe({ id: first.value.items[0].id, apiKey }) : null;
+  const detail = first ? await getYmoveRecipe({ id: first.value.items[0].id, apiKey, fetchFn }) : null;
   out(formatRecipes(results, detail));
 }
+
+out(formatRateLimit(patient.stats));

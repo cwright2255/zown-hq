@@ -98,6 +98,7 @@ export function formatFoods(results, { shown = 3 } = {}) {
     const without = (name) => tops.filter((f) => num(f[name]) === null).length;
     lines.push(`  First results missing a figure (of ${tops.length}): ${RATING_FIGURES.map((n) => `${n} ${without(n)}`).join(', ')}.`);
     lines.push('  The app rates a food on sodium and saturated fat as well, so those two matter most.');
+    lines.push(`  ${bySource(asked.flatMap((r) => r.value.items.slice(0, shown)))}`);
   }
   for (const r of results) {
     lines.push('');
@@ -106,10 +107,29 @@ export function formatFoods(results, { shown = 3 } = {}) {
       continue;
     }
     lines.push(`> ${r.item}  (${r.value.total} foods)`);
-    r.value.items.slice(0, shown).forEach((food) => lines.push(`    ${describeFood(food)}`));
+    r.value.items.slice(0, shown).forEach((food) => lines.push(`    ${describeFood(food)}${missingNote(food)}`));
     if (r.value.items.length === 0) lines.push('    nothing');
   }
   return lines;
+}
+
+const missingNote = (food) => (missingFigures(food).length ? `  (missing: ${missingFigures(food).join(', ')})` : '');
+
+/** One line on the foods shown, by where YMove got them (staple, usda, openfoodfacts): how many, and how many send sodium, saturated fat and all eight figures. */
+function bySource(foods) {
+  const groups = new Map();
+  for (const food of foods) {
+    const name = food?.source || '?';
+    const g = groups.get(name) || { n: 0, sodium: 0, saturatedFat: 0, all: 0 };
+    g.n += 1;
+    if (num(food?.sodium) !== null) g.sodium += 1;
+    if (num(food?.saturatedFat) !== null) g.saturatedFat += 1;
+    if (missingFigures(food).length === 0) g.all += 1;
+    groups.set(name, g);
+  }
+  const parts = [...groups.entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
+    .map(([name, g]) => `${name} ${g.n} (sodium ${g.sodium}, saturated fat ${g.saturatedFat}, all eight ${g.all})`);
+  return `By source, over the ${foods.length} foods shown below: ${parts.join('; ')}.`;
 }
 
 /** The barcode section. */
@@ -156,4 +176,23 @@ export function formatUsage(usage) {
   if (!usage) return ['USAGE: YMove did not answer.'];
   const clean = JSON.stringify(usage, (key, value) => (typeof value === 'string' && /^ym_/i.test(value) ? '(left out)' : value), 2);
   return ['USAGE (what YMove says about the account):', ...clean.split('\n').map((l) => `  ${l}`)];
+}
+
+/** The limit section: what YMove said about how fast it may be asked (it publishes no number), from the stats of ymovePatientFetch.js. */
+export function formatRateLimit(stats) {
+  if (!stats || !stats.requests) return [];
+  const redact = (text) => String(text).replace(/ym_[A-Za-z0-9_]+/g, '(left out)');
+  if (!stats.limited) return [`RATE LIMIT: YMove did not refuse any of the ${stats.requests} requests (about ${stats.paceMs} ms apart).`];
+  const asked = stats.askedFor.map((v) => (v === null ? 'nothing' : `${v} s`)).join(', ');
+  const lines = [
+    `RATE LIMIT: YMove said "too many requests" (429) ${stats.limited} times in ${stats.requests} requests, about ${stats.paceMs} ms apart. The check waited ${stats.waitedSec} s in all.`,
+    `  Retry-After, each time: ${asked}.`,
+  ];
+  if (stats.tooLong) lines.push(`  One was longer than the ${stats.maxWaitSec} s the check waits, so that request was given up on.`);
+  const names = Object.keys(stats.headers || {});
+  lines.push(names.length
+    ? `  Headers about limits on the first refusal: ${names.map((n) => `${n}=${redact(stats.headers[n])}`).join(', ')}.`
+    : '  The first refusal had no headers about limits.');
+  if (stats.body) lines.push(`  Its words: ${redact(stats.body)}`);
+  return lines;
 }

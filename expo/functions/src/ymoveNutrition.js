@@ -26,9 +26,14 @@ function pageOf(json) {
   return { items: list, total: Number.isFinite(total) ? total : list.length };
 }
 
-/** A page of foods for a search term: { items, total }, or null. `country` ("US") lets YMove favour that country's packaged products. */
-export async function searchYmoveFoods({ query, apiKey, pageSize = 20, country, fetchFn = fetch }) {
-  const url = `${YMOVE_BASE_URL}/foods?query=${enc(query)}&pageSize=${pageSize}${country ? `&country=${enc(country)}` : ''}`;
+const FOOD_SOURCES = ['usda', 'openfoodfacts'];
+
+/**
+ * A page of foods for a search term: { items, total }, or null. `country` ("US") lets YMove favour that country's packaged products; `source` ("usda" or
+ * "openfoodfacts") asks for foods from that one source (any other value is left out, which means all of them, including YMove's own short list of staples).
+ */
+export async function searchYmoveFoods({ query, apiKey, pageSize = 20, country, source, fetchFn = fetch }) {
+  const url = `${YMOVE_BASE_URL}/foods?query=${enc(query)}&pageSize=${pageSize}${country ? `&country=${enc(country)}` : ''}${FOOD_SOURCES.includes(source) ? `&source=${source}` : ''}`;
   return pageOf(await getJson({ fetchFn, apiKey, url, label: 'food search', tag: TAG }));
 }
 

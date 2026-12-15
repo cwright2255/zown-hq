@@ -2949,8 +2949,9 @@ YMove's Pro plan has a food search, a barcode lookup and a recipe search, and th
 1. Get the new code on your computer: apply the patch and `git push`, as for the others. This is a check, not a change to the app, so there is no `eas update` and no function to deploy.
 2. In the terminal, `cd functions` from `expo/`, then put the key in this terminal (it is printed nowhere and goes only to YMove): `export YMOVE_API_KEY="ym_..."`
 3. First the plan: `node scripts/ymoveFoodCheck.js --only=usage`. It prints what YMove says about the account. Look for the plan's name (Trial or Pro), `monthlyExercisesUsed` against `monthlyExerciseLimit`, and the video minutes. A trial has a lower limit and watermarked videos, and the 7 days may be running.
-4. Then everything: `node scripts/ymoveFoodCheck.js`. It asks about 40 everyday foods, 4 barcodes and 7 recipe searches, and opens one recipe whole. It takes about a minute. Paste the whole output back.
-5. For one part or other words: `--only=foods`, `--only=barcodes` or `--only=recipes`; `--limit=10` (the first 10 foods); `--foods="oatmeal,tuna salad"`; `--barcodes="041631000564"`; `--recipes="lasagna,curry"`; `--country=US` (YMove favours that country's packaged products).
+4. Then everything: `node scripts/ymoveFoodCheck.js`. It asks about 40 everyday foods, 4 barcodes and 7 recipe searches, and opens one recipe whole. It asks one request at a time, 300 milliseconds apart, and when YMove answers 429 ("too many requests") it waits as long as YMove's Retry-After says and asks again, so it takes a minute or two. Paste the whole output back.
+5. Foods from USDA only: `node scripts/ymoveFoodCheck.js --only=foods --source=usda` (or `--source=openfoodfacts`). Without `--source` YMove mixes its own short list of staple foods, USDA and Open Food Facts.
+6. For one part or other words: `--only=foods`, `--only=barcodes` or `--only=recipes`; `--limit=10` (the first 10 foods); `--foods="oatmeal,tuna salad"`; `--barcodes="041631000564"`; `--recipes="lasagna,curry"`; `--country=US` (YMove favours that country's packaged products); `--pace=1000` (milliseconds between requests, 300 if left out).
 
 **What to look for in the output**
 
@@ -2962,6 +2963,8 @@ YMove's Pro plan has a food search, a barcode lookup and a recipe search, and th
 - [ ] **RECIPES**: how many recipes YMove has for each search, the figures per serving, a time and a picture. "chicken", "salad" and "smoothie" should have many; "vegan dinner" and "under 400 calories lunch" show whether the filters work.
 - [ ] **One recipe whole**: its ingredients, how many have a weight in grams, and its steps. The app's recipe page needs ingredients with amounts and numbered steps.
 - [ ] **USAGE** again at the end of a full run: the exercise count has not moved.
+- [ ] **RATE LIMIT** (the last lines): whether YMove refused any request, how often, what Retry-After asked for, and the headers and words of the first refusal. YMove's pages give no number, so this is where one would show. The key is shared by everyone who uses the app, so a limit that is reached by one person's check is a limit the app has to live with.
+- [ ] **By source** (in the FOODS part): how many of the foods shown come from each source, and how many of them send sodium, saturated fat and all eight figures.
 
 **Things this does not do**
 
@@ -2969,3 +2972,13 @@ YMove's Pro plan has a food search, a barcode lookup and a recipe search, and th
 - **It has never been run against YMove's food and recipe data.** My workspace cannot reach YMove, so the check was written from YMove's own documentation and tested against copies of what it says YMove returns. The first real run is yours.
 - **YMove has no recipe from a web link and no "cook with what I have" search.** The app's link import and its ingredient search use Spoonacular. Those two have no YMove equivalent and are a decision for after this check.
 - **Terms.** Whether YMove lets the app keep a copy of a food it sent (the app would otherwise ask YMove for it every time) is not clear on the plan's page. Its barcode page says no attribution is needed and that results may be cached; the Pro plan's terms were not read.
+
+#### After the first real run of the food check (15 December 2026)
+
+- **The account is on a trial.** `plan` is "pro" and `status` is "trial", ending 22 December 2026, and the limit is 100 exercises in 30 days, not the 350 of the paid plan. 25,000 video minutes and 25 posture analyses are included. `monthlyExercisesUsed` was 0, so no workout video had been asked for yet.
+- **YMove refused requests that came too fast.** The first run asked three at a time and, after about ten requests, got 429 for most of the foods and all of the recipe searches: 7 of 40 foods, 4 of 4 barcodes and 0 of 7 recipe searches were answered. YMove's documentation gives no limit and says only to wait for the Retry-After header when there is one. The check now asks one at a time, pauses between requests, waits as asked and reports what YMove said (see RATE LIMIT above). The first run showed nothing more about the limit, because the check did not print the headers.
+- **Every food search put one of YMove's own "staple" entries first**, and each of them lacks fiber, sugar, sodium and saturated fat (7 of 7). The second and third results came from USDA and Open Food Facts. A food cannot get a star rating from a staple entry alone.
+- **A staple entry's figures cannot be taken as per 100 g.** "Banana" says 100 g and 105 kcal, and "Apple" 100 g and 95 kcal, which look like the figures for one medium fruit (the USDA results in the same output give 89 and 52 per 100 g). "Greek Yogurt" says 13 kcal for 100 g, where an Open Food Facts yogurt in the same output says 52.
+- **Open Food Facts entries can be wrong as well.** "Apple (Gerber)" came back as 600 kcal with no protein and fat and 100 g of carbohydrate; a "Brown rice" entry had 0 protein and 0 fat.
+- **Barcodes: 4 of 4 found.** Nutella, Coca-Cola and a packaged noodle kit came with names, brands and serving sizes, and with sodium and saturated fat. The fourth, 041631000564, came back as "Product 041631000564", 100 g, 0 kcal and zeros everywhere: found, but empty. A move to YMove has to treat a product with no calories as not found.
+- **Not yet seen:** the recipes, how the USDA-only list looks (`--source=usda`), and how YMove's limit works.

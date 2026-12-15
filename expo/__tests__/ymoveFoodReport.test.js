@@ -2,7 +2,7 @@
 // the app's food search, barcode scan and recipes are moved to YMove, what YMove really sends for foods people log and scan.
 import {
   DEFAULT_FOODS, DEFAULT_BARCODES, DEFAULT_RECIPE_SEARCHES, RATING_FIGURES, per100g, describeFood, missingFigures, runAll,
-  formatFoods, formatBarcodes, formatRecipes, formatUsage,
+  formatFoods, formatBarcodes, formatRecipes, formatUsage, formatRateLimit,
 } from '../functions/scripts/ymoveFoodReport';
 
 const chicken = {
@@ -134,6 +134,29 @@ describe('the foods report', () => {
     expect(text).toContain('> zzzz  (0 foods)\n    nothing');
   });
 
+  it('says for each food shown which figures it lacks', () => {
+    const text = formatFoods([
+      answered('banana', [{ ...chicken, displayName: 'Banana', sodium: null, saturatedFat: null, source: 'staple' }, { ...chicken, displayName: 'Bananas (raw)' }]),
+    ]).join('\n');
+    expect(text).toContain('    Banana | 100g');
+    expect(text).toMatch(/Banana \|.*\| staple {2}\(missing: sodium, saturatedFat\)/);
+    expect(text).not.toMatch(/Bananas \(raw\)[^\n]*missing/);
+  });
+
+  it('tallies the foods shown by source (the most first, then by name): how many send sodium, saturated fat and all eight figures', () => {
+    const staple = { ...chicken, source: 'staple', fiber: null, sugar: null, sodium: null, saturatedFat: null };
+    const lines = formatFoods([
+      answered('a', [staple, chicken, { ...chicken, id: 'x', saturatedFat: null, source: 'openfoodfacts' }]),
+      answered('b', [{ ...staple, id: 's2' }, chicken, { ...chicken, id: 'y', sodium: null, source: 'openfoodfacts' }, { ...chicken, id: 'z' }]),
+    ]);
+    expect(lines).toContain('  By source, over the 6 foods shown below: openfoodfacts 2 (sodium 1, saturated fat 1, all eight 0); staple 2 (sodium 0, saturated fat 0, all eight 0); usda 2 (sodium 2, saturated fat 2, all eight 2).');
+  });
+
+  it('counts only the foods that are shown (the first three of each search) in the tally, and a food with no source as "?"', () => {
+    const lines = formatFoods([answered('a', [chicken, chicken, { ...chicken, source: undefined }, { ...chicken, source: 'openfoodfacts' }])]);
+    expect(lines.find((l) => l.includes('By source'))).toBe('  By source, over the 3 foods shown below: usda 2 (sodium 2, saturated fat 2, all eight 2); ? 1 (sodium 1, saturated fat 1, all eight 1).');
+  });
+
   it('says plainly when nothing was answered, and which searches were not asked', () => {
     const none = formatFoods([{ item: 'a', asked: false }, { item: 'b', asked: false }]);
     expect(none[0]).toBe('FOODS: 0 of 2 searches answered.');
@@ -198,5 +221,45 @@ describe('the usage report', () => {
 
   it('says so when YMove did not answer', () => {
     expect(formatUsage(null)).toEqual(['USAGE: YMove did not answer.']);
+  });
+});
+
+describe('the rate limit report', () => {
+  const base = { requests: 53, limited: 0, waitedSec: 0, paceMs: 300, maxWaitSec: 60, askedFor: [], headers: null, body: null, tooLong: false };
+
+  it('is nothing when nothing was asked', () => {
+    expect(formatRateLimit(null)).toEqual([]);
+    expect(formatRateLimit({ ...base, requests: 0 })).toEqual([]);
+  });
+
+  it('says YMove did not refuse anything, with how many requests and how far apart', () => {
+    expect(formatRateLimit(base)).toEqual(['RATE LIMIT: YMove did not refuse any of the 53 requests (about 300 ms apart).']);
+  });
+
+  it('says how often YMove refused, how long the check waited, what Retry-After asked each time, and the headers and words of the first refusal', () => {
+    const lines = formatRateLimit({
+      ...base, limited: 3, waitedSec: 12, askedFor: [5, null, 7], headers: { 'retry-after': '5', 'x-ratelimit-limit': '10' }, body: '{"error":"Too many requests"}',
+    });
+    expect(lines).toEqual([
+      'RATE LIMIT: YMove said "too many requests" (429) 3 times in 53 requests, about 300 ms apart. The check waited 12 s in all.',
+      '  Retry-After, each time: 5 s, nothing, 7 s.',
+      '  Headers about limits on the first refusal: retry-after=5, x-ratelimit-limit=10.',
+      '  Its words: {"error":"Too many requests"}',
+    ]);
+  });
+
+  it('says when the first refusal had no headers about limits and no words, and when a wait was too long', () => {
+    const lines = formatRateLimit({ ...base, limited: 1, askedFor: [3600], headers: {}, body: '', tooLong: true });
+    expect(lines).toContain('  The first refusal had no headers about limits.');
+    expect(lines).toContain('  One was longer than the 60 s the check waits, so that request was given up on.');
+    expect(lines.join('\n')).not.toContain('Its words');
+  });
+
+  it('leaves out anything that looks like a key', () => {
+    const text = formatRateLimit({ ...base, limited: 1, askedFor: [1], headers: { 'x-ratelimit-key': 'ym_abc123_DEF' }, body: 'bad key ym_secretvalue99' }).join('\n');
+    expect(text).not.toContain('ym_abc123_DEF');
+    expect(text).not.toContain('ym_secretvalue99');
+    expect(text).toContain('x-ratelimit-key=(left out).');
+    expect(text).toContain('bad key (left out)');
   });
 });

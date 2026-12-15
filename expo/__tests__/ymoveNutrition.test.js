@@ -34,6 +34,21 @@ describe('searching foods', () => {
     expect(asked(fetchFn).url).toBe(`${YMOVE_BASE_URL}/foods?query=milk&pageSize=5&country=US`);
   });
 
+  it('can ask for the foods of one source, and leaves out any other value, which means all of them', async () => {
+    const fetchFn = jest.fn(async () => json({ data: [] }));
+    await searchYmoveFoods({ query: 'milk', apiKey: KEY, source: 'usda', fetchFn });
+    expect(asked(fetchFn).url).toBe(`${YMOVE_BASE_URL}/foods?query=milk&pageSize=20&source=usda`);
+    await searchYmoveFoods({ query: 'milk', apiKey: KEY, country: 'US', source: 'openfoodfacts', fetchFn });
+    expect(asked(fetchFn, 1).url).toBe(`${YMOVE_BASE_URL}/foods?query=milk&pageSize=20&country=US&source=openfoodfacts`);
+    for (const [n, source] of [[2, 'staple'], [3, 'USDA'], [4, '']]) {
+      // eslint-disable-next-line no-await-in-loop
+      await searchYmoveFoods({ query: 'milk', apiKey: KEY, source, fetchFn });
+      expect(asked(fetchFn, n).url).toBe(`${YMOVE_BASE_URL}/foods?query=milk&pageSize=20`);
+    }
+    await searchYmoveFoods({ query: 'milk', apiKey: KEY, source: 'usda&pageSize=1', fetchFn });
+    expect(asked(fetchFn, 5).url).toBe(`${YMOVE_BASE_URL}/foods?query=milk&pageSize=20`);
+  });
+
   it('gives the foods and the total YMove counts, which is more than the page', async () => {
     const fetchFn = async () => json({ data: [food(), food({ id: 'f2' })], pagination: { page: 1, pageSize: 2, total: 57, totalPages: 29 } });
     await expect(searchYmoveFoods({ query: 'chicken', apiKey: KEY, fetchFn })).resolves.toEqual({ items: [food(), food({ id: 'f2' })], total: 57 });
