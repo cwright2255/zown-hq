@@ -10,3 +10,14 @@ export const PURCHASES_ENABLED = false;
 export async function purchasePlan() {
   return { ok: false, error: 'Subscriptions are not open yet.' };
 }
+
+// Buying a message pack (lib/messagePacks.js). Its own switch, so the plans can open without the packs, and the packs without the plans.
+// Turning it on takes the same store connection and one thing more, on the server: once the store confirms a purchase, add the pack's messages to
+// users/{uid}/data/premiumRewards `aiMessages` once only (keyed by the store's transaction id, so a repeated confirmation adds nothing).
+// As with a plan, the phone never adds the messages itself.
+export const MESSAGE_PACKS_ENABLED = false;
+
+/** Starts buying a pack, by its id (lib/messagePacks.js). Resolves to { ok: true } or { ok: false, error }. */
+export async function purchaseMessagePack() {
+  return { ok: false, error: 'Message packs are not open yet.' };
+}

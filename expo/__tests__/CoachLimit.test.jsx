@@ -117,6 +117,44 @@ describe('the Coach when today\'s messages are used up', () => {
     expect(utils.queryByTestId('coach-see-plans')).toBeNull();
   });
 
+  it.each([['free', 3], ['pro', 12], ['legend', 25]])('offers more messages to a %s person, and opens the packs first', async (tier, n) => {
+    chatAI.mockRejectedValue(limit(tier, n));
+    await say('One more question');
+    expect(utils.getByText('Get more messages')).toBeTruthy();
+    fireEvent.press(utils.getByTestId('coach-more-messages'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/paywall', params: { section: 'messages' } });
+  });
+
+  it('offers more messages beside the plans for a person who has a higher plan to go to, and on its own for Legend', async () => {
+    chatAI.mockRejectedValue(limit('free', 3));
+    await say('One more question');
+    expect(utils.getByTestId('coach-see-plans')).toBeTruthy();
+    expect(utils.getByTestId('coach-more-messages')).toBeTruthy();
+    utils.unmount();
+    utils = render(<CoachScreen />);
+    await flush();
+    chatAI.mockRejectedValue(limit('legend', 25));
+    await say('One more question');
+    expect(utils.queryByTestId('coach-see-plans')).toBeNull();
+    expect(utils.getByTestId('coach-more-messages')).toBeTruthy();
+  });
+
+  it('offers no more messages for any other failure, or for an answer', async () => {
+    chatAI.mockRejectedValue(new Error('network'));
+    await say('Are you there?');
+    expect(utils.queryByTestId('coach-more-messages')).toBeNull();
+    // A feature that is on a higher plan is not a used-up day: more messages would not open it.
+    chatAI.mockRejectedValue(Object.assign(new Error('plan'), {
+      code: 'functions/permission-denied', details: { reason: 'plan_required', feature: 'analytics', needs: 'pro', tier: 'free' },
+    }));
+    await say('Analyse my training');
+    expect(utils.queryByTestId('coach-more-messages')).toBeNull();
+    chatAI.mockReset();
+    chatAI.mockResolvedValue('Eat more protein.');
+    await say('What should I eat?');
+    expect(utils.queryByTestId('coach-more-messages')).toBeNull();
+  });
+
   it('does not save the limit message as something the coach said', async () => {
     chatAI.mockRejectedValue(limit('free', 3));
     await say('One more question');

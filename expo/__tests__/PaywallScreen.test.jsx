@@ -1,5 +1,6 @@
 // The plans screen (app/paywall.jsx): the three plans with what each includes, which one the person has, and the buttons to move up.
-// Until purchases are connected the buttons say "Coming soon" and do nothing.
+// Until purchases are connected the buttons say "Coming soon" and do nothing. Under the plans, the message packs a person can add when the
+// day's AI messages run out (lib/messagePacks.js), with the bonus messages they have left.
 import React from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -16,7 +17,9 @@ jest.mock('react-native-safe-area-context', () => {
 }, { virtual: true });
 jest.mock('../services/purchases', () => ({
   get PURCHASES_ENABLED() { return global.__purchasesOn; },
+  get MESSAGE_PACKS_ENABLED() { return global.__packsOn; },
   purchasePlan: (...args) => global.__purchasePlan(...args),
+  purchaseMessagePack: (...args) => global.__purchasePack(...args),
 }));
 jest.mock('../src/services/analytics', () => ({
   ...jest.requireActual('../src/services/analytics'),
@@ -32,6 +35,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 import { router } from 'expo-router';
 import PaywallScreen from '../app/paywall';
 import { useEntitlementStore } from '../store/entitlementStore';
+import { usePremiumStore } from '../store/premiumStore';
 
 const plan = (tier) => ({ tier, status: 'active', expiresAt: null, source: 'manual' });
 const as = (tier) => act(() => { useEntitlementStore.setState({ plan: tier === 'free' ? null : plan(tier), isLoaded: true }); });
@@ -48,12 +52,17 @@ beforeEach(() => {
   jest.clearAllMocks();
   global.__params = {};
   global.__purchasesOn = false;
+  global.__packsOn = false;
   global.__purchasePlan = jest.fn(async () => ({ ok: true }));
+  global.__purchasePack = jest.fn(async () => ({ ok: true }));
+  act(() => { usePremiumStore.setState({ aiMessages: 0 }); });
   global.__logPaywallViewed = jest.fn();
   router.canGoBack.mockReturnValue(true);
   as('free');
 });
-afterEach(() => { delete global.__params; delete global.__purchasesOn; delete global.__purchasePlan; delete global.__logPaywallViewed; });
+afterEach(() => {
+  delete global.__params; delete global.__purchasesOn; delete global.__packsOn; delete global.__purchasePlan; delete global.__purchasePack; delete global.__logPaywallViewed;
+});
 
 describe('the three plans', () => {
   it('shows Free, Pro and Legend, each with what it includes', () => {
@@ -190,6 +199,142 @@ describe('the upgrade buttons', () => {
       fireEvent.press(utils.getByTestId('plan-pro-buy'));
       await settle();
       expect(utils.queryByTestId('paywall-error')).toBeNull();
+    });
+  });
+});
+
+describe('the message packs', () => {
+  const PACKS = ['messages_25', 'messages_100', 'messages_250'];
+  // Where a part of the screen comes, top to bottom: its place in the whole tree written out.
+  const placeOf = (utils, testID) => JSON.stringify(utils.toJSON()).indexOf(`"testID":"${testID}"`);
+
+  it('are listed under the plans, one row for each, with its size', () => {
+    const utils = render(<PaywallScreen />);
+    expect(textIn(utils, 'message-packs')).toEqual(expect.arrayContaining(['More messages']));
+    expect(textIn(utils, 'pack-messages_25')).toEqual(expect.arrayContaining(['25 messages']));
+    expect(textIn(utils, 'pack-messages_100')).toEqual(expect.arrayContaining(['100 messages']));
+    expect(textIn(utils, 'pack-messages_250')).toEqual(expect.arrayContaining(['250 messages']));
+    expect(placeOf(utils, 'message-packs')).toBeGreaterThan(placeOf(utils, 'plan-legend'));
+  });
+
+  it('say what a pack is: used only when the day\'s own run out, never expire, every plan', () => {
+    const text = textIn(render(<PaywallScreen />), 'message-packs').join(' ');
+    expect(text).toMatch(/only when your day's own run out/);
+    expect(text).toMatch(/never expire/);
+    expect(text).toMatch(/every plan/);
+  });
+
+  it('show no price, since the store gives it in the person\'s own currency', () => {
+    expect(textIn(render(<PaywallScreen />), 'message-packs').join(' ')).not.toMatch(/[$€£]|\d\.\d\d|USD/);
+  });
+
+  it('come first when the person came from "Get more messages", and otherwise last', () => {
+    global.__params = { section: 'messages' };
+    const first = render(<PaywallScreen />);
+    expect(placeOf(first, 'message-packs')).toBeGreaterThan(-1);
+    expect(placeOf(first, 'message-packs')).toBeLessThan(placeOf(first, 'plan-free'));
+    for (const params of [{}, { section: 'plans' }, { section: ['messages'] }, { section: 7 }]) {
+      global.__params = params;
+      const after = render(<PaywallScreen />);
+      expect(placeOf(after, 'message-packs')).toBeGreaterThan(placeOf(after, 'plan-legend'));
+    }
+  });
+
+  it('are shown on every plan, Legend too, who has no higher plan to go to', () => {
+    for (const tier of ['free', 'pro', 'legend']) {
+      as(tier);
+      expect(render(<PaywallScreen />).queryByTestId('message-packs')).toBeTruthy();
+    }
+  });
+
+  it('show the bonus messages the person has left, and nothing when there are none', () => {
+    expect(render(<PaywallScreen />).queryByTestId('message-packs-left')).toBeNull();
+    act(() => { usePremiumStore.setState({ aiMessages: 12 }); });
+    expect(textIn(render(<PaywallScreen />), 'message-packs-left')).toEqual(['12 bonus AI messages left']);
+    act(() => { usePremiumStore.setState({ aiMessages: 1 }); });
+    expect(textIn(render(<PaywallScreen />), 'message-packs-left')).toEqual(['1 bonus AI message left']);
+  });
+
+  it('say "Coming soon", are switched off, and buy nothing while packs are not open', () => {
+    const utils = render(<PaywallScreen />);
+    PACKS.forEach((id) => {
+      expect(textIn(utils, `pack-${id}-buy`)).toEqual(['Coming soon']);
+      expect(utils.getByTestId(`pack-${id}-buy`).props.accessibilityState.disabled).toBe(true);
+      fireEvent.press(utils.getByTestId(`pack-${id}-buy`));
+    });
+    expect(global.__purchasePack).not.toHaveBeenCalled();
+    expect(textIn(utils, 'message-packs-note')).toEqual(['Message packs are not open yet.']);
+  });
+
+  it('open on their own, without the plans, and the plans without the packs', () => {
+    global.__packsOn = true;
+    const packsOnly = render(<PaywallScreen />);
+    expect(textIn(packsOnly, 'pack-messages_25-buy')).toEqual(['Add']);
+    expect(textIn(packsOnly, 'plan-pro-buy')).toEqual(['Coming soon']);
+    global.__packsOn = false;
+    global.__purchasesOn = true;
+    const plansOnly = render(<PaywallScreen />);
+    expect(textIn(plansOnly, 'plan-pro-buy')).toEqual(['Upgrade to Pro']);
+    expect(textIn(plansOnly, 'pack-messages_25-buy')).toEqual(['Coming soon']);
+  });
+
+  describe('once packs are open', () => {
+    beforeEach(() => { global.__packsOn = true; });
+
+    it('say "Add", drop the note, and buy the pack that is pressed', async () => {
+      const utils = render(<PaywallScreen />);
+      PACKS.forEach((id) => expect(textIn(utils, `pack-${id}-buy`)).toEqual(['Add']));
+      expect(utils.queryByTestId('message-packs-note')).toBeNull();
+      fireEvent.press(utils.getByTestId('pack-messages_100-buy'));
+      await settle();
+      expect(global.__purchasePack).toHaveBeenCalledTimes(1);
+      expect(global.__purchasePack).toHaveBeenCalledWith('messages_100');
+      expect(global.__purchasePlan).not.toHaveBeenCalled();
+      expect(utils.queryByTestId('paywall-error')).toBeNull();
+    });
+
+    it('show why a purchase did not go through, and say so plainly when it breaks', async () => {
+      global.__purchasePack.mockResolvedValueOnce({ ok: false, error: 'Payment was declined.' });
+      const utils = render(<PaywallScreen />);
+      fireEvent.press(utils.getByTestId('pack-messages_25-buy'));
+      await settle();
+      expect(textIn(utils, 'paywall-error')).toEqual(['Payment was declined.']);
+      global.__purchasePack.mockRejectedValueOnce(new Error('boom'));
+      fireEvent.press(utils.getByTestId('pack-messages_25-buy'));
+      await settle();
+      expect(textIn(utils, 'paywall-error')).toEqual(['That did not go through.']);
+    });
+
+    it('buy one thing at a time, a pack or a plan, and show which one is working', async () => {
+      global.__purchasesOn = true;
+      let finish;
+      global.__purchasePack.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+      const utils = render(<PaywallScreen />);
+      fireEvent.press(utils.getByTestId('pack-messages_25-buy'));
+      await settle();
+      expect(textIn(utils, 'pack-messages_25-buy')).toEqual(['One moment...']);
+      expect(textIn(utils, 'pack-messages_100-buy')).toEqual(['Add']);
+      expect(utils.getByTestId('pack-messages_100-buy').props.accessibilityState.disabled).toBe(true);
+      expect(utils.getByTestId('plan-pro-buy').props.accessibilityState.disabled).toBe(true);
+      act(() => { pressableOf(utils, 'pack-messages_100-buy').props.onPress(); });
+      act(() => { pressableOf(utils, 'plan-pro-buy').props.onPress(); });
+      await settle();
+      expect(global.__purchasePack).toHaveBeenCalledTimes(1);
+      expect(global.__purchasePlan).not.toHaveBeenCalled();
+      await act(async () => { finish({ ok: true }); });
+      expect(textIn(utils, 'pack-messages_25-buy')).toEqual(['Add']);
+    });
+
+    it('are not bought while a plan is being bought', async () => {
+      global.__purchasesOn = true;
+      global.__purchasePlan.mockImplementation(() => new Promise(() => {}));
+      const utils = render(<PaywallScreen />);
+      fireEvent.press(utils.getByTestId('plan-pro-buy'));
+      await settle();
+      expect(utils.getByTestId('pack-messages_25-buy').props.accessibilityState.disabled).toBe(true);
+      act(() => { pressableOf(utils, 'pack-messages_25-buy').props.onPress(); });
+      await settle();
+      expect(global.__purchasePack).not.toHaveBeenCalled();
     });
   });
 });

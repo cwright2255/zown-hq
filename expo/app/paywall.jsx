@@ -6,17 +6,30 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { planCards } from '@/lib/plans';
 import { FEATURE_NAMES, TIERS, TIER_NAMES, featureTier, tierAtLeast } from '@/lib/entitlements';
-import { PURCHASES_ENABLED, purchasePlan } from '@/services/purchases';
+import {
+  MESSAGE_PACKS, MESSAGE_PACKS_INTRO, MESSAGE_PACKS_NOT_OPEN, MESSAGE_PACKS_TITLE, packTitle,
+} from '@/lib/messagePacks';
+import { walletSummary } from '@/lib/premiumRewardText';
+import {
+  MESSAGE_PACKS_ENABLED, PURCHASES_ENABLED, purchaseMessagePack, purchasePlan,
+} from '@/services/purchases';
+import { usePremiumStore } from '@/store/premiumStore';
 import { logPaywallViewed } from '@/src/services/analytics';
 
 // The plans: Free, Pro and Legend, what each one includes, which one the person has, and a button to move up. The lists come from
 // lib/plans.js, which builds them from the rules in lib/entitlements.js. Until purchases are connected (services/purchases.js) the
 // buttons say so and do nothing, and a plan is set by hand on the person's entitlements document.
 //
-//   ?feature=<key>   the feature the person was turned away from (lib/entitlements.js FEATURES); the screen says which plan it is on
+// Below the plans, "More messages": the packs a person can add when the day's AI messages run out (lib/messagePacks.js), with the bonus
+// messages they have left. Their buttons say "Coming soon" until the packs are open (MESSAGE_PACKS_ENABLED in services/purchases.js).
+//
+//   ?feature=<key>      the feature the person was turned away from (lib/entitlements.js FEATURES); the screen says which plan it is on
+//   ?section=messages   the person came from "Get more messages" (the Coach, when the day's messages are used up): the packs come first
 export default function PaywallScreen() {
   const params = useLocalSearchParams();
   const { tier } = useEntitlement();
+  const aiMessages = usePremiumStore((st) => st.aiMessages);
+  // The plan, or the pack, whose purchase is under way. Only one purchase runs at a time, whichever it is.
   const [buying, setBuying] = useState(null);
   const [error, setError] = useState('');
 
@@ -29,12 +42,15 @@ export default function PaywallScreen() {
     logPaywallViewed(wanted || undefined);
   }, [wanted]);
 
-  const buy = async (plan) => {
+  const packsFirst = params.section === 'messages';
+  const left = walletSummary({ aiMessages, scanCredits: 0 })[0] || '';
+
+  const run = async (what, start) => {
     if (buying) return;
-    setBuying(plan);
+    setBuying(what);
     setError('');
     try {
-      const result = await purchasePlan(plan);
+      const result = await start();
       if (!result.ok) setError(result.error || 'That did not go through.');
     } catch (e) {
       setError('That did not go through.');
@@ -42,8 +58,36 @@ export default function PaywallScreen() {
       setBuying(null);
     }
   };
+  const buy = (plan) => run(plan, () => purchasePlan(plan));
+  const buyPack = (pack) => run(pack.id, () => purchaseMessagePack(pack.id));
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/profile/settings'));
+
+  // The price is not written here: when the packs open, the store gives it in the person's own currency (services/purchases.js).
+  const packs = (
+    <View testID="message-packs" style={styles.packs}>
+      <Text style={styles.packsTitle}>{MESSAGE_PACKS_TITLE}</Text>
+      <Text style={styles.packsIntro}>{MESSAGE_PACKS_INTRO}</Text>
+      {left ? <Text testID="message-packs-left" style={styles.packsLeft}>{left}</Text> : null}
+      {MESSAGE_PACKS.map((pack) => (
+        <View key={pack.id} testID={`pack-${pack.id}`} style={styles.packRow}>
+          <Text style={styles.packName}>{packTitle(pack)}</Text>
+          <Pressable
+            testID={`pack-${pack.id}-buy`}
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${packTitle(pack)}`}
+            disabled={!MESSAGE_PACKS_ENABLED || !!buying}
+            style={[styles.packBuy, (!MESSAGE_PACKS_ENABLED || buying) && styles.buyOff]}
+            onPress={() => buyPack(pack)}>
+            <Text style={styles.buyText}>
+              {!MESSAGE_PACKS_ENABLED ? 'Coming soon' : buying === pack.id ? 'One moment...' : 'Add'}
+            </Text>
+          </Pressable>
+        </View>
+      ))}
+      {MESSAGE_PACKS_ENABLED ? null : <Text testID="message-packs-note" style={styles.note}>{MESSAGE_PACKS_NOT_OPEN}</Text>}
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -61,6 +105,8 @@ export default function PaywallScreen() {
             <Text style={styles.wantedText}>{FEATURE_NAMES[lockedOut]} is part of {TIER_NAMES[featureTier(lockedOut)]}.</Text>
           </View>
         ) : null}
+
+        {packsFirst ? packs : null}
 
         {planCards().map((card) => {
           const mine = card.tier === tier;
@@ -94,6 +140,8 @@ export default function PaywallScreen() {
           );
         })}
 
+        {packsFirst ? null : packs}
+
         {error ? <Text testID="paywall-error" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {PURCHASES_ENABLED ? null : (
           <Text testID="paywall-note" style={styles.note}>
@@ -124,6 +172,13 @@ const styles = StyleSheet.create({
   buy: { marginTop: 14, paddingVertical: 13, borderRadius: 999, backgroundColor: '#000000', alignItems: 'center' },
   buyOff: { opacity: 0.4 },
   buyText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  packs: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 16, padding: 18, marginBottom: 14, backgroundColor: '#FFFFFF' },
+  packsTitle: { fontSize: 22, fontWeight: '800', color: '#000000' },
+  packsIntro: { fontSize: 14, color: '#666666', marginTop: 2, marginBottom: 12 },
+  packsLeft: { fontSize: 15, fontWeight: '700', color: '#000000', marginBottom: 8 },
+  packRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },
+  packName: { flex: 1, fontSize: 16, fontWeight: '600', color: '#000000' },
+  packBuy: { minWidth: 120, paddingVertical: 11, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#000000', alignItems: 'center' },
   error: { fontSize: 14, color: '#C62828', textAlign: 'center', marginTop: 4 },
   note: { fontSize: 13, color: '#888888', textAlign: 'center', marginTop: 8 },
 });

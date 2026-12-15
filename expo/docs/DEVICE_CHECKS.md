@@ -2862,3 +2862,26 @@ Check on the phone, on a Free account if you have one (it is the model that slip
 - **Replies saved before this update have no block**, so they reach the Coach as words only, as before. Only replies from now on are kept with one.
 - **Only the latest three are sent with their block**, and a block longer than 8,000 characters (a very large plan) is not kept. Each block adds a few hundred characters to what is sent.
 - **Going back.** `git revert` the commit and `eas update` again. The field stays on the documents saved meanwhile, where nothing reads it.
+
+
+## Message packs: where a person adds more AI messages (once, on the first update with it)
+
+When the day's AI messages are used up, a person can now see where to add more. On the Plans screen, under the three plans, there is a "More messages" part with three packs (25, 100 and 250 messages) and, when the person has any, how many bonus messages they have left. The Coach's "you have used all of today's messages" reply has a **Get more messages** button, for every plan (Legend too, who has no higher plan to go to), that opens the Plans screen with the packs first.
+
+A pack adds bonus messages, the same ones the Premium Pass gives (`aiMessages` in `users/{uid}/data/premiumRewards`). The server already spends those only when the day's own messages run out, and they do not expire, which is what the screen says. **Nothing can be bought yet:** the pack buttons say "Coming soon", like the plans, and no price is written anywhere in the app (a price has to come from the store, in the person's own currency). The packs have their own switch (`MESSAGE_PACKS_ENABLED` in `services/purchases.js`), apart from the one for the plans, so either can open first.
+
+Check on the phone:
+
+- [ ] Settings, Your plan: under the three plans there is "More messages" with 25, 100 and 250 messages, each with a "Coming soon" button that does nothing, and the line "Message packs are not open yet."
+- [ ] If you have bonus messages (from the Battle Pass Premium side), the line "N bonus AI messages left" shows above the packs. With none, there is no such line.
+- [ ] Use up a Free account's 3 Coach messages. The reply says the messages are used up and has **See plans** and **Get more messages**. Get more messages opens the Plans screen with "More messages" at the top.
+- [ ] On a Legend account at its limit there is only **Get more messages**.
+- [ ] Nothing says a price, and nothing can be bought.
+
+**What it takes to open the packs (not done, and not possible from the app alone)**
+
+1. In App Store Connect, make three consumable products with the ids `messages_25`, `messages_100` and `messages_250` (the ids in `lib/messagePacks.js`; the sizes there are the one place to change what is offered), and the same in RevenueCat.
+2. On the server, when the store confirms a purchase, add the pack's messages to `aiMessages` once only, keyed by the store's transaction id, so a repeated confirmation adds nothing. This needs the RevenueCat webhook, which does not exist yet either.
+3. Make `purchaseMessagePack` start the real purchase, show the store's price on the button, and turn `MESSAGE_PACKS_ENABLED` on.
+
+**Decide before step 3: the automatic messages can spend a pack.** The messages the app asks for by itself (the Health screen's comment, the daily Today brief, the Coach's notes about a person) have their own small daily allowance. When that is used up, the server spends a bonus message for the next one, as it does for any other kind. So a person who has paid for a pack can lose messages to something they did not ask for. Fix it on the server (`takeAiQuota` in `functions/src/aiQuota.js`: refuse those requests once their allowance is spent, rather than spending a bonus message) before packs are sold.

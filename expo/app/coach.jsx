@@ -395,6 +395,8 @@ export default function CoachScreen() {
           role: 'assistant',
           content: limit ? limit.message : "Sorry, I couldn't respond just now. Please try again in a moment.",
           ...(limit && limit.needs ? { upgrade: limit.needs } : {}),
+          // Whatever the plan, the person can add a message pack (the Plans screen, packs first), even Legend, who has no higher plan.
+          ...(limit && limit.kind === 'ai_limit' ? { morePacks: true } : {}),
         },
       ]);
     } finally {
@@ -460,6 +462,16 @@ export default function CoachScreen() {
                   {msg.upgrade && (
                     <Pressable testID="coach-see-plans" accessibilityRole="button" style={s.upgradeButton} onPress={() => router.push('/paywall')}>
                       <Text style={s.upgradeButtonText}>See plans</Text>
+                    </Pressable>
+                  )}
+
+                  {msg.morePacks && (
+                    <Pressable
+                      testID="coach-more-messages"
+                      accessibilityRole="button"
+                      style={s.moreButton}
+                      onPress={() => router.push({ pathname: '/paywall', params: { section: 'messages' } })}>
+                      <Text style={s.moreButtonText}>Get more messages</Text>
                     </Pressable>
                   )}
 
@@ -667,6 +679,8 @@ const s = StyleSheet.create({
   noButtonText: { color: '#000000', fontSize: 14, fontWeight: '600' },
   upgradeButton: { marginTop: spacing.sm, backgroundColor: '#000000', borderRadius: radius.xl, paddingVertical: 10, alignItems: 'center' },
   upgradeButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  moreButton: { marginTop: spacing.sm, borderWidth: 1, borderColor: '#000000', borderRadius: radius.xl, paddingVertical: 10, alignItems: 'center' },
+  moreButtonText: { color: '#000000', fontSize: 14, fontWeight: '700' },
   actionStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs },
   actionStatusText: { fontSize: 12, color: '#666666', marginLeft: spacing.xs, marginTop: 2 },
   actionLinkRow: { marginTop: spacing.xs, paddingVertical: 4 },
