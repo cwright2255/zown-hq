@@ -2926,3 +2926,18 @@ Check on the phone, after step 5:
 - **Food search, barcodes and recipes** were not touched. Whether YMove's food data is better than what the app uses is a question for the same kind of check as step 3, with real foods, and it has not been made.
 - **The old source stays.** AscendAPI is still used when YMove has nothing; its key and function are unchanged.
 - **Going back.** `git revert` the commit and `eas update` again: the workout screen goes back to AscendAPI only. The function can stay deployed; nothing calls it.
+
+### After the first real run of the match check (15 December 2026)
+
+The check asked YMove about 176 exercise names. 107 matched (106 with the same name, 1 by the looser rule), 61%. The other 69 use the old video source, which is what they did before. Most of the misses were the same exercise written differently, so the matching in `functions/src/ymoveExercise.js` now also reads:
+
+- **Spellings.** "Pushups" for "Push-Up" (also pullups, chinups, situps, stepups), YMove's "Dumbell" for "Dumbbell", "Farmers walk" for "Farmer's Walk", a side tag "(L)" or "(R)", and "Crunches" for "Crunch" (a plural in "es" after ch, x or ss).
+- **Bodyweight, unsaid.** "Bodyweight Calf Raise" is "Calf Raises" when YMove lists no equipment it knows for it. If YMove lists another kind (dumbbell, say), it is not a match.
+- **The usual equipment of a lift named without any.** Deadlift, Overhead Press, Bent-Over Row, Front Squat, Close-Grip Bench Press, Incline Bench Press and Upright Row mean the barbell lift; Arnold Press, Lateral Raise and Overhead Tricep Extension the dumbbell one; Tricep Pushdown, Triceps Pushdown and Rope Triceps Pushdown the cable one. "Squat", "Curl", "Row" and "Bicep Curl" are not on this list, because they are done with too many things.
+- **15 names with the one title YMove gives them**, each read from the report: Pull-Up (Pull Up overhand), Chin-Up (Chin-Up (Underhand)), Chest Dip (Dips), Tricep Dip (Dips - Triceps Version), Incline Barbell Bench Press (the Medium Grip one), Machine Chest Press (Chest Press Machine flat), Cable Crossover (the Mid one), Low Cable Fly (Cable Fly Low to High), Face Pull (Cable Rope Face Pull), Hollow Hold (Hollow Body Hold), Back Extension (the Hyperextension one), Seated Cable Row (Neutral Grip), Cable Crunch (kneeling), One-Arm Dumbbell Row (bench) and Scapular Pull-Up (Hanging Scapular Pull). Each is that title exactly, so "Pull-Up" is still not "Assisted Pull-Up" or "Pull Up (Neutral Grip)".
+
+It also fixes a mistake in the first version: "Cable Fly High to Low" and "Cable Fly Low to High" were read as the same name, because they are the same words. A name that says both high and low now has to be in the same order.
+
+Replaying the 69 misses with what YMove sent first for each, 32 now match, which would be 139 of 176 (79%). That is an estimate: the report only showed YMove's first three titles for a name, and the lookup reads ten. The rest stay on the old source on purpose, for example "Reverse Pec Deck" (YMove's "Pec Deck Fly" is the chest exercise), "Standing Dumbbell Shoulder Press" (YMove's plain one does not say standing), "Pistol Squat" (only box, cable and dumbbell versions) and the names YMove has nothing for (Glute-Ham Raise, Side-Lying Hip Abduction, Ab Crunch Machine).
+
+This is a change to the function only, so there is no `eas update`: from `expo/functions`, `firebase deploy --only functions:getYmoveExercise --project zown-3c512`, and then `node scripts/ymoveMatch.js` again for the new total. Look over the "Matched by the looser rule" list in that output: each name there got its video by one of the rules above, and a wrong one is a wrong video.

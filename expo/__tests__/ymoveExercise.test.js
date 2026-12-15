@@ -7,6 +7,7 @@ import {
 } from '../functions/src/ymoveExercise';
 
 const KEY = 'ym_test_key_0123456789';
+// `equipment`: what YMove lists for the exercise (a word or a list). Leave it out and it is barbell; pass null for an exercise with none listed.
 const ex = (id, title, equipment = 'barbell', extra = {}) => ({ id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), muscleGroup: 'chest', equipment, thumbnailUrl: `https://img.example.com/${id}.jpg`, ...extra });
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
@@ -34,6 +35,32 @@ describe('the words of a name', () => {
     expect(wordsOf('Os Is')).toEqual(['os', 'is']);
   });
 
+  it("read the spellings YMove's own titles use as the usual ones", () => {
+    expect(wordsOf('Pushups')).toEqual(['push', 'up']);
+    expect(wordsOf('Push-Ups')).toEqual(['push', 'up']);
+    expect(wordsOf('Pull Ups, Chin ups and Situps')).toEqual(['pull', 'up', 'chin', 'up', 'sit', 'up']);
+    expect(wordsOf('Dumbbell Step-Ups')).toEqual(['dumbbell', 'step', 'up']);
+    expect(wordsOf('Pullups Chinups Situps Stepups')).toEqual(['pull', 'up', 'chin', 'up', 'sit', 'up', 'step', 'up']);
+    expect(wordsOf('Backups Lookups')).toEqual(['backup', 'lookup']);
+    expect(wordsOf('Overstepups')).toEqual(['overstepup']);
+    expect(wordsOf('Row (M)')).toEqual(['row', 'm']);
+    expect(wordsOf('Dumbell Bench Press')).toEqual(['dumbbell', 'bench', 'press']);
+    expect(wordsOf("Farmer's Walk")).toEqual(['farmer', 'walk']);
+    expect(wordsOf('Farmers walk')).toEqual(['farmer', 'walk']);
+    expect(wordsOf('Single arm push up (L)')).toEqual(['single', 'arm', 'push', 'up']);
+    expect(wordsOf('Single arm push up ( r )')).toEqual(['single', 'arm', 'push', 'up']);
+    expect(wordsOf('Cable Crossover (Mid)')).toEqual(['cable', 'crossover', 'mid']);
+  });
+
+  it('take "es" off a plural after ch, sh, x and ss, and only then', () => {
+    expect(wordsOf('Crunches')).toEqual(['crunch']);
+    expect(wordsOf('Bicycle Crunches')).toEqual(['bicycle', 'crunch']);
+    expect(wordsOf('Presses')).toEqual(['press']);
+    expect(wordsOf('Boxes')).toEqual(['box']);
+    expect(wordsOf('Wishes')).toEqual(['wishe']);
+    expect(wordsOf('Lunges Raises Glutes')).toEqual(['lunge', 'raise', 'glute']);
+  });
+
   it('drop little words and read nothing as nothing', () => {
     expect(wordsOf('Curl with a Band')).toEqual(['curl', 'band']);
     expect(wordsOf('')).toEqual([]);
@@ -51,6 +78,13 @@ describe('which exercise is the one asked for', () => {
     ['equipment left out of the title but listed, dumbbell', 'Dumbbell Curl', ex(1, 'Curl', 'dumbbell'), 2],
     ['equipment in the list as a list', 'Barbell Bench Press', ex(1, 'Bench Press', ['barbell', 'bench']), 2],
     ['a name with no equipment, a title that says bodyweight', 'Push-Up', ex(1, 'Bodyweight Push-Up', 'bodyweight'), 2],
+    ['"Pushups" for "Push-Up"', 'Push-Up', ex(1, 'Pushups', 'bodyweight'), 3],
+    ["YMove's spelling of dumbbell", 'Dumbbell Bench Press', ex(1, 'Dumbell Bench Press', 'dumbbell'), 3],
+    ['a side tag', 'Single-Arm Push-Up', ex(1, 'Single arm push up (L)', 'bodyweight'), 3],
+    ['a plural with es', 'Crunch', ex(1, 'Crunches', 'bodyweight'), 3],
+    ['an apostrophe', "Farmer's Walk", ex(1, 'Farmers walk', 'dumbbell'), 3],
+    ['bodyweight asked, and YMove lists no equipment it knows', 'Bodyweight Calf Raise', ex(1, 'Calf Raises', 'none'), 2],
+    ['bodyweight asked, and YMove lists none at all', 'Bodyweight Calf Raise', ex(1, 'Calf Raises', null), 2],
     ['"machine" left out of the title, listed as the equipment', 'Machine Chest Press', ex(1, 'Chest Press', 'machine'), 2],
     ['a word that changes the exercise, on both sides, with the equipment only listed', 'Incline Dumbbell Press', ex(1, 'Incline Press', 'dumbbell'), 2],
   ])('%s is a match (%s)', (_name, query, candidate, score) => {
@@ -60,7 +94,7 @@ describe('which exercise is the one asked for', () => {
   it.each([
     ['other equipment', 'Dumbbell Bench Press', ex(1, 'Barbell Bench Press')],
     ['other equipment, said in the list', 'Dumbbell Curl', ex(1, 'Curl', 'barbell')],
-    ['equipment asked for and not told', 'Dumbbell Curl', ex(1, 'Curl', undefined)],
+    ['equipment asked for and not told', 'Dumbbell Curl', ex(1, 'Curl', null)],
     ['equipment asked for and the list is empty', 'Dumbbell Curl', ex(1, 'Curl', [])],
     ['equipment found that was not asked for', 'Squat', ex(1, 'Barbell Squat')],
     ['a word that changes the exercise (assisted)', 'Pull-Up', ex(1, 'Assisted Pull-Up', 'machine')],
@@ -73,6 +107,10 @@ describe('which exercise is the one asked for', () => {
     ['an exercise with a different name altogether', 'Overhead Press', ex(1, 'Lateral Raise', 'dumbbell')],
     ['two machines', 'Smith Machine Squat', ex(1, 'Machine Squat', 'machine')],
     ['a name that is only equipment, said twice', 'Barbell Barbell', ex(1, 'Barbell', 'barbell')],
+    ['bodyweight asked, and YMove lists another kind', 'Bodyweight Calf Raise', ex(1, 'Calf Raises', 'dumbbell')],
+    ['bodyweight and another kind asked, and YMove lists none', 'Bodyweight Dumbbell Squat', ex(1, 'Squat', null)],
+    ['bodyweight asked, and the title says another kind', 'Bodyweight Squat', ex(1, 'Barbell Squat', 'barbell')],
+    ['a different exercise that shares the words only in the other order', 'Cable Fly High to Low', ex(1, 'Cable Fly Low to High', 'cable')],
   ])('%s is not a match', (_name, query, candidate) => {
     expect(matchScore(query, candidate)).toBe(0);
   });
@@ -138,6 +176,191 @@ describe('what is sent for an exercise', () => {
     expect(shapeExercise(null)).toBeNull();
     expect(shapeExercise('x')).toBeNull();
     expect(shapeExercise({})).toBeNull();
+  });
+});
+
+describe('the looser ways to a match, each of them listed by the match check for a look', () => {
+  it.each([
+    ['Deadlift', 'Barbell Deadlift'],
+    ['Overhead Press', 'Barbell Overhead Press'],
+    ['Bent-Over Row', 'Bent Over Barbell Row'],
+    ['Front Squat', 'Front Barbell Squat'],
+    ['Close-Grip Bench Press', 'Barbell Close Grip Bench Press'],
+    ['Incline Bench Press', 'Barbell Incline Bench Press'],
+    ['Upright Row', 'Barbell Upright Row'],
+    ['Arnold Press', 'Dumbbell Arnold Press'],
+    ['Lateral Raise', 'Dumbbell Lateral Raise'],
+    ['Overhead Tricep Extension', 'Dumbbell Overhead Tricep Extension'],
+    ['Tricep Pushdown', 'Cable Tricep Pushdown'],
+    ['Triceps Pushdown', 'Cable Tricep Pushdown'],
+    ['Rope Triceps Pushdown', 'Cable Rope Tricep Pushdown'],
+  ])('a lift named without equipment, "%s", is the one done with its usual equipment: "%s"', (query, title) => {
+    expect(matchScore(query, ex(1, title, null))).toBe(2);
+  });
+
+  it.each([
+    ['Deadlift', 'Deadlift with Kettlebell'],
+    ['Deadlift', 'Cable Deadlift'],
+    ['Deadlift', 'Romanian Deadlift'],
+    ['Overhead Press', 'Dumbbell Overhead Press'],
+    ['Lateral Raise', 'Cable Lateral Raise'],
+    ['Bent-Over Row', 'Band Bent-Over Row'],
+    ['Dumbbell Deadlift', 'Barbell Deadlift'],
+    ['Squat', 'Barbell Squat'],
+    ['Bicep Curl', 'Machine Bicep Curl'],
+    ['Leg Curl', 'Seated Leg Curl'],
+  ])('and not another: "%s" is not "%s"', (query, title) => {
+    expect(matchScore(query, ex(1, title, null))).toBe(0);
+  });
+
+  it.each([
+    ['Pull-Up', 'Pull Up overhand'],
+    ['Chin-Up', 'Chin-Up (Underhand)'],
+    ['Chest Dip', 'Dips'],
+    ['Tricep Dip', 'Dips - Triceps Version'],
+    ['Incline Barbell Bench Press', 'Barbell Incline Bench Press - Medium Grip'],
+    ['Machine Chest Press', 'Chest Press Machine flat'],
+    ['Cable Crossover', 'Cable Crossover (Mid)'],
+    ['Low Cable Fly', 'Cable Fly Low to High'],
+    ['Face Pull', 'Cable Rope Face Pull'],
+    ['Hollow Hold', 'Hollow Body Hold'],
+    ['Back Extension', 'Back Extension (Hyperextension)'],
+    ['Seated Cable Row', 'Seated Cable Row Neutral Grip'],
+    ['Cable Crunch', 'Cable Crunch kneeling'],
+    ['One-Arm Dumbbell Row', 'One-Arm Dumbbell Row bench'],
+    ['Scapular Pull-Up', 'Hanging Scapular Pull'],
+  ])('a name the app has, "%s", is the one title of YMove\'s that says it with more words: "%s"', (query, title) => {
+    expect(matchScore(query, ex(1, title, null))).toBe(2);
+  });
+
+  it.each([
+    ['Pull-Up', 'Pull Up (Neutral Grip)'],
+    ['Pull-Up', 'Band Assisted Pull Up'],
+    ['Pull-Up', 'Overhand Pull Up Hold'],
+    ['Chin-Up', 'Band Assisted Chin Up'],
+    ['Chest Dip', 'Bench Dips'],
+    ['Face Pull', 'Band Face Pull'],
+    ['Hollow Hold', 'Hollow Hold Flutter Kick'],
+    ['Low Cable Fly', 'Cable Fly - High to Low'],
+    ['Reverse Pec Deck', 'Pec Deck Fly'],
+    ['Seated Cable Row', 'Seated Cable Row Wide Grip'],
+  ])('and no other title: "%s" is not "%s"', (query, title) => {
+    expect(matchScore(query, ex(1, title, null))).toBe(0);
+  });
+
+  it('keeps an alias to its own words in their own order', () => {
+    expect(matchScore('Pull-Up', ex(1, 'Overhand Pull Up', null))).toBe(0);
+    expect(matchScore('Low Cable Fly', ex(1, 'Cable Fly High to Low', null))).toBe(0);
+  });
+
+  it('reads a name that has only "high" or only "low" in any order, as every other name', () => {
+    expect(matchScore('Barbell High Pull', ex(1, 'High Pull Barbell', 'barbell'))).toBe(3);
+    expect(matchScore('Low Row', ex(1, 'Row Low', 'cable'))).toBe(3);
+  });
+
+  it('keeps "high to low" and "low to high" apart, in either direction, but takes the same title as the same name', () => {
+    expect(matchScore('Cable Fly High to Low', ex(1, 'Cable Fly - High to Low', 'cable'))).toBe(3);
+    expect(matchScore('Cable Fly Low to High', ex(1, 'Cable Fly Low to High', 'cable'))).toBe(3);
+    expect(matchScore('Cable Fly Low to High', ex(1, 'Cable Fly - High to Low', 'cable'))).toBe(0);
+    // equipment can be said first or last
+    expect(matchScore('Cable Fly High to Low', ex(1, 'Fly High to Low Cable', 'cable'))).toBe(3);
+    expect(matchScore('High to Low Cable Fly', ex(1, 'Cable Fly Low to High', 'cable'))).toBe(0);
+    expect(matchScore('Cable Fly High to Low', ex(1, 'Fly Low to High', 'cable'))).toBe(0);
+  });
+
+  it('is never better than the same name: an exact title of the page wins over a looser one, wherever it is', () => {
+    const page = [ex('a', 'Barbell Deadlift'), ex('b', 'Deadlift')];
+    expect(pickExercise('Deadlift', page).id).toBe('b');
+    const page2 = [ex('a', 'Pull Up overhand'), ex('b', 'Pull-Up')];
+    expect(pickExercise('Pull-Up', page2).id).toBe('b');
+  });
+});
+
+describe('the names the match check found no match for, on 15 December 2026 (what YMove sent first for each)', () => {
+  // [the name the app has, the first titles YMove sent for it, the title picked now or null]. From the first real run of the match check.
+  // The names that matched then are not here: the report does not list them. Every pick below was read and is the same exercise.
+  const REPORT = [
+  ['Incline Barbell Bench Press', ['Barbell Incline Bench Press - Medium Grip', 'Barbell Incline Close Grip Bench Press', 'Barbell Incline Wide Grip Bench Press'], 'Barbell Incline Bench Press - Medium Grip'],
+  ['Dumbbell Bench Press', ['Dumbell Bench Press', 'Dumbbell Bench Press incline', 'Dumbbell Bench Press (Close Grip)'], 'Dumbell Bench Press'],
+  ['Machine Chest Press', ['Chest Press Machine flat', 'Decline Chest Press Machine', 'Seated Machine Chest Press'], 'Chest Press Machine flat'],
+  ['Cable Crossover', ['Cable Crossover (Mid)', 'Low Cable Crossover'], 'Cable Crossover (Mid)'],
+  ['Low Cable Fly', ['Cable Fly - High to Low', 'Cable Fly Low to High', 'Alternating Cable Fly, High to Low'], 'Cable Fly Low to High'],
+  ['Chest Dip', ['Dips', 'Bench Dips', 'Box Dips'], 'Dips'],
+  ['Push-Up', ['Pushups', 'Push up burpees', 'Push up Circles'], 'Pushups'],
+  ['Incline Push-Up', ['Barbell Incline Push-Up', 'Incline Close Grip Push Up'], null],
+  ['Single-Arm Push-Up', ['Single arm push up (L)', 'Single arm push up (R)', 'Single Arm Wall Push Up'], 'Single arm push up (L)'],
+  ['Diamond Push-Up', ['Inclined diamond push up', 'Plate Push-Up (Diamond)', 'Diamond Push Ups (Knee Assisted)'], null],
+  ['Standing Dumbbell Shoulder Press', ['Dumbbell Shoulder Press', 'Alternating Dumbbell Shoulder Press', 'Seated Dumbbell Shoulder Press'], null],
+  ['Arnold Press', ['Dumbbell Arnold Press', 'Seated Dumbbell Arnold Press', 'Seated Dumbbell Single Arm Arnold Press'], 'Dumbbell Arnold Press'],
+  ['Elevated Pike Push-Up', ['Elevated push up', 'Bear crawl to pike push up', 'Bear crawl shoulder tap to pike push up'], null],
+  ['Handstand Push-Up', ['Pushups', 'Archer push up', 'Band Push Up'], null],
+  ['Rear Delt Fly', ['Cable Rear Delt Fly', 'Plates Rear Delt Fly', 'Seated Dumbbell Rear Delt Fly'], null],
+  ['Reverse Pec Deck', ['Pec Deck Fly'], null],
+  ['Face Pull', ['Band Face Pull', 'Cable Rope Face Pull', 'Dual Cable Face Pull'], 'Cable Rope Face Pull'],
+  ['Upright Row', ['Band Upright Row', 'Cable Upright Row', 'Dumbbell Upright Row'], null],
+  ['Rope Triceps Pushdown', ['Cable Rope Tricep Pushdown', 'Single Arm Rope Tricep Pushdown'], 'Cable Rope Tricep Pushdown'],
+  ['Triceps Pushdown', ['Cable Tricep Pushdown', 'Cable Rope Tricep Pushdown', 'Single Arm Cable Tricep Pushdown'], 'Cable Tricep Pushdown'],
+  ['Skullcrusher', ['Dumbbell Incline Skullcrusher', 'Hollow body skullcrushers', 'EZ Bar Incline Skullcrusher'], null],
+  ['Close-Grip Bench Press', ['Dumbbell Bench Press (Close Grip)', 'Barbell Incline Close Grip Bench Press', 'Smith Machine Close Grip Bench Press'], null],
+  ['Machine Triceps Extension', ['Dumbbell Tricep Extension', 'Wall Tricep Extension', 'Band Overhead Tricep Extension'], null],
+  ['Cable Curl', ['Bayesian Cable Curl', 'Cable Concentration Curl', 'Cable Preacher Curl'], null],
+  ['Reverse Curl', ['Band Reverse Curl', 'Dumbbell Reverse Curl', 'Reverse Preacher Curl'], null],
+  ['Pull-Up', ['Pull Up overhand', 'Pull Up (Neutral Grip)', 'Band Assisted Pull Up'], 'Pull Up overhand'],
+  ['Chin-Up', ['Chin-Up (Underhand)', 'Band Assisted Chin Up', 'Smith Machine Seated Chin-Up'], 'Chin-Up (Underhand)'],
+  ['Scapular Pull-Up', ['Hanging Scapular Pull', 'Pull Up overhand', 'Band Assisted Pull Up'], 'Hanging Scapular Pull'],
+  ['Archer Pull-Up', ['Archer push up', 'Pull Up overhand', 'Band Assisted Pull Up'], null],
+  ['Muscle-Up', ['Pushups', 'Straddle Up', 'V-Up'], null],
+  ['One-Arm Dumbbell Row', ['One-Arm Dumbbell Row bench', 'Dumbbell One-Arm Upright Row (L)', 'Dumbbell One-Arm Upright Row (R)'], 'One-Arm Dumbbell Row bench'],
+  ['Seated Cable Row', ['Seated Cable Row Neutral Grip', 'Seated Cable Row Underhand Grip', 'Seated Cable Row Wide Grip'], 'Seated Cable Row Neutral Grip'],
+  ['Chest-Supported Dumbbell Row', ['Chest Supported Barbell Row', 'Chest Supported Cable Row', 'Chest Supported Row Machine'], null],
+  ['Machine Row', ['Rowing Machine', 'High Row Machine', 'Mid Row Machine'], null],
+  ['Single-Arm Cable Row', ['Single Arm Cable High Row', 'Single Arm Seated Cable Row', 'Lunge Stance Single Arm Cable Row'], null],
+  ['Deadlift', ['Deadlift with Kettlebell', 'Barbell Deadlift', 'Cable Deadlift'], 'Barbell Deadlift'],
+  ['Single-Leg Romanian Deadlift', ['Single-Leg Romanian Deadlift to Knee Drive', 'Single-Leg Romanian Deadlift to Knee Drive and Overhead Press', 'Single Leg Cable Romanian Deadlift'], null],
+  ['Back Extension', ['Back Extension (Hyperextension)', 'Back Extension Hold', 'Back Extension on Ball'], 'Back Extension (Hyperextension)'],
+  ['Reverse Hyperextension', ['Reverse Fly', 'Reverse Lunges', 'Reverse Plank'], null],
+  ['Front Squat', ['Dumbbell Front Squat', 'Front Barbell Squat', 'Landmine Front Squat'], 'Front Barbell Squat'],
+  ['Pistol Squat', ['Box Pistol Squat', 'Cable Pistol Squat', 'Dumbbell pistol squats'], null],
+  ['Glute-Ham Raise', ['nothing'], null],
+  ['Hamstring Slide', ['Floor Slide', 'Hamstring Roll', 'Hamstring Scoops'], null],
+  ['Nordic Hamstring Curl', ['Cable Hamstring Curl (standing)', 'Foam Roller Hamstring Curl', 'Stability Ball Hamstring Curl'], null],
+  ['Dumbbell Calf Raise', ['Seated Dumbbell Calf Raise', 'Dumbbell Single Leg Calf Raise'], null],
+  ['Bodyweight Calf Raise', ['Calf Raises', 'Band Calf Raise', 'Barbell calf raises'], 'Calf Raises'],
+  ['Single-Leg Calf Raise', ['Dumbbell Single Leg Calf Raise', 'Smith Machine Single Leg Calf Raise'], null],
+  ['Side-Lying Hip Abduction', ['nothing'], null],
+  ['Copenhagen Plank', ['Copenhagen Plank (Short Lever)', 'Copenhagen Plank with Hip Raises - On Knee', 'Bent Knee Copenhagen Plank'], null],
+  ['Hollow Hold', ['Hollow Hold Flutter Kick', 'Hollow Body Hold', 'Hollow body hold - Arms next to body'], 'Hollow Body Hold'],
+  ['Crunch', ['Crunches', 'Bicycle Crunches', 'Butterfly crunches'], 'Crunches'],
+  ['Reverse Crunch', ['Reverse Crunch Pulse', 'Medicine Ball Reverse Crunch'], null],
+  ['Bicycle Crunch', ['Bicycle Crunches'], 'Bicycle Crunches'],
+  ['Lying Leg Raise', ['Lying leg raises with crunch'], null],
+  ['Cable Crunch', ['Cable Crunch kneeling', 'Cable Crunch, Kneeling (hands on head)', 'Seated Cable Crunch'], 'Cable Crunch kneeling'],
+  ['Ab Crunch Machine', ['nothing'], null],
+  ['Cable Wood Chop', ['Plate Wood Chop'], null],
+  ['Farmer\'s Walk', ['Farmers walk', 'Treadmill Dumbbell Farmer Walk', 'Treadmill Kettlebell Farmer Walk'], 'Farmers walk'],
+  ['Wrist Curl', ['Barbell Wrist Curl', 'Cable Wrist Curl', 'Dumbbell wrist curls'], null],
+  ['Reverse Wrist Curl', ['Band Reverse Curl', 'Barbell Wrist Curl', 'Cable Wrist Curl'], null],
+  ['Bent-Over Row', ['Band Bent-Over Row', 'Bent Over Barbell Row', 'Dumbbell Bent-Over Row'], 'Bent Over Barbell Row'],
+  ['Overhead Press', ['Barbell Overhead Press', 'Dumbbell Overhead Press', 'Overhead Pallof Press'], 'Barbell Overhead Press'],
+  ['Bicep Curl', ['Machine Bicep Curl', 'Plate Bicep Curl', 'Alternating Dumbbell Biceps Curl'], null],
+  ['Tricep Pushdown', ['Cable Tricep Pushdown', 'Cable Rope Tricep Pushdown', 'Single Arm Cable Tricep Pushdown'], 'Cable Tricep Pushdown'],
+  ['Leg Curl', ['Lying Leg Curl', 'Seated Leg Curl', 'Standing Leg Curl'], null],
+  ['Incline Bench Press', ['Dumbbell Bench Press incline', 'Dumbbell Incline Alternating Bench Press', 'Dumbbell Neutral Incline Bench Press'], null],
+  ['Overhead Tricep Extension', ['Band Overhead Tricep Extension', 'Dumbbell Overhead Tricep Extension', 'Kettlebell Overhead Triceps Extension'], 'Dumbbell Overhead Tricep Extension'],
+  ['Lateral Raise', ['Band Lateral Raise', 'Cable Lateral Raise', 'Dumbbell Lateral Raise'], 'Dumbbell Lateral Raise'],
+  ['Tricep Dip', ['Cable Tricep Dip', 'Dips - Triceps Version', 'Floor Tricep Dip'], 'Dips - Triceps Version'],
+  ];
+
+  it.each(REPORT)('%s', (name, titles, picked) => {
+    const page = titles.map((title, i) => ex(i + 1, title, null));
+    const found = pickExercise(name, page);
+    expect(found ? found.title : null).toBe(picked);
+  });
+
+  it('now finds a match for about half of them and leaves the rest as they were', () => {
+    const matched = REPORT.filter(([, , picked]) => picked !== null).length;
+    expect(matched).toBe(32);
+    expect(REPORT).toHaveLength(69);
   });
 });
 
