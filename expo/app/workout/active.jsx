@@ -41,6 +41,7 @@ import {
 } from '@/lib/workoutRounds';
 import { countdownCue, SET_DONE_SECONDS } from '@/lib/workoutCues';
 import { loadVoiceCues, setVoiceCues, voiceCuesOn, cueCount, cueSetDone, cueSetStart, stopCues } from '@/services/workoutCueService';
+import DemoBackdrop from '@/components/DemoBackdrop';
 import ExerciseDemo from '@/components/ExerciseDemo';
 import RestOverlay from '@/components/RestOverlay';
 import ThumbImage from '@/components/ThumbImage';
@@ -1072,17 +1073,19 @@ export default function ActiveWorkoutScreen() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPadding(insets.bottom) }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The clip fills the whole box (a clip
-            taller than the box is cropped at the top and bottom); the full-screen button shows the whole movement. */}
+        {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The whole clip shows, centered (nothing
+            is cropped), and the space beside it is the clip's own picture blurred over studio grey (components/DemoBackdrop.jsx), so the clip
+            seems to fill the box. The full-screen button shows it larger. */}
         <View style={[styles.videoArea, { height: demoHeight(windowHeight) }]} testID="video-area">
           {hasDemo ? (
             [
+              <DemoBackdrop key={`backdrop-${currentExercise.id}`} imageUrl={currentMedia.imageUrl} />,
               <ExerciseDemo
                 key={currentExercise.id}
                 videoUrl={currentMedia.videoUrl}
                 imageUrl={currentMedia.imageUrl}
                 style={StyleSheet.absoluteFillObject}
-                fit="cover"
+                fit="contain"
                 playing={isPlaying && !isResting}
                 onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
               />,
@@ -1094,7 +1097,7 @@ export default function ActiveWorkoutScreen() {
                   testID="exercise-demo-preload"
                   videoUrl={demoMedia[preloadNext.id].videoUrl}
                   style={[StyleSheet.absoluteFillObject, styles.demoPreload]}
-                  fit="cover"
+                  fit="contain"
                   playing={false}
                 />
               ),
@@ -1104,7 +1107,7 @@ export default function ActiveWorkoutScreen() {
           )}
 
           {isCurrentVideoLoading && (
-            <ActivityIndicator size="small" color="#FFF" style={styles.videoLoadingSpinner} />
+            <ActivityIndicator size="small" color="#555" style={styles.videoLoadingSpinner} />
           )}
 
           {/* The rest: the seconds left as one big number over the held movement, and what is next (a check first, when the set has just ended) */}
@@ -1683,7 +1686,8 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    // Dark, so it shows over the light studio beside the clip as well as over the clip.
+    backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1700,7 +1704,8 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    // A dark track under the white fill, so the bar shows on the light studio too.
+    backgroundColor: 'rgba(0,0,0,0.35)',
     overflow: 'hidden',
   },
   playbackBarFill: {

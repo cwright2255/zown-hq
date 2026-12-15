@@ -2578,7 +2578,7 @@ Check on the phone (an iPhone with a notch and no home button, and a small phone
 
 - [ ] Active workout: the back arrow and the three dots are well below the clock and the notch, and both are easy to hit with a thumb, including a little to the side of the icon.
 - [ ] The demo box is about a third of the screen. Under it, without scrolling, you can see "Round 1 of 3", the target, the Set row with the two boxes, and the Easy / OK / Hard buttons.
-- [ ] A square demo clip (most GIFs) shows the whole movement, head to feet, with dark bars at the sides, not cropped. The timer and the full-screen button are still over the box.
+- [ ] A square demo clip (most GIFs) shows the whole movement, head to feet, not cropped, with the clip's own studio colour at the sides (no dark bars; see "Video box: the whole clip, centered"). The timer and the full-screen button are still over the box.
 - [ ] The weight and reps boxes are big enough to tap and type in (48 high). Easy, OK and Hard are three equal buttons on a row of their own, with a small gap between them.
 - [ ] The left edge lines up all the way down: the demo box, the exercise name, "Round 1 of 3", the target, the inputs, Workout Progress, Next Moves and the first card.
 - [ ] The black control pill floats above the home-indicator line at the bottom (not touching it), and the three buttons on it are easy to hit.
@@ -2912,7 +2912,7 @@ The key is a Firebase secret, `YMOVE_API_KEY`, read only by this function. It is
 Check on the phone, after step 5:
 
 - [ ] Start a workout with Push-Ups, Squats or a Bench Press. The exercise on screen shows a looping, muted video above its name, within a second or two.
-- [ ] The whole clip is in the box (a person, head to feet, with dark bars on both sides if it is a portrait clip). It does not cut off the head or feet.
+- [ ] The whole clip is in the box (a person, head to feet, with the clip's studio colour on both sides if it is a portrait clip). It does not cut off the head or feet.
 - [ ] While the workout has not been approved by YMove for your account, a YMove watermark on the video is normal. It goes when the account is on the Pro plan and approved.
 - [ ] Go to the next exercise, then back: the video is there again. Close the app in the middle of a workout, open it again: the video is there again.
 - [ ] An exercise YMove has no match for (the match output in step 3 lists some) still shows a video or a picture from the old source, or none, as it did before. Nothing says "error".
@@ -3283,3 +3283,37 @@ An app updated before the functions are deployed shows the coin tags and the Zow
 - **The coin amounts and pack costs are my defaults, not yours.** If the store prices of the packs are not $3, $10 and $20, a coin is not worth exactly a dollar until you change the costs in `COIN_PACKS` (both copies).
 - **Coins earned before this update are not backfilled.** Only tiers claimed after the functions are deployed pay coins; a tier claimed earlier stays claimed and pays nothing.
 - **Going back.** `git revert` the commit, deploy `claimBattlePassTier`, `eas update`. Coins already paid stay on the document and do no harm; `redeemCoins` can be left deployed.
+
+## Video box: the whole clip, centered (15 December 2026)
+
+What it is: the demonstration clip in the video box of the workout screen is shown whole and centered, as it was before the box was made to fill, so a tall or square clip is no longer cropped (the head cut off in a Burpee or Jump Squat). The space beside the clip is no longer dark: it is a copy of the clip's own picture, blurred and stretched over the whole box, over studio grey, so the clip seems to fill the box. The full-screen view is unchanged (it already showed the whole clip).
+
+- **Where:** `app/workout/active.jsx` (`fit="contain"` for the clip on screen and the one held ready behind it), `components/DemoBackdrop.jsx`, and the grey and the blur in `lib/demoBackdrop.js`. The picture is the one the app already gets with the clip from `getYmoveExercise` (`imageUrl`), so **no function change and no deploy is needed.**
+- **Also changed, so they still show on the light studio:** the full-screen button is a dark translucent circle (it was white at 20%, which vanished on white), the progress bar has a dark track under its white fill, and the loading spinner is dark grey. The dark pills for the rep and the clock are as before.
+
+**Publishing it**
+
+From `expo/`:
+
+```
+eas update --branch main --environment production --message "Whole clip in the video box, own the day"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Start a workout with Burpee or Jump Squat. The model is whole, head to feet, centered in the box. Nothing is cut off at the top or bottom.
+- [ ] Beside the clip there is no dark bar and no hard edge: the studio around the model carries on to the sides of the box. A faint change of tone where the clip ends is expected on some clips (see below); a dark or black bar is not.
+- [ ] The Plank clip (white studio) has a white or near-white backdrop at the sides, not grey.
+- [ ] Between exercises (the next clip held ready), the box never flashes black: the grey or the picture is there before the clip starts.
+- [ ] Rest: the big number and "Up next" still lie over the dimmed clip and its backdrop; the dim covers the whole box, sides included.
+- [ ] The full-screen button, the progress bar and the clock are readable on a white clip, including where they lie over the sides.
+- [ ] Turn off the connection after the workout opens, then go to an exercise whose clip was not loaded yet: a plain grey box with the picture or the icon, not a black one.
+- [ ] Full screen still shows the whole clip, larger, on black.
+
+**Things this does not do**
+
+- **It has not been looked at on a phone.** I measured your recording (the clips' studio is near white at the top and a little darker toward the bottom, and a little pink in the grey, with the white clip pure white) and the tests check the fit, the backdrop and the buttons. How well the blurred picture matches the sides of each clip is exactly what the phone check above is for.
+- **The match is close, not exact.** The sides show the picture's colours stretched sideways, not the clip's own pixels, so on a clip with a strong shadow or a person near the edge the two can differ a little. If a clip looks wrong, tell me which one and I will look at that clip.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

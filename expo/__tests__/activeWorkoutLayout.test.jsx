@@ -267,28 +267,59 @@ describe('the demo box', () => {
     expect(idStyle('video-area').height).toBeLessThanOrEqual(280);
   });
 
-  it('fills the whole box: a clip is cropped to fill it, with no dark bars at the sides', async () => {
+  it('shows the whole clip, centered: nothing is cropped to fill the box', async () => {
     searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
     extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
     await open();
-    expect(screen.getByTestId('exercise-demo-video').props.resizeMode).toBe('cover');
+    expect(screen.getByTestId('exercise-demo-video').props.resizeMode).toBe('contain');
   });
 
   it('does the same for a picture or GIF', async () => {
     searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
     extractExerciseMediaUrl.mockReturnValue('https://cdn.example.com/press.gif');
     await open();
-    expect(screen.getByTestId('exercise-demo-image').props.resizeMode).toBe('cover');
+    expect(screen.getByTestId('exercise-demo-image').props.resizeMode).toBe('contain');
   });
 
-  it('shows the whole movement in the full-screen view: there the clip is fitted, not cropped', async () => {
+  it('fills the space beside the clip with its own studio, not the dark of the box: a backdrop, drawn under the clip', async () => {
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
+    extractExerciseMediaUrl.mockReturnValue('https://cdn.example.com/press.jpg');
+    await open();
+    // Drawn first, so under the clip: its place in the tree comes before the clip's.
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn.indexOf('"testID":"demo-backdrop"')).toBeGreaterThanOrEqual(0);
+    expect(drawn.indexOf('"testID":"demo-backdrop"')).toBeLessThan(drawn.indexOf('"testID":"exercise-demo-video"'));
+    expect(StyleSheet.flatten(screen.getByTestId('demo-backdrop').props.style).backgroundColor).not.toBe('#1A1A1A');
+    expect(screen.getByTestId('demo-backdrop').props.pointerEvents).toBe('none');
+  });
+
+  it('has no backdrop, and keeps the dark box with its icon, when the exercise has no demo at all', async () => {
+    await open();
+    expect(screen.queryByTestId('demo-backdrop')).toBeNull();
+    expect(idStyle('video-area').backgroundColor).toBe('#1A1A1A');
+  });
+
+  it('shows the whole movement in the full-screen view too, where it is bigger', async () => {
     searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
     extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
     await open();
     fireEvent.press(screen.getByTestId('fullscreen-demo'));
     const videos = screen.getAllByTestId('exercise-demo-video');
     expect(videos).toHaveLength(2);
-    expect(videos.map((v) => v.props.resizeMode).sort()).toEqual(['contain', 'cover']);
+    expect(videos.map((v) => v.props.resizeMode)).toEqual(['contain', 'contain']);
+  });
+
+  it('keeps the buttons over the box readable on the light studio: the full-screen button and the progress track are dark, with white on top', async () => {
+    searchAscendExercise.mockResolvedValue({ name: 'Overhead Press' });
+    extractExerciseVideoUrl.mockReturnValue('https://cdn.example.com/press.mp4');
+    await open();
+    expect(idStyle('fullscreen-demo').backgroundColor).toBe('rgba(0,0,0,0.45)');
+    expect(idStyle('pace-bar').backgroundColor).toBe('#FFF');
+    // The track is the 4-high bar the fill sits in.
+    const tracks = allStyles(screen.toJSON()).filter(({ s }) => s.height === 4 && s.overflow === 'hidden');
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0].s.backgroundColor).toBe('rgba(0,0,0,0.35)');
   });
 });
 

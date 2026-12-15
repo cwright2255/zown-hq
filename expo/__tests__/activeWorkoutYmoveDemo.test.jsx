@@ -110,7 +110,7 @@ describe('the demonstration of the exercise on screen', () => {
     expect(video.props.source).toEqual({ uri: YMOVE.videoUrl });
     expect(video.props.isLooping).toBe(true);
     expect(video.props.isMuted).toBe(true);
-    expect(video.props.resizeMode).toBe('cover');
+    expect(video.props.resizeMode).toBe('contain');
     expect(searchAscendExercise).not.toHaveBeenCalled();
   });
 
@@ -173,6 +173,58 @@ describe('the demonstration of the exercise on screen', () => {
     await open();
     const stored = JSON.stringify([useWorkoutStore.getState().workouts, useWorkoutStore.getState().inProgress, useWorkoutStore.getState().completedWorkouts]);
     expect(stored).not.toContain('ymove-press');
+  });
+});
+
+describe('the space beside the clip', () => {
+  const picture = () => screen.getByTestId('demo-backdrop-picture');
+
+  it('is the exercise\'s own picture, blurred and stretched over the whole box, so it matches the clip\'s studio', async () => {
+    findYmoveDemo.mockResolvedValue(YMOVE);
+    await open();
+    expect(picture().props.source).toEqual({ uri: YMOVE.imageUrl });
+    expect(picture().props.blurRadius).toBe(30);
+    expect(picture().props.resizeMode).toBe('stretch');
+  });
+
+  it('is plain studio grey when the exercise has a clip and no picture', async () => {
+    findYmoveDemo.mockResolvedValue({ videoUrl: YMOVE.videoUrl, imageUrl: null });
+    await open();
+    expect(screen.getByTestId('demo-backdrop')).toBeTruthy();
+    expect(screen.queryByTestId('demo-backdrop-picture')).toBeNull();
+  });
+
+  it('changes with the exercise: the next exercise\'s picture, not the last one\'s', async () => {
+    findYmoveDemo.mockImplementation(async (name) => ({
+      videoUrl: `https://cdn.example.com/${name.replace(/ /g, '-')}.mp4`,
+      imageUrl: `https://img.example.com/${name.replace(/ /g, '-')}.jpg`,
+    }));
+    await open();
+    expect(picture().props.source).toEqual({ uri: 'https://img.example.com/Overhead-Press.jpg' });
+    await act(async () => { fireEvent.press(screen.getByLabelText('Next exercise')); });
+    await settle();
+    expect(screen.getByTestId('exercise-title').props.children).toBe('Lateral Raise');
+    expect(picture().props.source).toEqual({ uri: 'https://img.example.com/Lateral-Raise.jpg' });
+  });
+
+  it('gives the next exercise its own go at its picture when the last one\'s could not be loaded', async () => {
+    findYmoveDemo.mockImplementation(async (name) => ({
+      videoUrl: `https://cdn.example.com/${name.replace(/ /g, '-')}.mp4`,
+      imageUrl: `https://img.example.com/${name.replace(/ /g, '-')}.jpg`,
+    }));
+    await open();
+    act(() => { picture().props.onError({ nativeEvent: { error: 'no' } }); });
+    expect(screen.queryByTestId('demo-backdrop-picture')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Next exercise')); });
+    await settle();
+    expect(picture().props.source).toEqual({ uri: 'https://img.example.com/Lateral-Raise.jpg' });
+  });
+
+  it('does not stop the next clip being held ready behind it, which is fitted the same way (no jump when it comes on)', async () => {
+    findYmoveDemo.mockImplementation(async (name) => ({ videoUrl: `https://cdn.example.com/${name.replace(/ /g, '-')}.mp4`, imageUrl: null }));
+    await open();
+    expect(screen.getByTestId('exercise-demo-preload').props.resizeMode).toBe('contain');
+    expect(screen.getAllByTestId('demo-backdrop')).toHaveLength(1);
   });
 });
 
