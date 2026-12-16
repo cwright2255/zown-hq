@@ -639,8 +639,8 @@ describe('trailPoint', () => {
 
 describe('describeOsmFailure', () => {
   it('says the servers were busy or turned us away, with each one\'s reason, when the error says so', () => {
-    const error = Object.assign(new Error('Overpass request failed: 429'), { busy: true, details: 'overpass.private.coffee busy (429); maps.vk.com busy (429)' });
-    expect(describeOsmFailure(error)).toEqual({ busy: true, details: 'overpass.private.coffee busy (429); maps.vk.com busy (429)' });
+    const error = Object.assign(new Error('Overpass request failed: 429'), { busy: true, details: 'overpass.private.coffee busy (429); ovp.dresel.systems busy (429)' });
+    expect(describeOsmFailure(error)).toEqual({ busy: true, details: 'overpass.private.coffee busy (429); ovp.dresel.systems busy (429)' });
   });
 
   it('gives the reasons but not "busy" for failures that are not a refusal', () => {
@@ -663,6 +663,6 @@ describe('describeOsmFailure', () => {
 
   it('trims the details and keeps them short', () => {
     expect(describeOsmFailure({ details: '  a  ' }).details).toBe('a');
-    expect(describeOsmFailure({ details: 'x'.repeat(500) }).details).toHaveLength(200);
+    expect(describeOsmFailure({ details: 'x'.repeat(500) }).details).toHaveLength(300);
   });
 });

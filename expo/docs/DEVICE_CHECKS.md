@@ -3592,7 +3592,7 @@ The trail paths come from OpenStreetMap's free public map servers. A phone recor
 
 - **The app says who it is.** Every request now carries an app name and a link to the project, which the public servers ask for. Requests with none can be turned away.
 - **No quick retries after "busy" or "refused".** When a server says it is busy (429) it is left alone for a minute. When it refuses the app (403, 406) or does not understand the question (400) it is left alone for five minutes. Callers that keep asking after those answers get banned, and a ban covers everyone on the same phone address. Slow or failed answers (server error, no answer, no connection) are still tried once more on the second server, as before.
-- **The community main server is no longer used.** `overpass-api.de` says it is for the OpenStreetMap community, that apps should not use it, and that it bans callers that keep asking. It is replaced in the list by a second server that says it is open to any project, apps included.
+- **The community main server is no longer used.** `overpass-api.de` says it is for the OpenStreetMap community, that apps should not use it, and that it bans callers that keep asking. (Which servers are used now is in the section after this one.)
 - **The question for the rest of a trail is not repeated if a server rejects it.** The follow-up question that finds the rest of a trail's paths is optional. If a server does not understand it, it is not sent again until the app is closed and opened, and it does not stop the first question from working.
 - **A small "Details" line under the error.** Under "Couldn't load the trail paths", in small text, each server's reason in a few words, for example `Details: overpass.private.coffee busy (429); maps.vk.com no connection`. When the servers turned the app away, the main line says "The trail path service is busy. Try again in a minute." instead of "Check your signal". The line is on the trail page and on the hike screen. It holds no personal information, only server names and what they said.
 - **Searching again by hand still works** ("Try again" and "Search again"): a server that is being left alone is skipped, and if all of them are, the message comes back at once with the reason, without sending anything.
@@ -3618,7 +3618,41 @@ Close and open the app twice.
 **Things this does not do**
 
 - **It has not been tried against the real servers.** The tests use stand-in servers that answer 429, 403, 406, 400, 503, no answer and no connection, and check what the app does with each. They cannot show what the real servers say to a phone on your network today. The "Details" line exists so the first real failure shows its cause.
-- **The second server's address was taken from OpenStreetMap's list of public servers and could not be tried from here.** If it turns out not to answer, the "Details" line will say so and it is a one-line change.
 - **The recording from 10:57 may have been before the earlier path update was live.** I cannot tell from the recording which version it was running. If this still fails after this update, the screenshot with the details line settles it.
 - **Free public servers are not promised.** This makes the app a polite caller; it does not make a free service dependable. The lasting fix is a paid Overpass service, or one server of our own behind a function that keeps a copy of answers for everyone (with any key kept on the server, never in the app). That is a separate piece of work.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched. Which servers are being left alone is kept only while the app is open.
+
+## Which servers the trail paths come from, and what they sent back (16 December 2026)
+
+The "Details" line from the update above, on a phone in New Jersey on 5G, said: `overpass.private.coffee unreadable answer; maps.vk.com no answer in 12 s`. So the app was not being turned away or told "busy". The first server answered with something that was not path data, and the second did not answer at all. This change swaps the second server and shows what the first one sends.
+
+**What it does**
+
+- **VK Maps is replaced by a North America server.** `maps.vk.com` (a guess at an address, not tried from here) gave no answer in 12 seconds. In its place is the North America copy run by dresel.systems (`ovp.dresel.systems/api-na`). Its page on the OpenStreetMap wiki says: free, no key, up to 4 questions at once per address, and "send a User-Agent or Referer that identifies your app", which the app has done since the previous update.
+- **It is asked first, only near North America.** That copy holds North America only, and for a place outside it a server like that answers "nothing here", not an error, which would read as "no marked paths". So it is asked only for places in the contiguous US, the south of Canada, Florida, the Gulf and Texas. Anywhere else (Hawaii, Alaska, Mexico south of Texas, the Bahamas, anywhere abroad) only the world-wide server, `overpass.private.coffee`, is asked, exactly as before. If the North America server fails or is slow, `overpass.private.coffee` is asked at once, as before.
+- **The Details line says what an unreadable answer was.** For an answer that was not path data, it now gives the kind of answer and its first characters, for example `overpass.private.coffee unreadable answer (text/html "<!DOCTYPE html> <html> <head><title>Just a moment...")`. That shows whether the server sent a web page, an error message or nothing. The line can now be up to 300 characters, so a screenshot shows both servers.
+- **Nothing else changes.** The rests after "busy" and "refused", the app name, and the message wording are as in the update above.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Use a North America map server for trail paths"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open Rancocas State Park (or any trail in a park with marked paths), with signal: the paths load and no "Details" line shows.
+- [ ] Start a hike there: the path picker loads the same way.
+- [ ] If "Couldn't load the trail paths" still shows, take a screenshot that includes the "Details" line. If a server sent a web page or an error message, the first words of it will be in the line.
+
+**Things this does not do**
+
+- **It has not been tried against the real servers.** The tests use stand-in servers. The North America server's address is the one on OpenStreetMap's list; whether it answers a phone on your network today is what the check above shows.
+- **It does not say why `overpass.private.coffee` sent something unreadable.** That is the point of the new Details text: the next failure shows the first words of what it sent.
+- **Free public servers are still not promised.** Two free servers are better than one, and a North America copy answers faster, but they can still be slow or down. The lasting fix is still our own function in front of the data that keeps answers for everyone (or a paid Overpass service), as described above. That is a separate piece of work.
+- **The edges of "near North America" are a rectangle, not a border.** A place just outside the real edges (the north of Canada, the south of Texas, Mexico) is asked of the world-wide server only, which is slower but correct. A place just inside never gets a wrong empty answer.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.

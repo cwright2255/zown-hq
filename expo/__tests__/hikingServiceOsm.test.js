@@ -17,8 +17,8 @@ const NONE = { version: 0.6, elements: [] };
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const failed = (status) => ({ ok: false, status, json: async () => ({}) });
 
-const PRIMARY = 'https://overpass.private.coffee/api/interpreter';
-const SECOND = 'https://maps.vk.com/osm/tools/overpass/api/interpreter';
+const PRIMARY = 'https://ovp.dresel.systems/api-na/interpreter'; // North America only; asked first there
+const SECOND = 'https://overpass.private.coffee/api/interpreter'; // the whole world
 const MAIN = 'https://overpass-api.de/api/interpreter'; // the community's own server, which says apps should not use it
 const POINT = { latitude: 39.9, longitude: -74.9 };
 
@@ -332,7 +332,7 @@ describe('fetchOsmPaths: the servers', () => {
       const error = await failure(fetchOsmPaths(POINT), 5000);
       expect(global.fetch).toHaveBeenCalledTimes(2); // no second round
       expect(error.busy).toBe(true);
-      expect(error.details).toBe('overpass.private.coffee refused (403); maps.vk.com refused (406)');
+      expect(error.details).toBe('ovp.dresel.systems refused (403); overpass.private.coffee refused (406)');
     });
 
     it('tells a server that did not answer in time from one that could not be reached', async () => {
@@ -341,7 +341,7 @@ describe('fetchOsmPaths: the servers', () => {
       }));
       const error = await failure(fetchOsmPaths(POINT), 30000);
       expect(error.busy).toBe(false);
-      expect(error.details).toBe('overpass.private.coffee no answer in 12 s; maps.vk.com no answer in 12 s');
+      expect(error.details).toBe('ovp.dresel.systems no answer in 12 s; overpass.private.coffee no answer in 12 s');
       expect(global.fetch).toHaveBeenCalledTimes(2); // after such a wait the person is told, not made to wait for another round
     });
 
@@ -350,7 +350,7 @@ describe('fetchOsmPaths: the servers', () => {
       const error = await failure(fetchOsmPaths(POINT), 1500);
       expect(global.fetch).toHaveBeenCalledTimes(4);
       expect(error.busy).toBe(false);
-      expect(error.details).toBe('overpass.private.coffee unreadable answer; maps.vk.com unreadable answer');
+      expect(error.details).toBe('ovp.dresel.systems unreadable answer; overpass.private.coffee unreadable answer');
     });
 
     it('does not ask again at once when every server said "busy": no second round', async () => {
@@ -358,7 +358,7 @@ describe('fetchOsmPaths: the servers', () => {
       const error = await failure(fetchOsmPaths(POINT), 5000);
       expect(global.fetch).toHaveBeenCalledTimes(2); // each server once
       expect(error.busy).toBe(true);
-      expect(error.details).toBe('overpass.private.coffee busy (429); maps.vk.com busy (429)');
+      expect(error.details).toBe('ovp.dresel.systems busy (429); overpass.private.coffee busy (429)');
     });
 
     it('does not ask at all while every server is being left alone, and says so', async () => {
@@ -368,7 +368,7 @@ describe('fetchOsmPaths: the servers', () => {
       const error = await failure(fetchOsmPaths({ ...POINT, fresh: true }), 5000);
       expect(global.fetch).not.toHaveBeenCalled();
       expect(error.busy).toBe(true);
-      expect(error.details).toBe('overpass.private.coffee paused after a refusal; maps.vk.com paused after a refusal');
+      expect(error.details).toBe('ovp.dresel.systems paused after a refusal; overpass.private.coffee paused after a refusal');
       await jest.advanceTimersByTimeAsync(61 * 1000);
       serve();
       const { maps } = await fetchOsmPaths({ ...POINT, fresh: true });
@@ -400,14 +400,142 @@ describe('fetchOsmPaths: the servers', () => {
       const error = await failure(fetchOsmPaths(POINT), 1500);
       expect(global.fetch).toHaveBeenCalledTimes(4);
       expect(error.busy).toBe(false);
-      expect(error.details).toBe('overpass.private.coffee server error (504); maps.vk.com no connection');
+      expect(error.details).toBe('ovp.dresel.systems server error (504); overpass.private.coffee no connection');
     });
 
     it('does not ask a second round after a 400: the question would fail again', async () => {
       global.fetch.mockResolvedValue(failed(400));
       const error = await failure(fetchOsmPaths(POINT), 5000);
       expect(global.fetch).toHaveBeenCalledTimes(2);
-      expect(error.details).toBe('overpass.private.coffee did not understand (400); maps.vk.com did not understand (400)');
+      expect(error.details).toBe('ovp.dresel.systems did not understand (400); overpass.private.coffee did not understand (400)');
+    });
+  });
+
+  describe('which servers are asked, by where the trail is', () => {
+    const urls = () => queries().map((c) => c.url);
+    // Two named paths right at the place asked about.
+    const answerAt = (latitude, longitude) => ({
+      version: 0.6,
+      elements: [way(801, 'Blue Trail', line(latitude, longitude, 6)), way(802, 'Red Trail', line(latitude + 0.0005, longitude, 6))],
+    });
+
+    it.each([
+      ['New Jersey', 39.9, -74.9],
+      ['Yosemite', 37.7, -119.6],
+      ['the Texas panhandle', 35.2, -101.8],
+      ['Big Bend', 29.3, -103.2],
+      ['the Everglades', 25.3, -80.9],
+      ['Tampa', 27.95, -82.46],
+      ['Key West', 24.55, -81.8],
+      ['Banff', 51.18, -115.57],
+    ])('asks the North America server first for %s, and the world-wide one if that fails', async (place, latitude, longitude) => {
+      serve({ near: (url) => (url === PRIMARY ? failed(503) : ok(ANSWER)) });
+      await fetchOsmPaths({ latitude, longitude });
+      expect(urls().slice(0, 2)).toEqual([PRIMARY, SECOND]);
+    });
+
+    it.each([
+      ['Switzerland', 47.0, 8.0],
+      ['the Bahamas, which that copy does not hold', 26.6, -78.5],
+      ['Hawaii', 21.3, -157.8],
+      ['Mexico City', 19.4, -99.1],
+      ['Havana', 23.1, -82.4],
+      ['Alaska', 61.2, -149.9],
+    ])('never asks the North America server about %s: it would answer "no paths" for a place it does not hold', async (place, latitude, longitude) => {
+      serve({ near: answerAt(latitude, longitude) });
+      const { maps } = await fetchOsmPaths({ latitude, longitude });
+      expect(maps).toHaveLength(2);
+      expect(urls().length).toBeGreaterThan(0);
+      expect(urls().every((u) => u === SECOND)).toBe(true);
+    });
+
+    it('asks only the world-wide server outside North America, with no second server to hedge to', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00Z') });
+      global.fetch.mockResolvedValue(failed(503));
+      const error = await failure(fetchOsmPaths({ latitude: 47.0, longitude: 8.0 }), 1500);
+      expect(urls().every((u) => u === SECOND)).toBe(true);
+      expect(global.fetch).toHaveBeenCalledTimes(2); // one server, two rounds
+      expect(error.details).toBe('overpass.private.coffee server error (503)');
+    });
+
+    it('asks the North America server about the rest of a trail only where it holds the place', async () => {
+      serve({ near: answerAt(47.0, 8.0), extend: NONE });
+      await fetchOsmPaths({ latitude: 47.0, longitude: 8.0 });
+      expect(extensionQueries().length).toBeGreaterThan(0);
+      expect(extensionQueries().every((c) => c.url === SECOND)).toBe(true);
+    });
+
+    it('asks the North America server for the wider look too, where it holds the place', async () => {
+      serve({ near: NONE, wide: ANSWER });
+      const { maps, widened } = await fetchOsmPaths(POINT);
+      expect(widened).toBe(true);
+      expect(maps).toHaveLength(2);
+      const wideAsks = queries().filter((c) => /around:6000,/.test(c.q));
+      expect(wideAsks[0].url).toBe(PRIMARY);
+    });
+
+    it('treats a place at 0, 0 as a place outside North America, not as a missing place', async () => {
+      serve({ near: answerAt(0.0, 0.0) });
+      await fetchOsmPaths({ latitude: 0.0, longitude: 0.0 });
+      expect(urls().every((u) => u === SECOND)).toBe(true);
+    });
+  });
+
+  describe('what an answer that is not paths looked like', () => {
+    beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00Z') }); });
+    const unreadable = ({ type, text, clone = true } = {}) => ({
+      ok: true,
+      status: 200,
+      headers: { get: (name) => (String(name).toLowerCase() === 'content-type' ? type : null) },
+      json: async () => { throw new SyntaxError('Unexpected character: <'); },
+      ...(clone ? { clone: () => ({ text: async () => text }) } : {}),
+    });
+    const detailsOf = async (res) => {
+      global.fetch.mockResolvedValue(res);
+      const error = await failure(fetchOsmPaths(POINT), 1500);
+      return error.details;
+    };
+
+    it('says what kind of answer it was and how it began, in a few words', async () => {
+      const details = await detailsOf(unreadable({ type: 'text/html; charset=utf-8', text: '<!DOCTYPE html>\n<html>\n<head><title>Just a moment...</title>' }));
+      expect(details).toBe(
+        'ovp.dresel.systems unreadable answer (text/html "<!DOCTYPE html> <html> <head><title>Just a moment...</title>"); '
+        + 'overpass.private.coffee unreadable answer (text/html "<!DOCTYPE html> <html> <head><title>Just a moment...</title>")',
+      );
+    });
+
+    it('keeps only the first 60 characters, on one line, without control characters', async () => {
+      const details = await detailsOf(unreadable({ type: 'text/plain', text: `${'a'.repeat(50)}\u0000\u0007\n\n\n${'b'.repeat(100)}` }));
+      const shown = /\(text\/plain "([^"]*)"\)/.exec(details)[1];
+      expect(shown).toBe(`${'a'.repeat(50)} ${'b'.repeat(9)}`);
+      expect(shown).toHaveLength(60);
+    });
+
+    it('says "empty" for an answer with nothing in it', async () => {
+      expect(await detailsOf(unreadable({ type: 'application/json', text: '' }))).toContain('unreadable answer (application/json empty)');
+      expect(await detailsOf(unreadable({ type: undefined, text: '  \n ' }))).toContain('ovp.dresel.systems unreadable answer (empty)');
+    });
+
+    it('still says it was unreadable when the answer cannot be read a second time, or there is no second reading', async () => {
+      global.fetch.mockResolvedValue({
+        ok: true, status: 200, headers: { get: () => 'text/html' },
+        json: async () => { throw new SyntaxError('x'); },
+        clone: () => ({ text: async () => { throw new Error('body used'); } }),
+      });
+      expect((await failure(fetchOsmPaths(POINT), 1500)).details).toContain('ovp.dresel.systems unreadable answer (text/html empty)');
+      clearOsmPathCache();
+      expect(await detailsOf(unreadable({ type: 'text/html', text: 'x', clone: false }))).toContain('ovp.dresel.systems unreadable answer (text/html);');
+      clearOsmPathCache();
+      global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); }, clone: () => { throw new Error('cannot'); } });
+      expect((await failure(fetchOsmPaths(POINT), 1500)).details).toBe('ovp.dresel.systems unreadable answer; overpass.private.coffee unreadable answer');
+    });
+
+    it('does not read a good answer twice', async () => {
+      const text = jest.fn(async () => 'never needed');
+      serve({ near: () => ({ ok: true, status: 200, json: async () => ANSWER, clone: () => ({ text }) }) });
+      const { maps } = await fetchOsmPaths(POINT);
+      expect(maps).toHaveLength(2);
+      expect(text).not.toHaveBeenCalled();
     });
   });
 

@@ -68,10 +68,27 @@ import {
 // fails. The main server (overpass-api.de) is not used: it says it is for the
 // OpenStreetMap community, that apps should not use it, and it bans callers that keep
 // asking after a "busy" or "refused" answer.
+//   - ovp.dresel.systems/api-na: a copy of North America only (so quick), free, no key; asks apps to send a
+//     User-Agent that says who they are.
+//   - overpass.private.coffee: the whole world, no rate limit; asks for a User-Agent with the project's name and a contact.
 const OVERPASS_ENDPOINTS = [
+  'https://ovp.dresel.systems/api-na/interpreter',
   'https://overpass.private.coffee/api/interpreter',
-  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ];
+// A server that holds only part of the world answers a place outside it with an empty list, not an error, which would read as "no paths here".
+// So it is asked only about places inside what it holds: the contiguous US and the south of Canada (the second box is Florida's west coast, the
+// Gulf and Texas, kept clear of the Bahamas, which are not in that copy). Anywhere else only the world-wide server is asked.
+const NORTH_AMERICA = [
+  { south: 27.5, north: 55, west: -125, east: -66 },
+  { south: 24, north: 27.5, west: -98, east: -80 },
+];
+const OVERPASS_REGION = { 'https://ovp.dresel.systems/api-na/interpreter': NORTH_AMERICA };
+function servesPoint(url, near) {
+  const boxes = OVERPASS_REGION[url];
+  if (!boxes) return true;
+  if (!near || !Number.isFinite(near.latitude) || !Number.isFinite(near.longitude)) return false;
+  return boxes.some((b) => near.latitude >= b.south && near.latitude <= b.north && near.longitude >= b.west && near.longitude <= b.east);
+}
 // Who is asking. The public servers ask apps to say who they are, and turn away callers that do not.
 const OVERPASS_USER_AGENT = 'ZownHQ/1.0 (hiking trail paths; https://github.com/cwright2255/zown-hq)';
 // A weak signal can leave a request hanging; after this long that request is given up on.
@@ -416,9 +433,27 @@ function reasonText(e) {
     case 'server': return `${where} server error (${e.status})`;
     case 'timeout': return `${where} no answer in ${OVERPASS_TIMEOUT_MS / 1000} s`;
     case 'network': return `${where} no connection`;
-    case 'bad-answer': return `${where} unreadable answer`;
+    case 'bad-answer': return `${where} unreadable answer${e.glimpse ? ` (${e.glimpse})` : ''}`;
     case 'remark': return `${where} could not answer`;
     default: return `${where} HTTP ${e.status ?? '?'}`;
+  }
+}
+
+// What an answer that was not paths looked like, in a few words: its kind and its first characters (for the small "Details" line).
+async function glimpse(res, copy) {
+  try {
+    const kind = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '').split(';')[0].trim().slice(0, 30);
+    let text = '';
+    try {
+      text = copy ? await copy.text() : '';
+    } catch (e) {
+      text = '';
+    }
+    const plain = Array.from(String(text).slice(0, 400), (c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c)).join('');
+    const start = plain.replace(/\s+/g, ' ').trim().slice(0, 60);
+    return [kind, start ? `"${start}"` : (copy ? 'empty' : '')].filter(Boolean).join(' ');
+  } catch (e) {
+    return '';
   }
 }
 
@@ -442,11 +477,19 @@ async function askOverpass(url, query, controller) {
       throw tagFailure(e, url, timedOut ? 'timeout' : 'network');
     }
     if (!res.ok) throw tagFailure(new Error(`Overpass request failed: ${res.status}`), url, kindOfStatus(res.status), res.status);
+    let copy = null; // a second reading of the answer, to show what it was if it cannot be read as paths
+    try {
+      copy = typeof res.clone === 'function' ? res.clone() : null;
+    } catch (e) {
+      copy = null;
+    }
     let data;
     try {
       data = await res.json();
     } catch (e) {
-      throw tagFailure(e, url, 'bad-answer');
+      const failure = tagFailure(e, url, 'bad-answer');
+      failure.glimpse = await glimpse(res, copy);
+      throw failure;
     }
     // A busy server can answer 200 with a remark and nothing else; that is a failure, not "no paths here".
     const empty = !data || !Array.isArray(data.elements) || data.elements.length === 0;
@@ -483,10 +526,11 @@ function restServer(url, error, optional) {
 // Asks the servers in turn: the next one is asked at once when one fails, and also when one is only slow, and the
 // first good answer is used (the requests still running are cancelled). A server being left alone (see restServer) is not asked.
 // Fails, with the last reason and each server's, when all fail.
-function askOverpassAnywhere(query, { optional = false } = {}) {
+function askOverpassAnywhere(query, { optional = false, near = null } = {}) {
   const now = Date.now();
-  const hosts = OVERPASS_ENDPOINTS.filter((u) => (hostRest.get(u) || 0) <= now);
-  const paused = OVERPASS_ENDPOINTS.filter((u) => !hosts.includes(u));
+  const serving = OVERPASS_ENDPOINTS.filter((u) => servesPoint(u, near));
+  const hosts = serving.filter((u) => (hostRest.get(u) || 0) <= now);
+  const paused = serving.filter((u) => !hosts.includes(u));
   if (hosts.length === 0) return Promise.reject(failureOf([], paused));
   return new Promise((resolve, reject) => {
     const controllers = [];
@@ -525,15 +569,15 @@ function askOverpassAnywhere(query, { optional = false } = {}) {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // One question, with one more round when every server failed quickly in a way that may pass.
-async function askOverpassWithRetry(query) {
+async function askOverpassWithRetry(query, near) {
   const began = Date.now();
   try {
-    return await askOverpassAnywhere(query);
+    return await askOverpassAnywhere(query, { near });
   } catch (e) {
     // A "busy" or "refused" answer is not asked again at once (the servers ban callers that do), and after a long wait the person is told.
     if (e.retryable !== true || Date.now() - began > OVERPASS_RETRY_WITHIN_MS) throw e;
     await pause(OVERPASS_RETRY_PAUSE_MS);
-    return askOverpassAnywhere(query);
+    return askOverpassAnywhere(query, { near });
   }
 }
 
@@ -560,13 +604,13 @@ export async function fetchOsmPaths({
   const origin = { latitude, longitude };
   const options = (candidateRadiusM) => ({ origin, trailName: name, candidateRadiusM });
   try {
-    let data = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, radiusM));
+    let data = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, radiusM), origin);
     let radius = radiusM;
     let paths = parseOverpassPaths(data, options(radius));
     let widened = false;
     if (paths.length === 0 && radiusM < OSM_WIDE_RADIUS_M) {
       try {
-        const wide = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, OSM_WIDE_RADIUS_M));
+        const wide = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, OSM_WIDE_RADIUS_M), origin);
         const widePaths = parseOverpassPaths(wide, options(OSM_WIDE_RADIUS_M));
         if (widePaths.length > 0) {
           data = wide;
@@ -581,7 +625,7 @@ export async function fetchOsmPaths({
     if (paths.length > 0 && !extensionRefused) {
       try {
         const rest = buildExtensionQuery(latitude, longitude, paths.map((p) => p.osmName));
-        if (rest) paths = parseOverpassPaths(mergeAnswers(data, await askOverpassAnywhere(rest, { optional: true })), options(radius));
+        if (rest) paths = parseOverpassPaths(mergeAnswers(data, await askOverpassAnywhere(rest, { optional: true, near: origin })), options(radius));
       } catch (e) {
         // A server that does not understand this question is not sent it again (callers that keep sending questions that fail are banned).
         if (e && e.questionRefused === true) extensionRefused = true;

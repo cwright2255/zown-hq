@@ -284,6 +284,6 @@ export function splitPaths(paths) {
  * message (a screenshot of it says what went wrong). Anything that is not a failure from the servers gives { busy: false, details: '' }.
  */
 export function describeOsmFailure(error) {
-  const details = error && typeof error.details === 'string' ? error.details.trim().slice(0, 200) : '';
+  const details = error && typeof error.details === 'string' ? error.details.trim().slice(0, 300) : '';
   return { busy: !!error && error.busy === true, details };
 }
