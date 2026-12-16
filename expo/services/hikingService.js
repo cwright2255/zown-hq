@@ -62,24 +62,33 @@ import {
 } from '@/lib/osmTrails';
 
 // OpenStreetMap's Overpass service: the named paths of a park, with their shape,
-// for the trail page's "Choose a Path". Free, no key. These are the public servers
-// the OpenStreetMap wiki lists as open to anyone; the first is asked first, and the
-// second is asked as well when the first is slow, or at once when it fails. The
-// busiest of the public servers (overpass-api.de) has timed out and refused
-// questions for much of 2026, and says it is meant for the OpenStreetMap community
-// rather than for apps, so it is the second choice here, not the first.
+// for the trail page's "Choose a Path". Free, no key. These are public servers the
+// OpenStreetMap wiki lists as open to any project, apps included; the first is asked
+// first, and the second is asked as well when the first is slow, or at once when it
+// fails. The main server (overpass-api.de) is not used: it says it is for the
+// OpenStreetMap community, that apps should not use it, and it bans callers that keep
+// asking after a "busy" or "refused" answer.
 const OVERPASS_ENDPOINTS = [
   'https://overpass.private.coffee/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ];
+// Who is asking. The public servers ask apps to say who they are, and turn away callers that do not.
+const OVERPASS_USER_AGENT = 'ZownHQ/1.0 (hiking trail paths; https://github.com/cwright2255/zown-hq)';
 // A weak signal can leave a request hanging; after this long that request is given up on.
 const OVERPASS_TIMEOUT_MS = 12000;
 // If the first server has not answered in this long, the second is asked too, and whichever answers first is used.
 const OVERPASS_HEDGE_MS = 5000;
-// When every server refused at once (they say "busy" quickly), one more round is tried after this pause.
+// When every server failed in a way that may pass (a server error, no answer, no connection), one more round is tried after this pause.
 const OVERPASS_RETRY_PAUSE_MS = 1500;
 // ...but only if the first round was quick: after a long wait the person is told, and can press Try again.
 const OVERPASS_RETRY_WITHIN_MS = 8000;
+// A server that said "busy" (429) is left alone for a minute, as the servers ask (at least 30 seconds); one that refused us (403, 406) or did not
+// understand the question (400) for five minutes. Callers that keep asking after those answers are banned, and a ban lasts for everyone on that phone's address.
+const OVERPASS_REST_MS = { busy: 60 * 1000, refused: 5 * 60 * 1000, bad: 5 * 60 * 1000 };
+// Failures that can pass by themselves, so a second try is worth making.
+const TRANSIENT_KINDS = new Set(['server', 'timeout', 'network', 'remark', 'bad-answer', 'http']);
+const hostRest = new Map(); // server address -> the time it may be asked again
+let extensionRefused = false; // the server did not understand the question for the rest of a trail: it is not asked again
 // The paths around a point do not change from one visit to the next, so an answer
 // is reused for a while (opening the same trail again, coming back from the hike
 // screen): quicker for the person, and kinder to a free public service.
@@ -379,21 +388,70 @@ export async function fetchRouteForMap(mapId) {
   }
 }
 
+const hostOf = (url) => String(url).replace(/^https?:\/\//, '').split('/')[0];
+
+// Marks a failure with where it came from and what kind it was, so what to do next (and what to tell the person) can be worked out.
+function tagFailure(error, url, kind, status) {
+  const e = error instanceof Error ? error : new Error(String(error));
+  e.host = hostOf(url);
+  e.kind = kind;
+  if (status !== undefined) e.status = status;
+  return e;
+}
+
+const kindOfStatus = (status) => {
+  if (status === 429) return 'busy';
+  if (status === 403 || status === 406) return 'refused';
+  if (status === 400) return 'bad';
+  return status >= 500 ? 'server' : 'http';
+};
+
+// A failure in a few words, for the small line under "Couldn't load the trail paths".
+function reasonText(e) {
+  const where = e.host || 'server';
+  switch (e.kind) {
+    case 'busy': return `${where} busy (429)`;
+    case 'refused': return `${where} refused (${e.status})`;
+    case 'bad': return `${where} did not understand (400)`;
+    case 'server': return `${where} server error (${e.status})`;
+    case 'timeout': return `${where} no answer in ${OVERPASS_TIMEOUT_MS / 1000} s`;
+    case 'network': return `${where} no connection`;
+    case 'bad-answer': return `${where} unreadable answer`;
+    case 'remark': return `${where} could not answer`;
+    default: return `${where} HTTP ${e.status ?? '?'}`;
+  }
+}
+
 async function askOverpass(url, query, controller) {
-  const timer = controller ? setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS) : null;
+  let timedOut = false;
+  const timer = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, OVERPASS_TIMEOUT_MS) : null;
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller ? controller.signal : undefined,
-    });
-    if (!res.ok) throw new Error(`Overpass request failed: ${res.status}`);
-    const data = await res.json();
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+          'User-Agent': OVERPASS_USER_AGENT,
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller ? controller.signal : undefined,
+      });
+    } catch (e) {
+      throw tagFailure(e, url, timedOut ? 'timeout' : 'network');
+    }
+    if (!res.ok) throw tagFailure(new Error(`Overpass request failed: ${res.status}`), url, kindOfStatus(res.status), res.status);
+    let data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      throw tagFailure(e, url, 'bad-answer');
+    }
     // A busy server can answer 200 with a remark and nothing else; that is a failure, not "no paths here".
     const empty = !data || !Array.isArray(data.elements) || data.elements.length === 0;
     if (empty && data && typeof data.remark === 'string' && /error|timed out|out of memory/i.test(data.remark)) {
-      throw new Error(`Overpass could not answer: ${data.remark}`);
+      throw tagFailure(new Error(`Overpass could not answer: ${data.remark}`), url, 'remark');
     }
     return data;
   } finally {
@@ -401,16 +459,41 @@ async function askOverpass(url, query, controller) {
   }
 }
 
+// What the person and the log are told when no server gave an answer: the last failure's own message, with each server's reason
+// in a few words (details), whether it was a "busy" or "refused" answer from all of them (busy), whether asking again soon could help (retryable),
+// and whether a server did not understand the question (questionRefused).
+function failureOf(failures, paused) {
+  const last = failures[failures.length - 1];
+  const error = new Error(last ? last.message : 'Overpass is paused after a refusal');
+  error.details = failures.map(reasonText).concat(paused.map((u) => `${hostOf(u)} paused after a refusal`)).join('; ');
+  error.busy = failures.every((f) => f.kind === 'busy' || f.kind === 'refused' || f.kind === 'bad');
+  error.retryable = failures.length > 0 && failures.every((f) => TRANSIENT_KINDS.has(f.kind));
+  error.questionRefused = failures.some((f) => f.kind === 'bad'); // a server did not understand the question itself
+  return error;
+}
+
+// Leaves a server alone for a while after it said "busy", refused us, or did not understand. `optional` is a question the app can do without:
+// a server not understanding that one is not a reason to leave it alone for the main one.
+function restServer(url, error, optional) {
+  const ms = OVERPASS_REST_MS[error.kind];
+  if (!ms || (optional && error.kind === 'bad')) return;
+  hostRest.set(url, Date.now() + ms);
+}
+
 // Asks the servers in turn: the next one is asked at once when one fails, and also when one is only slow, and the
-// first good answer is used (the requests still running are cancelled). Fails, with the last reason, when all fail.
-function askOverpassAnywhere(query) {
+// first good answer is used (the requests still running are cancelled). A server being left alone (see restServer) is not asked.
+// Fails, with the last reason and each server's, when all fail.
+function askOverpassAnywhere(query, { optional = false } = {}) {
+  const now = Date.now();
+  const hosts = OVERPASS_ENDPOINTS.filter((u) => (hostRest.get(u) || 0) <= now);
+  const paused = OVERPASS_ENDPOINTS.filter((u) => !hosts.includes(u));
+  if (hosts.length === 0) return Promise.reject(failureOf([], paused));
   return new Promise((resolve, reject) => {
     const controllers = [];
     const timers = [];
     let settled = false;
     let started = 0;
-    let failures = 0;
-    let lastError = null;
+    const failures = [];
     const finish = (settle, value) => {
       if (settled) return;
       settled = true;
@@ -419,20 +502,21 @@ function askOverpassAnywhere(query) {
       settle(value);
     };
     const start = (i) => {
-      if (settled || started > i || i >= OVERPASS_ENDPOINTS.length) return;
+      if (settled || started > i || i >= hosts.length) return;
       started = i + 1;
-      const url = OVERPASS_ENDPOINTS[i];
+      const url = hosts[i];
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       if (controller) controllers.push(controller);
       askOverpass(url, query, controller).then((data) => finish(resolve, data)).catch((e) => {
         if (settled) return;
-        lastError = e;
-        failures += 1;
-        console.warn('[hikingService] Overpass request failed:', url, e?.message);
-        if (failures >= OVERPASS_ENDPOINTS.length) finish(reject, lastError);
+        const failure = e && e.kind ? e : tagFailure(e, url, 'network');
+        failures.push(failure);
+        restServer(url, failure, optional);
+        console.warn('[hikingService] Overpass request failed:', url, failure?.message);
+        if (failures.length >= hosts.length) finish(reject, failureOf(failures, paused));
         else start(i + 1);
       });
-      if (i + 1 < OVERPASS_ENDPOINTS.length) timers.push(setTimeout(() => start(i + 1), OVERPASS_HEDGE_MS));
+      if (i + 1 < hosts.length) timers.push(setTimeout(() => start(i + 1), OVERPASS_HEDGE_MS));
     };
     start(0);
   });
@@ -440,13 +524,14 @@ function askOverpassAnywhere(query) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// One question, with one more round when every server turned it down quickly.
+// One question, with one more round when every server failed quickly in a way that may pass.
 async function askOverpassWithRetry(query) {
   const began = Date.now();
   try {
     return await askOverpassAnywhere(query);
   } catch (e) {
-    if (Date.now() - began > OVERPASS_RETRY_WITHIN_MS) throw e;
+    // A "busy" or "refused" answer is not asked again at once (the servers ban callers that do), and after a long wait the person is told.
+    if (e.retryable !== true || Date.now() - began > OVERPASS_RETRY_WITHIN_MS) throw e;
     await pause(OVERPASS_RETRY_PAUSE_MS);
     return askOverpassAnywhere(query);
   }
@@ -493,11 +578,13 @@ export async function fetchOsmPaths({
         console.warn('[hikingService] wider Overpass request failed:', e?.message);
       }
     }
-    if (paths.length > 0) {
+    if (paths.length > 0 && !extensionRefused) {
       try {
         const rest = buildExtensionQuery(latitude, longitude, paths.map((p) => p.osmName));
-        if (rest) paths = parseOverpassPaths(mergeAnswers(data, await askOverpassAnywhere(rest)), options(radius));
+        if (rest) paths = parseOverpassPaths(mergeAnswers(data, await askOverpassAnywhere(rest, { optional: true })), options(radius));
       } catch (e) {
+        // A server that does not understand this question is not sent it again (callers that keep sending questions that fail are banned).
+        if (e && e.questionRefused === true) extensionRefused = true;
         console.warn('[hikingService] could not ask for the rest of the trails:', e?.message);
       }
     }
@@ -513,9 +600,11 @@ export async function fetchOsmPaths({
   }
 }
 
-/** Forgets the paths reused from earlier answers (the next call asks again). */
+/** Forgets the paths reused from earlier answers (the next call asks again), and which servers were being left alone. */
 export function clearOsmPathCache() {
   osmCache.clear();
+  hostRest.clear();
+  extensionRefused = false;
 }
 
 function haversineKm(lat1, lon1, lat2, lon2) {

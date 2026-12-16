@@ -37,7 +37,7 @@ import { formatDistance, milesToKm } from '@/lib/distanceUnits';
 import { getTrailMaps, fetchRouteForMap, fetchOsmPaths } from '@/services/hikingService';
 import { useTrailPhoto } from '@/hooks/useTrailPhoto';
 import { cachedRoute, downloadTrailForOffline, MAX_PATHS_PER_TRAIL } from '@/lib/offlineTrails';
-import { isOsmPathId, trailPoint, OSM_WIDE_RADIUS_M } from '@/lib/osmTrails';
+import { isOsmPathId, trailPoint, describeOsmFailure, OSM_WIDE_RADIUS_M } from '@/lib/osmTrails';
 import { routeRegion } from '@/lib/runDetail';
 import { trailGpxFile } from '@/lib/gpxExport';
 import { shareGpx, gpxShareErrorText } from '@/services/gpxShare';
@@ -68,6 +68,7 @@ if (Platform.OS !== 'web') {
 
 const NO_MAPS = [];
 const NO_ROUTES = {};
+const NO_FAILURE = { busy: false, details: '' };
 
 // A weak signal can leave a request hanging for a long time. After this long the
 // page shows the path kept on the phone instead (and swaps in the fresh one if it
@@ -115,7 +116,7 @@ export default function TrailPreviewScreen() {
   // The named paths around the trail from OpenStreetMap, each with its line:
   // { status: 'loading' | 'done' | 'error', maps: [{ id, name, distanceKm }], routes: { [id]: route }, widened }
   // (widened: nothing was marked near the trailhead, so these are the nearest ones within 6 km)
-  const [osm, setOsm] = useState(() => ({ status: hasPoint ? 'loading' : 'done', maps: NO_MAPS, routes: NO_ROUTES, widened: false }));
+  const [osm, setOsm] = useState(() => ({ status: hasPoint ? 'loading' : 'done', maps: NO_MAPS, routes: NO_ROUTES, widened: false, failure: NO_FAILURE }));
   const [osmWaited, setOsmWaited] = useState(false); // OpenStreetMap has been waited for long enough to show the saved line
   const [osmTry, setOsmTry] = useState(0); // bumped by "Try again"
   const [mapLayer, setMapLayer] = useHikeMapLayer(); // 'map' (grey) or 'satellite': one choice for the hiking maps, kept on the phone
@@ -171,10 +172,10 @@ export default function TrailPreviewScreen() {
     // hike screen (which asks the same way) reuses this answer. "Try again" asks the servers afresh.
     fetchOsmPaths({ ...point, name: trail.name, fresh: osmTry > 0 }).then((found) => {
       if (cancelled) return;
-      setOsm({ status: 'done', maps: found.maps, routes: found.routes, widened: found.widened === true });
+      setOsm({ status: 'done', maps: found.maps, routes: found.routes, widened: found.widened === true, failure: NO_FAILURE });
     }).catch((e) => {
       console.warn('[TrailDetail] fetchOsmPaths failed:', e?.message);
-      if (!cancelled) setOsm({ status: 'error', maps: NO_MAPS, routes: NO_ROUTES, widened: false });
+      if (!cancelled) setOsm({ status: 'error', maps: NO_MAPS, routes: NO_ROUTES, widened: false, failure: describeOsmFailure(e) });
     });
     return () => { cancelled = true; clearTimeout(timer); };
   }, [trail?.id, osmTry]);
@@ -309,7 +310,7 @@ export default function TrailPreviewScreen() {
   if (!route) {
     if (availableMaps.length === 0) {
       if (osm.status === 'loading' || loadingMaps) pathsNote = 'Looking for trail paths…';
-      else if (osm.status === 'error') pathsNote = "Couldn't load the trail paths. Check your signal and try again.";
+      else if (osm.status === 'error') pathsNote = osm.failure.busy ? 'The trail path service is busy. Try again in a minute.' : "Couldn't load the trail paths. Check your signal and try again.";
       else pathsNote = 'No marked paths found near this trailhead.';
     } else if (!selectedIsOsm && fetched && String(fetched.mapId) === selectedKey && !fetched.route) {
       pathsNote = "This path's line isn't available right now.";
@@ -424,6 +425,9 @@ export default function TrailPreviewScreen() {
             <View style={{ marginTop: spacing.lg }} testID="trail-paths-status">
               {availableMaps.length <= 1 && <Text style={styles.sectionLabel}>Trail Paths</Text>}
               <Text style={styles.pathsNote} testID="trail-paths-note">{pathsNote}</Text>
+              {osm.status === 'error' && !!osm.failure.details && (
+                <Text style={styles.pathsDetails} testID="trail-paths-details">{`Details: ${osm.failure.details}`}</Text>
+              )}
               {canAskAgain && (
                 <Pressable
                   style={styles.exportBtn}
@@ -603,6 +607,7 @@ const styles = StyleSheet.create({
   pathChipTextActive: { color: colors.bg, fontWeight: '700' },
   pathChipMeta: { ...typography.caption, color: colors.textSecondary },
   pathsNote: { ...typography.bodySmall, color: colors.textSecondary },
+  pathsDetails: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.xs },
   osmCredit: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm, textAlign: 'center' },
   sectionLabel: {
     fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase',

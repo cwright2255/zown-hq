@@ -938,6 +938,43 @@ describe('when no paths show', () => {
     expect(utils.getByText('1.1 km route')).toBeTruthy();
   });
 
+  it('says the service is busy, not "check your signal", when the servers turned us away, with their reasons in small text', async () => {
+    const busy = Object.assign(new Error('Overpass request failed: 429'), { busy: true, details: 'overpass.private.coffee busy (429); maps.vk.com busy (429)' });
+    const utils = await open(placesTrail(), { osm: busy });
+    expect(utils.getByText('The trail path service is busy. Try again in a minute.')).toBeTruthy();
+    expect(utils.queryByText(/Check your signal/)).toBeNull();
+    expect(utils.getByTestId('trail-paths-details').props.children).toBe('Details: overpass.private.coffee busy (429); maps.vk.com busy (429)');
+    expect(utils.getByTestId('trail-paths-retry')).toBeTruthy();
+  });
+
+  it('gives the reasons under the signal message too when the failure was not a refusal', async () => {
+    const down = Object.assign(new Error('Network request failed'), { busy: false, details: 'overpass.private.coffee no connection; maps.vk.com no connection' });
+    const utils = await open(placesTrail(), { osm: down });
+    expect(utils.getByText("Couldn't load the trail paths. Check your signal and try again.")).toBeTruthy();
+    expect(utils.getByTestId('trail-paths-details').props.children).toBe('Details: overpass.private.coffee no connection; maps.vk.com no connection');
+    expect(allText(utils)).not.toMatch(/Network request failed/); // the raw message is still not shown
+  });
+
+  it('has no details line when the failure came with none, or when there was no failure', async () => {
+    const plain = await open(placesTrail(), { osm: new Error('Network request failed') });
+    expect(plain.queryByTestId('trail-paths-details')).toBeNull();
+    plain.unmount();
+    const none = await open(placesTrail());
+    expect(none.queryByTestId('trail-paths-details')).toBeNull();
+  });
+
+  it('drops the details once a retry finds paths', async () => {
+    const busy = Object.assign(new Error('x'), { busy: true, details: 'overpass.private.coffee busy (429)' });
+    const utils = await open(placesTrail(), { osm: busy });
+    expect(utils.getByTestId('trail-paths-details')).toBeTruthy();
+    Service.fetchOsmPaths.mockReset();
+    Service.fetchOsmPaths.mockResolvedValue(OSM);
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-paths-retry')); });
+    await settle();
+    expect(utils.queryByTestId('trail-paths-details')).toBeNull();
+    expect(utils.queryByText(/busy/)).toBeNull();
+  });
+
   it('shows "looking" again while a retry is running', async () => {
     const utils = await open(placesTrail(), { osm: new Error('Network request failed') });
     Service.fetchOsmPaths.mockReset();

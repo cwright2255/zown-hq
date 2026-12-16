@@ -3583,3 +3583,42 @@ Close and open the app twice.
 - **It is the map service's picture, not a new service.** On iPhone it is Apple Maps' satellite view, on Android Google's. Nothing was added to the app's keys or settings.
 - **No terrain or 3D view yet.** That is a separate piece of work.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched. The kept choice is one small value on the phone and does no harm if it stays.
+
+## Being a better guest on the public map servers (16 December 2026)
+
+The trail paths come from OpenStreetMap's free public map servers. A phone recording on 5G showed "Couldn't load the trail paths" coming back within a second or two, over and over. A weak signal does not do that; servers saying no does. This change makes the app behave the way those servers ask callers to, and puts the real reason on the screen so the cause can be seen instead of guessed.
+
+**What it does**
+
+- **The app says who it is.** Every request now carries an app name and a link to the project, which the public servers ask for. Requests with none can be turned away.
+- **No quick retries after "busy" or "refused".** When a server says it is busy (429) it is left alone for a minute. When it refuses the app (403, 406) or does not understand the question (400) it is left alone for five minutes. Callers that keep asking after those answers get banned, and a ban covers everyone on the same phone address. Slow or failed answers (server error, no answer, no connection) are still tried once more on the second server, as before.
+- **The community main server is no longer used.** `overpass-api.de` says it is for the OpenStreetMap community, that apps should not use it, and that it bans callers that keep asking. It is replaced in the list by a second server that says it is open to any project, apps included.
+- **The question for the rest of a trail is not repeated if a server rejects it.** The follow-up question that finds the rest of a trail's paths is optional. If a server does not understand it, it is not sent again until the app is closed and opened, and it does not stop the first question from working.
+- **A small "Details" line under the error.** Under "Couldn't load the trail paths", in small text, each server's reason in a few words, for example `Details: overpass.private.coffee busy (429); maps.vk.com no connection`. When the servers turned the app away, the main line says "The trail path service is busy. Try again in a minute." instead of "Check your signal". The line is on the trail page and on the hike screen. It holds no personal information, only server names and what they said.
+- **Searching again by hand still works** ("Try again" and "Search again"): a server that is being left alone is skipped, and if all of them are, the message comes back at once with the reason, without sending anything.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Be a better guest on the map servers"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail in a park with marked paths, with signal: the paths load, and no "Details" line is shown.
+- [ ] Start a hike at that trail: the path picker loads the same way.
+- [ ] If "Couldn't load the trail paths" or "The trail path service is busy" still shows, take a screenshot that includes the small "Details" line under it. That line says which server answered what, and is what decides the next step.
+- [ ] After a "busy" message, wait a minute and press "Try again": it asks again.
+- [ ] If the message was "busy", press "Try again" straight away: it comes back at once with "paused after a refusal" in the details and does not ask the servers again (this is on purpose, so the servers are not hammered). After a minute (five after a refusal) it asks again.
+
+**Things this does not do**
+
+- **It has not been tried against the real servers.** The tests use stand-in servers that answer 429, 403, 406, 400, 503, no answer and no connection, and check what the app does with each. They cannot show what the real servers say to a phone on your network today. The "Details" line exists so the first real failure shows its cause.
+- **The second server's address was taken from OpenStreetMap's list of public servers and could not be tried from here.** If it turns out not to answer, the "Details" line will say so and it is a one-line change.
+- **The recording from 10:57 may have been before the earlier path update was live.** I cannot tell from the recording which version it was running. If this still fails after this update, the screenshot with the details line settles it.
+- **Free public servers are not promised.** This makes the app a polite caller; it does not make a free service dependable. The lasting fix is a paid Overpass service, or one server of our own behind a function that keeps a copy of answers for everyone (with any key kept on the server, never in the app). That is a separate piece of work.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched. Which servers are being left alone is kept only while the app is open.

@@ -1554,6 +1554,35 @@ describe('HikeMonitorScreen', () => {
       expect(utils.queryByTestId('hike-paths-retry')).toBeNull();
     });
 
+    it('says the service is busy, not "check your signal", when the servers turned us away, with their reasons in small text', async () => {
+      fetchOsmPaths.mockRejectedValueOnce(Object.assign(new Error('Overpass request failed: 429'), { busy: true, details: 'overpass.private.coffee busy (429)' }));
+      const utils = await mount();
+      expect(utils.getByTestId('hike-paths-note').props.children).toBe('The trail path service is busy. Try again in a minute.');
+      expect(utils.getByTestId('hike-paths-details').props.children).toBe('Details: overpass.private.coffee busy (429)');
+      expect(utils.getByTestId('hike-paths-retry')).toBeTruthy();
+    });
+
+    it('gives the reasons under the signal message too, and nothing when the failure came with none', async () => {
+      fetchOsmPaths.mockRejectedValueOnce(Object.assign(new Error('timed out'), { busy: false, details: 'overpass.private.coffee no answer in 12 s' }));
+      const utils = await mount();
+      expect(utils.getByTestId('hike-paths-note').props.children).toBe("Couldn't load the trail paths. Check your signal and try again.");
+      expect(utils.getByTestId('hike-paths-details').props.children).toBe('Details: overpass.private.coffee no answer in 12 s');
+      utils.unmount();
+      fetchOsmPaths.mockRejectedValueOnce(new Error('timed out'));
+      const plain = await mount();
+      expect(plain.queryByTestId('hike-paths-details')).toBeNull();
+    });
+
+    it('drops the details when a second try finds paths', async () => {
+      fetchOsmPaths.mockRejectedValueOnce(Object.assign(new Error('x'), { busy: true, details: 'overpass.private.coffee busy (429)' }));
+      const utils = await mount();
+      expect(utils.getByTestId('hike-paths-details')).toBeTruthy();
+      fireEvent.press(utils.getByTestId('hike-paths-retry'));
+      await settle();
+      expect(utils.queryByTestId('hike-paths-details')).toBeNull();
+      expect(utils.getByTestId('hike-path-picker')).toBeTruthy();
+    });
+
     it('says it is looking again while a second try is on its way', async () => {
       fetchOsmPaths.mockRejectedValueOnce(new Error('timed out'));
       const utils = await mount();

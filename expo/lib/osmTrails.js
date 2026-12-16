@@ -277,3 +277,13 @@ export function splitPaths(paths) {
     routes,
   };
 }
+
+/**
+ * What a screen says when the paths could not be loaded: { busy, details }. `busy` is true when the servers answered "busy" or turned us away
+ * (so "check your signal" would be the wrong advice), and `details` is each server's reason in a few words, for the small line under the
+ * message (a screenshot of it says what went wrong). Anything that is not a failure from the servers gives { busy: false, details: '' }.
+ */
+export function describeOsmFailure(error) {
+  const details = error && typeof error.details === 'string' ? error.details.trim().slice(0, 200) : '';
+  return { busy: !!error && error.busy === true, details };
+}

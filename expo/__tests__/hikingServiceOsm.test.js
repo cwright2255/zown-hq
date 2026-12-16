@@ -18,7 +18,8 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const failed = (status) => ({ ok: false, status, json: async () => ({}) });
 
 const PRIMARY = 'https://overpass.private.coffee/api/interpreter';
-const SECOND = 'https://overpass-api.de/api/interpreter';
+const SECOND = 'https://maps.vk.com/osm/tools/overpass/api/interpreter';
+const MAIN = 'https://overpass-api.de/api/interpreter'; // the community's own server, which says apps should not use it
 const POINT = { latitude: 39.9, longitude: -74.9 };
 
 const bodyOf = (init) => decodeURIComponent(init.body.slice(5));
@@ -269,6 +270,174 @@ describe('fetchOsmPaths: the servers', () => {
     expect(nearQueries()).toHaveLength(1);
   });
 
+  it('says who is asking, with a User-Agent and a request for JSON', async () => {
+    serve();
+    await fetchOsmPaths(POINT);
+    queries().forEach((c) => {
+      expect(c.init.headers['User-Agent']).toBe('ZownHQ/1.0 (hiking trail paths; https://github.com/cwright2255/zown-hq)');
+      expect(c.init.headers.Accept).toBe('application/json');
+      expect(c.init.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    });
+  });
+
+  it('never asks the community\'s main server, which says apps should not use it', async () => {
+    serve({ near: (url) => (url === MAIN ? ok(ANSWER) : failed(500)) });
+    await fetchOsmPaths(POINT).catch(() => null);
+    expect(queries().some((c) => c.url === MAIN)).toBe(false);
+  });
+
+  describe('after a "busy" or "refused" answer', () => {
+    beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00Z') }); });
+    const urls = () => nearQueries().map((c) => c.url);
+    const asked = (url) => urls().filter((u) => u === url).length;
+
+    it('leaves a server that said "busy" (429) alone for a minute, asking the other one meanwhile', async () => {
+      serve({ near: (url) => (url === PRIMARY ? failed(429) : ok(ANSWER)) });
+      await fetchOsmPaths(POINT);
+      expect(urls()).toEqual([PRIMARY, SECOND]);
+      await fetchOsmPaths({ ...POINT, name: 'Other', fresh: true });
+      expect(asked(PRIMARY)).toBe(1);
+      await jest.advanceTimersByTimeAsync(59 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Another', fresh: true });
+      expect(asked(PRIMARY)).toBe(1);
+      await jest.advanceTimersByTimeAsync(2 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Third', fresh: true });
+      expect(asked(PRIMARY)).toBe(2); // asked again once the minute is up
+    });
+
+    it.each([[403], [406]])('leaves a server that refused us (%i) alone for five minutes', async (status) => {
+      serve({ near: (url) => (url === PRIMARY ? failed(status) : ok(ANSWER)) });
+      await fetchOsmPaths(POINT);
+      await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Other', fresh: true });
+      expect(asked(PRIMARY)).toBe(1);
+      await jest.advanceTimersByTimeAsync(61 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Third', fresh: true });
+      expect(asked(PRIMARY)).toBe(2);
+    });
+
+    it('leaves a server that did not understand the question (400) alone for five minutes', async () => {
+      serve({ near: (url) => (url === PRIMARY ? failed(400) : ok(ANSWER)) });
+      await fetchOsmPaths(POINT);
+      await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Other', fresh: true });
+      expect(asked(PRIMARY)).toBe(1);
+      await jest.advanceTimersByTimeAsync(61 * 1000);
+      await fetchOsmPaths({ ...POINT, name: 'Third', fresh: true });
+      expect(asked(PRIMARY)).toBe(2);
+    });
+
+    it('counts a refusal from every server as "busy" for the message, and gives each one\'s answer', async () => {
+      global.fetch.mockImplementation(async (url) => failed(url === PRIMARY ? 403 : 406));
+      const error = await failure(fetchOsmPaths(POINT), 5000);
+      expect(global.fetch).toHaveBeenCalledTimes(2); // no second round
+      expect(error.busy).toBe(true);
+      expect(error.details).toBe('overpass.private.coffee refused (403); maps.vk.com refused (406)');
+    });
+
+    it('tells a server that did not answer in time from one that could not be reached', async () => {
+      global.fetch.mockImplementation((url, init) => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new Error('Aborted')));
+      }));
+      const error = await failure(fetchOsmPaths(POINT), 30000);
+      expect(error.busy).toBe(false);
+      expect(error.details).toBe('overpass.private.coffee no answer in 12 s; maps.vk.com no answer in 12 s');
+      expect(global.fetch).toHaveBeenCalledTimes(2); // after such a wait the person is told, not made to wait for another round
+    });
+
+    it('tells an answer that cannot be read from one that was not given, and asks a second round', async () => {
+      global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } });
+      const error = await failure(fetchOsmPaths(POINT), 1500);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+      expect(error.busy).toBe(false);
+      expect(error.details).toBe('overpass.private.coffee unreadable answer; maps.vk.com unreadable answer');
+    });
+
+    it('does not ask again at once when every server said "busy": no second round', async () => {
+      global.fetch.mockResolvedValue(failed(429));
+      const error = await failure(fetchOsmPaths(POINT), 5000);
+      expect(global.fetch).toHaveBeenCalledTimes(2); // each server once
+      expect(error.busy).toBe(true);
+      expect(error.details).toBe('overpass.private.coffee busy (429); maps.vk.com busy (429)');
+    });
+
+    it('does not ask at all while every server is being left alone, and says so', async () => {
+      global.fetch.mockResolvedValue(failed(429));
+      await failure(fetchOsmPaths(POINT), 5000);
+      global.fetch.mockClear();
+      const error = await failure(fetchOsmPaths({ ...POINT, fresh: true }), 5000);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(error.busy).toBe(true);
+      expect(error.details).toBe('overpass.private.coffee paused after a refusal; maps.vk.com paused after a refusal');
+      await jest.advanceTimersByTimeAsync(61 * 1000);
+      serve();
+      const { maps } = await fetchOsmPaths({ ...POINT, fresh: true });
+      expect(maps).toHaveLength(2); // and asks again when the minute is up
+    });
+
+    it('gives what was kept from earlier while every server is being left alone', async () => {
+      serve();
+      await fetchOsmPaths(POINT);
+      global.fetch.mockResolvedValue(failed(429));
+      await failure(fetchOsmPaths({ ...POINT, fresh: true }), 5000);
+      global.fetch.mockClear();
+      const { maps } = await fetchOsmPaths({ ...POINT, fresh: true });
+      expect(maps).toHaveLength(2);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('forgets which servers were being left alone when the kept answers are cleared', async () => {
+      global.fetch.mockResolvedValue(failed(429));
+      await failure(fetchOsmPaths(POINT), 5000);
+      clearOsmPathCache();
+      serve();
+      const { maps } = await fetchOsmPaths(POINT);
+      expect(maps).toHaveLength(2);
+    });
+
+    it('still asks a second round when the failures may pass: a server error and no answer', async () => {
+      global.fetch.mockImplementation(async (url) => { if (url === PRIMARY) return failed(504); throw new Error('Network request failed'); });
+      const error = await failure(fetchOsmPaths(POINT), 1500);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+      expect(error.busy).toBe(false);
+      expect(error.details).toBe('overpass.private.coffee server error (504); maps.vk.com no connection');
+    });
+
+    it('does not ask a second round after a 400: the question would fail again', async () => {
+      global.fetch.mockResolvedValue(failed(400));
+      const error = await failure(fetchOsmPaths(POINT), 5000);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(error.details).toBe('overpass.private.coffee did not understand (400); maps.vk.com did not understand (400)');
+    });
+  });
+
+  describe('the question for the rest of a trail', () => {
+    beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00Z') }); });
+
+    it('is not asked again once a server did not understand it, and does not stop the first question being asked', async () => {
+      global.fetch.mockImplementation(async (url, init) => (isExtension(bodyOf(init)) ? failed(400) : ok(ANSWER)));
+      const first = await fetchOsmPaths(POINT);
+      expect(first.maps).toHaveLength(2); // the first answer stands
+      expect(extensionQueries()).toHaveLength(2); // asked of each server once
+      global.fetch.mockClear();
+      const second = await fetchOsmPaths({ ...POINT, name: 'Other', fresh: true });
+      expect(second.maps).toHaveLength(2);
+      expect(nearQueries()).toHaveLength(1); // the servers are still asked the first question
+      expect(extensionQueries()).toHaveLength(0); // and not the one they did not understand
+    });
+
+    it('is asked again after the kept answers are cleared (a new start)', async () => {
+      global.fetch.mockImplementation(async (url, init) => (isExtension(bodyOf(init)) ? failed(400) : ok(ANSWER)));
+      await fetchOsmPaths(POINT);
+      clearOsmPathCache();
+      global.fetch.mockClear();
+      serve();
+      await fetchOsmPaths(POINT);
+      expect(extensionQueries().length).toBeGreaterThan(0);
+    });
+  });
+
+
   describe('when every server turns it down', () => {
     beforeEach(() => { jest.useFakeTimers(); });
 
@@ -297,7 +466,7 @@ describe('fetchOsmPaths: the servers', () => {
         const q = bodyOf(init);
         if (isExtension(q)) return ok(NONE);
         if (url === PRIMARY) round += 1;
-        return round <= 1 ? failed(429) : ok(ANSWER);
+        return round <= 1 ? failed(503) : ok(ANSWER);
       });
       const call = fetchOsmPaths(POINT);
       await jest.advanceTimersByTimeAsync(1500);

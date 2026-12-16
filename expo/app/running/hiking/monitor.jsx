@@ -59,7 +59,7 @@ import { calculateHikeDifficulty, estimateHikeCalories } from '@/lib/hikeDifficu
 import { useBodyCompositionStore } from '@/store/bodyCompositionStore';
 import { fetchRouteForMap, fetchOsmPaths } from '@/services/hikingService';
 import { cachedRoute } from '@/lib/offlineTrails';
-import { trailPoint } from '@/lib/osmTrails';
+import { trailPoint, describeOsmFailure } from '@/lib/osmTrails';
 import { routeRegion } from '@/lib/runDetail';
 import { watchOffRoute } from '@/services/offRouteWatch';
 import { distanceLabel } from '@/lib/offRoute';
@@ -295,8 +295,8 @@ export default function HikeWeatherMonitorScreen() {
       .then((found) => {
         if (!cancelled) setNearby({ status: 'done', maps: found.maps, routes: found.routes });
       })
-      .catch(() => {
-        if (!cancelled) setNearby({ status: 'error', maps: [], routes: {} });
+      .catch((e) => {
+        if (!cancelled) setNearby({ status: 'error', maps: [], routes: {}, failure: describeOsmFailure(e) });
       });
     return () => { cancelled = true; };
   }, [needNearby, spotLat, spotLon, spotName, nearbyTry]);
@@ -582,8 +582,9 @@ export default function HikeWeatherMonitorScreen() {
 
   // What the paths block says: it is looking, found none, could not look, or what to do with the ones found.
   let pathsNote = null;
-  if (nearby.status === 'error') pathsNote = "Couldn't load the trail paths. Check your signal and try again.";
-  else if (nearby.status === 'done') {
+  if (nearby.status === 'error') {
+    pathsNote = nearby.failure && nearby.failure.busy ? 'The trail path service is busy. Try again in a minute.' : "Couldn't load the trail paths. Check your signal and try again.";
+  } else if (nearby.status === 'done') {
     if (nearby.maps.length === 0) pathsNote = 'No marked paths found near this trailhead.';
     else if (!followed) pathsNote = 'Tap a path to follow it. You will be warned if you leave it.';
   } else pathsNote = 'Looking for trail paths…';
@@ -737,6 +738,9 @@ export default function HikeWeatherMonitorScreen() {
         {currentLocation && needNearby && (
           <View style={styles.pathsBlock} testID="hike-paths">
             {pathsNote && <Text style={styles.pathsNote} testID="hike-paths-note">{pathsNote}</Text>}
+            {nearby.status === 'error' && !!(nearby.failure && nearby.failure.details) && (
+              <Text style={styles.pathsNote} testID="hike-paths-details">{`Details: ${nearby.failure.details}`}</Text>
+            )}
             {nearby.status === 'error' && (
               <Pressable
                 style={styles.pathsRetry}

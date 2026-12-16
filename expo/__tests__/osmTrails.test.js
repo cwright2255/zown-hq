@@ -1,7 +1,7 @@
 import {
   OSM_PATH_PREFIX, OSM_RADIUS_M, OSM_WIDE_RADIUS_M, OSM_EXTEND_RADIUS_M, MAX_OSM_PATHS, MIN_PATH_KM, JOIN_TOLERANCE_M,
   osmPathId, isOsmPathId, buildOverpassQuery, buildExtensionQuery, mergeAnswers, nameWords, matchesTrailName,
-  chainPieces, parseOverpassPaths, splitPaths, trailPoint,
+  chainPieces, parseOverpassPaths, splitPaths, trailPoint, describeOsmFailure,
 } from '../lib/osmTrails';
 import { distanceM } from '../lib/gpsFilter';
 
@@ -634,5 +634,35 @@ describe('trailPoint', () => {
     expect(trailPoint({ latitude: 39.9, longitude: Infinity })).toBeNull();
     expect(trailPoint({ latitude: null, longitude: null })).toBeNull();
     expect(trailPoint({ latitude: true, longitude: false })).toBeNull();
+  });
+});
+
+describe('describeOsmFailure', () => {
+  it('says the servers were busy or turned us away, with each one\'s reason, when the error says so', () => {
+    const error = Object.assign(new Error('Overpass request failed: 429'), { busy: true, details: 'overpass.private.coffee busy (429); maps.vk.com busy (429)' });
+    expect(describeOsmFailure(error)).toEqual({ busy: true, details: 'overpass.private.coffee busy (429); maps.vk.com busy (429)' });
+  });
+
+  it('gives the reasons but not "busy" for failures that are not a refusal', () => {
+    const error = Object.assign(new Error('x'), { busy: false, details: 'overpass.private.coffee no connection' });
+    expect(describeOsmFailure(error)).toEqual({ busy: false, details: 'overpass.private.coffee no connection' });
+  });
+
+  it('is busy only when the error says exactly so', () => {
+    expect(describeOsmFailure({ busy: 'yes' }).busy).toBe(false);
+    expect(describeOsmFailure({ busy: 1 }).busy).toBe(false);
+  });
+
+  it('gives nothing for an error that is not from the servers, and shows no raw message', () => {
+    expect(describeOsmFailure(new Error('Network request failed'))).toEqual({ busy: false, details: '' });
+    expect(describeOsmFailure(null)).toEqual({ busy: false, details: '' });
+    expect(describeOsmFailure(undefined)).toEqual({ busy: false, details: '' });
+    expect(describeOsmFailure('timeout')).toEqual({ busy: false, details: '' });
+    expect(describeOsmFailure({ details: 42 })).toEqual({ busy: false, details: '' });
+  });
+
+  it('trims the details and keeps them short', () => {
+    expect(describeOsmFailure({ details: '  a  ' }).details).toBe('a');
+    expect(describeOsmFailure({ details: 'x'.repeat(500) }).details).toHaveLength(200);
   });
 });
