@@ -3460,3 +3460,45 @@ Close and open the app twice.
 - **Sun times ignore hills.** They are for a flat horizon. In a valley or under a ridge the sun will go earlier than the time shown, and the card does not know that.
 - **The trail's clock is US only.** Elsewhere it uses the phone's, which is right if you are there and wrong if you are looking at a trail in another country.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Emergency SOS on a hike (16 December 2026)
+
+**What it does**
+
+- **The button:** a small red "SOS" in the top bar of the hike screen, next to the sound button. It also shows on the "Location access is needed" screen, since a call needs no position. Pressing it only opens a panel. It never calls, texts or shares by itself.
+- **Where you are:** the panel shows the last GPS reading as plain coordinates to read out to a dispatcher, how accurate it was, and how old it is. After two minutes it says the reading is old and to move to open sky if you can. With no reading yet it says so.
+- **Call:** "Call 911" in the US and Canada (and Hawaii, Alaska, Puerto Rico and the US Virgin Islands), "Call 112" everywhere else, from where the phone is. If it does not know where the phone is, it shows both, 911 first. It opens the phone's own call screen and you confirm there.
+- **Text my location:** the first time, you type a name (optional) and a phone number for someone to tell. After that one button opens the phone's message screen with their number and the text filled in: where you are hiking (trail and path), the coordinates, how accurate, the time, and a map link. You press send. The contact is kept on this phone only, is not sent to Zown or anyone, and is removed when you log out. Change and Remove are in the panel.
+- **Send my location another way:** the same text in the phone's share sheet, to any messaging app.
+- **While it is open:** the hike keeps recording. If the phone cannot open a screen, the panel says so and, for the call, says which number to dial by hand.
+- **Tests:** the panel never acts before a press, the right link opens for each button (iPhone and Android message links differ), a bad number is refused, the contact is checked on the way in and on the way out, and log out removes it.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Emergency SOS on hikes"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Start a hike: a red SOS in the top bar. Tap it: a panel with your coordinates, "Call 911", and a box for a contact. Nothing has been called.
+- [ ] Close it. The hike is still recording (the time keeps counting, the distance still goes up when you move).
+- [ ] Add a contact (your own second number is best). Tap "Text my location to ...": the Messages screen opens with their number and the text filled in. Do not send it unless you want to.
+- [ ] Tap "Send my location another way": the share sheet opens with the same text.
+- [ ] Tap "Call 911" only if you are happy to see the phone's call screen. On iPhone it asks you to confirm before calling. Cancel there. Do not place the call.
+- [ ] Log out and back in: the panel asks for a contact again.
+- [ ] In Airplane mode: the buttons still open their screens, and the panel says they cannot connect without signal.
+
+**Things this does not do**
+
+- **It has not been tried on a phone.** The tests check what each button opens and says. Whether the screens open as expected on your phone, and how the panel looks, is the check above. Do not test it by calling 911.
+- **It cannot make a call or send a text without signal.** It opens the phone's screens; the phone does the rest. A text can sometimes get through where a call cannot. The panel says this.
+- **It does not share your position as you move.** The text has the position at the moment you sent it. Sending live location needs an account and a server, which is not here.
+- **It does not replace your phone's own emergency features.** Emergency SOS on iPhone, and on some newer phones by satellite, does not need this app. This is a second, quicker way to read out where you are and to tell someone.
+- **Which number: 911 or 112.** The outline of where 911 is the number is approximate. At borders and in other countries that also use 911 (Mexico, for example) it offers 112, which most phones route to local emergency services.
+- **The contact is typed in, not picked from your contacts.** That would need a new build.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.

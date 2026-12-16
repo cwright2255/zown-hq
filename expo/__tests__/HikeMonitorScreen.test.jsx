@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { Dimensions, Linking, Share, StyleSheet } from 'react-native';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 
 // These read Settings > Distance Units from the real settings store; the next two keep it off the network and the phone's storage.
@@ -438,6 +438,75 @@ describe('HikeMonitorScreen', () => {
       jest.setSystemTime(SUNSET - 30 * MIN);
       const low = await mount();
       expect(bold(low)).toBe('700');
+    });
+  });
+
+  describe('the emergency button', () => {
+    let open;
+    beforeEach(() => { open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true); });
+    afterEach(() => { open.mockRestore(); });
+
+    it('is in the top bar, and opening it calls no one and does not touch the recording', async () => {
+      const utils = await mount();
+      expect(utils.getByTestId('hike-sos-button')).toBeTruthy();
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      expect(utils.getByTestId('hike-sos-panel')).toBeTruthy();
+      expect(open).not.toHaveBeenCalled();
+      expect(store().tracker.status).toBe('running');
+      expect(tracking.stopTracking).not.toHaveBeenCalled();
+    });
+
+    it('gives the position found at the start before the tracker has a reading', async () => {
+      const utils = await mount();
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      expect(String(utils.getByTestId('hike-sos-position').props.children)).toBe('40.70000, -74.00000');
+    });
+
+    it('gives the last GPS reading, with how accurate it was, once the hike has them', async () => {
+      const utils = await mount();
+      act(() => { store().ingest(walk(120)); });
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      const last = walk(120)[119].coords;
+      expect(String(utils.getByTestId('hike-sos-position').props.children)).toBe(`${last.latitude.toFixed(5)}, ${last.longitude.toFixed(5)}`);
+      expect([].concat(utils.getByTestId('hike-sos-age').props.children).join('')).toContain('within about 4 m');
+    });
+
+    it('keeps recording after the call screen is opened', async () => {
+      const utils = await mount();
+      act(() => { store().ingest(walk(120)); });
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      fireEvent.press(utils.getByTestId('hike-sos-call'));
+      await settle();
+      expect(open).toHaveBeenCalledWith('tel:911');
+      expect(store().tracker.status).toBe('running');
+      expect(tracking.stopTracking).not.toHaveBeenCalled();
+    });
+
+    it('says which trail and path the hiker is on in what it sends', async () => {
+      const share = jest.spyOn(Share, 'share').mockResolvedValue({});
+      const utils = await mount();
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      fireEvent.press(utils.getByTestId('hike-sos-share'));
+      await settle();
+      expect(share.mock.calls[0][0].message).toContain('I need help. I am hiking at Old Rag, Ridge Trail.');
+      share.mockRestore();
+    });
+
+    it('is still there when location is refused, since a call needs no position', async () => {
+      Location.requestForegroundPermissionsAsync.mockResolvedValue({ status: 'denied' });
+      const utils = await mount();
+      expect(utils.getByTestId('hike-no-location')).toBeTruthy();
+      fireEvent.press(utils.getByTestId('hike-sos-button'));
+      await settle();
+      expect(utils.getByTestId('hike-sos-no-position')).toBeTruthy();
+      fireEvent.press(utils.getByTestId('hike-sos-call'));
+      await settle();
+      expect(open).toHaveBeenCalledWith('tel:911');
     });
   });
 

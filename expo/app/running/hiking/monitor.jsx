@@ -39,6 +39,7 @@ import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
 import TrailSketchMap from '@/components/TrailSketchMap';
+import HikeSos from '@/components/HikeSos';
 import { StartMarker, FinishMarker, HereMarker } from '@/components/RunMapMarkers';
 import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, PATH_COLOR, OTHER_PATH_COLOR } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
@@ -176,6 +177,14 @@ export default function HikeWeatherMonitorScreen() {
   const offMutedRef = useRef(false);
 
   const currentLocation = tracker.current || startPoint;
+  // Where the emergency panel says the hiker is: the last GPS reading as the phone gave it, with how accurate it was and
+  // when, else the smoothed position, else the first position found at the start.
+  const lastRaw = tracker.lastRaw;
+  const sosPosition = useMemo(() => {
+    if (lastRaw) return { latitude: lastRaw.lat, longitude: lastRaw.lng, accuracyM: lastRaw.acc, at: lastRaw.t };
+    if (currentLocation) return { latitude: currentLocation.latitude, longitude: currentLocation.longitude, accuracyM: null, at: null };
+    return null;
+  }, [lastRaw, currentLocation]);
   const elapsed = Math.floor(trackedMs(tracker, now) / 1000);
   // Daylight left where the hiker is, worked out on the phone (no signal needed). Looked at once a minute, and
   // for a place to the nearest hundredth of a degree (about a kilometre), not on every GPS reading.
@@ -592,7 +601,12 @@ export default function HikeWeatherMonitorScreen() {
   if (!isMonitoring) {
     return (
       <View style={styles.screen}>
-        <ScreenHeader title="Hike" showBack variant="light" />
+        <ScreenHeader
+          title="Hike"
+          showBack
+          variant="light"
+          rightAction={<HikeSos position={null} now={now} trailName={trail?.name || ''} pathName={pathName || ''} />}
+        />
         <View style={styles.centerBlock}>
           <Ionicons name="location-outline" size={40} color={colors.textSecondary} />
           <Text style={styles.centerText} testID="hike-no-location">
@@ -614,9 +628,12 @@ export default function HikeWeatherMonitorScreen() {
         variant="light"
         onBack={handleBack}
         rightAction={
-          <Pressable onPress={() => setAudioEnabled((v) => !v)} hitSlop={8}>
-            <Ionicons name={audioEnabled ? 'volume-high' : 'volume-mute'} size={20} color={colors.text} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <HikeSos position={sosPosition} now={now} trailName={trail?.name || ''} pathName={pathName || ''} />
+            <Pressable onPress={() => setAudioEnabled((v) => !v)} hitSlop={8}>
+              <Ionicons name={audioEnabled ? 'volume-high' : 'volume-mute'} size={20} color={colors.text} />
+            </Pressable>
+          </View>
         }
       />
 
@@ -895,6 +912,7 @@ export default function HikeWeatherMonitorScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   centerBlock: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, gap: spacing.sm },
   centerText: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
   mapWrap: { borderRadius: radius.lg, overflow: 'hidden', marginBottom: spacing.md },
