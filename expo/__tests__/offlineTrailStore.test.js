@@ -41,6 +41,17 @@ describe('keepTrail', () => {
     expect(Object.keys(state().trails['trailapi-77'].routes).sort()).toEqual(['11', '12']);
   });
 
+  it('keeps the park details with the trail, and writes nothing again for the same ones', () => {
+    const park = { version: 1, box: { south: 39.99, west: -74.82, north: 40.02, east: -74.78 }, areas: [], waterways: [], roads: [], places: [{ k: 'parking', lat: 40, lon: -74.8, name: '' }], boundaries: [] };
+    state().keepTrail({ trail: trail(), routes: { 11: route() }, park });
+    expect(state().trails['trailapi-77'].park).toEqual(park);
+    AsyncStorage.setItem.mockClear();
+    state().keepTrail({ trail: trail(), routes: { 11: route() }, park: { ...park } });
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    state().keepTrail({ trail: trail(), routes: { 12: route(5) } }); // a later copy with no details leaves them be
+    expect(state().trails['trailapi-77'].park).toEqual(park);
+  });
+
   it('keeps each trail apart', () => {
     state().keepTrail({ trail: trail(1) });
     state().keepTrail({ trail: trail(2) });

@@ -60,6 +60,7 @@ import {
   buildOverpassQuery, buildExtensionQuery, mergeAnswers, isOsmPathId, parseOverpassPaths, splitPaths, nameWords,
   OSM_RADIUS_M, OSM_WIDE_RADIUS_M,
 } from '@/lib/osmTrails';
+import { buildParkQuery, parseParkFeatures, hasParkDetail, boxKey } from '@/lib/parkMap';
 
 // OpenStreetMap's Overpass service: the named paths of a park, with their shape,
 // for the trail page's "Choose a Path". Free, no key. These are public servers the
@@ -113,6 +114,12 @@ const OSM_CACHE_MS = 15 * 60 * 1000;
 // An answer of "no paths here" is kept only briefly: a busy or out-of-date server can give one by mistake.
 const OSM_EMPTY_CACHE_MS = 60 * 1000;
 const osmCache = new Map(); // "lat,lon,radius,name" -> { at, found }
+// The park details (land, water, roads, places) behind the trail map are a bigger answer than the paths, so they are given longer
+// to arrive; the map is drawn without them while they come, and for good if they do not.
+const PARK_TIMEOUT_MS = 20000;
+const PARK_CACHE_MS = 15 * 60 * 1000;
+const PARK_EMPTY_CACHE_MS = 60 * 1000;
+const parkCache = new Map(); // box -> { at, park }
 
 // Real fix, found from a screen-recording review: TrailAPI (the
 // separate, non-Google data source merged in below) was observed
@@ -431,7 +438,7 @@ function reasonText(e) {
     case 'refused': return `${where} refused (${e.status})`;
     case 'bad': return `${where} did not understand (400)`;
     case 'server': return `${where} server error (${e.status})`;
-    case 'timeout': return `${where} no answer in ${OVERPASS_TIMEOUT_MS / 1000} s`;
+    case 'timeout': return `${where} no answer in ${(e.waitedMs || OVERPASS_TIMEOUT_MS) / 1000} s`;
     case 'network': return `${where} no connection`;
     case 'bad-answer': return `${where} unreadable answer${e.glimpse ? ` (${e.glimpse})` : ''}`;
     case 'remark': return `${where} could not answer`;
@@ -457,9 +464,9 @@ async function glimpse(res, copy) {
   }
 }
 
-async function askOverpass(url, query, controller) {
+async function askOverpass(url, query, controller, timeoutMs = OVERPASS_TIMEOUT_MS) {
   let timedOut = false;
-  const timer = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, OVERPASS_TIMEOUT_MS) : null;
+  const timer = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : null;
   try {
     let res;
     try {
@@ -474,7 +481,9 @@ async function askOverpass(url, query, controller) {
         signal: controller ? controller.signal : undefined,
       });
     } catch (e) {
-      throw tagFailure(e, url, timedOut ? 'timeout' : 'network');
+      const failure = tagFailure(e, url, timedOut ? 'timeout' : 'network');
+      if (timedOut) failure.waitedMs = timeoutMs;
+      throw failure;
     }
     if (!res.ok) throw tagFailure(new Error(`Overpass request failed: ${res.status}`), url, kindOfStatus(res.status), res.status);
     let copy = null; // a second reading of the answer, to show what it was if it cannot be read as paths
@@ -526,7 +535,7 @@ function restServer(url, error, optional) {
 // Asks the servers in turn: the next one is asked at once when one fails, and also when one is only slow, and the
 // first good answer is used (the requests still running are cancelled). A server being left alone (see restServer) is not asked.
 // Fails, with the last reason and each server's, when all fail.
-function askOverpassAnywhere(query, { optional = false, near = null } = {}) {
+function askOverpassAnywhere(query, { optional = false, near = null, timeoutMs = OVERPASS_TIMEOUT_MS } = {}) {
   const now = Date.now();
   const serving = OVERPASS_ENDPOINTS.filter((u) => servesPoint(u, near));
   const hosts = serving.filter((u) => (hostRest.get(u) || 0) <= now);
@@ -551,7 +560,7 @@ function askOverpassAnywhere(query, { optional = false, near = null } = {}) {
       const url = hosts[i];
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       if (controller) controllers.push(controller);
-      askOverpass(url, query, controller).then((data) => finish(resolve, data)).catch((e) => {
+      askOverpass(url, query, controller, timeoutMs).then((data) => finish(resolve, data)).catch((e) => {
         if (settled) return;
         const failure = e && e.kind ? e : tagFailure(e, url, 'network');
         failures.push(failure);
@@ -644,9 +653,37 @@ export async function fetchOsmPaths({
   }
 }
 
+/**
+ * The land, water, streams, roads, places and park boundary inside `box` ({ south, west, north, east }, see lib/parkMap.js
+ * parkBox), from OpenStreetMap, for the trail map. One question, asked of the same servers as the paths, once (an answer that
+ * fails is not asked again here: the map is drawn without the details, and the page offers "Try again"). Reused for a
+ * quarter of an hour. Throws when no server answers; if an answer for the box was kept from earlier, that is given instead.
+ * `fresh` skips what was kept.
+ */
+export async function fetchParkFeatures(box, { fresh = false } = {}) {
+  const key = boxKey(box);
+  if (!key) throw new Error('No area to look up');
+  const cached = parkCache.get(key);
+  if (!fresh && cached && Date.now() - cached.at < (hasParkDetail(cached.park) ? PARK_CACHE_MS : PARK_EMPTY_CACHE_MS)) return cached.park;
+  const near = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
+  try {
+    const data = await askOverpassAnywhere(buildParkQuery(box), { optional: true, near, timeoutMs: PARK_TIMEOUT_MS });
+    const park = parseParkFeatures(data, box);
+    parkCache.set(key, { at: Date.now(), park });
+    return park;
+  } catch (e) {
+    if (cached) {
+      console.warn('[hikingService] using the park details kept from earlier:', e?.message);
+      return cached.park;
+    }
+    throw e;
+  }
+}
+
 /** Forgets the paths reused from earlier answers (the next call asks again), and which servers were being left alone. */
 export function clearOsmPathCache() {
   osmCache.clear();
+  parkCache.clear();
   hostRest.clear();
   extensionRefused = false;
 }

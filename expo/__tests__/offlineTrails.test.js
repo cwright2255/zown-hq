@@ -448,3 +448,59 @@ describe('downloadTrailForOffline', () => {
     expect(out).toEqual({ maps: PATHS, routes: {} });
   });
 });
+
+describe('mergeOfflineTrail: the park details', () => {
+  const NOW = 1000;
+  const park = (extra = {}) => ({
+    version: 1, box: { south: 39.99, west: -74.82, north: 40.02, east: -74.78 },
+    areas: [{ k: 'wood', rings: [[[40, -74.8], [40, -74.79], [40.01, -74.79]]] }], waterways: [], roads: [], places: [], boundaries: [], ...extra,
+  });
+
+  it('keeps them with the trail, as they were given', () => {
+    const out = mergeOfflineTrail(null, { trail: trail(), park: park() }, NOW);
+    expect(out.park).toEqual(park());
+  });
+
+  it('has none when none were found, so an older record is not given an empty one', () => {
+    expect(mergeOfflineTrail(null, { trail: trail() }, NOW)).not.toHaveProperty('park');
+  });
+
+  it('keeps the ones it has when a later copy of the trail brings none', () => {
+    const first = mergeOfflineTrail(null, { trail: trail(), park: park() }, NOW);
+    const later = mergeOfflineTrail(first, { trail: trail(), routes: { 11: route(4) } }, NOW + 1);
+    expect(later.park).toEqual(park());
+    expect(later.routes['11']).toBeDefined();
+  });
+
+  it('replaces them with newer ones for another area', () => {
+    const first = mergeOfflineTrail(null, { trail: trail(), park: park() }, NOW);
+    const other = park({ box: { south: 40.1, west: -74.8, north: 40.2, east: -74.7 } });
+    expect(mergeOfflineTrail(first, { trail: trail(), park: other }, NOW + 1).park).toEqual(other);
+  });
+
+  it('gives back the same record when the same details come again, so nothing needs saving', () => {
+    const first = mergeOfflineTrail(null, { trail: trail(), park: park() }, NOW);
+    expect(mergeOfflineTrail(first, { trail: trail(), park: park() }, NOW + 5000)).toBe(first);
+  });
+
+  it('is a new record when the details changed', () => {
+    const first = mergeOfflineTrail(null, { trail: trail(), park: park() }, NOW);
+    expect(mergeOfflineTrail(first, { trail: trail(), park: park({ places: [{ k: 'parking', lat: 40, lon: -74.8, name: '' }] }) }, NOW + 1)).not.toBe(first);
+  });
+
+  it('keeps nothing for details that are not an object', () => {
+    expect(mergeOfflineTrail(null, { trail: trail(), park: 'x' }, NOW)).not.toHaveProperty('park');
+    expect(mergeOfflineTrail(null, { trail: trail(), park: 5 }, NOW)).not.toHaveProperty('park');
+    expect(mergeOfflineTrail(null, { trail: trail(), park: null }, NOW)).not.toHaveProperty('park');
+  });
+
+  it('counts them in the size of a record, so the phone\'s limit holds when they are there', () => {
+    const big = park({ places: Array.from({ length: 160 }, (_, i) => ({ k: 'parking', lat: 40 + i * 0.0001, lon: -74.8, name: 'x'.repeat(40) })) });
+    const records = {};
+    for (let i = 0; i < 25; i += 1) records[`t${i}`] = { ...mergeOfflineTrail(null, { trail: trail({ id: `t${i}` }), park: big }, NOW + i), pinned: false };
+    const kept = limitOfflineTrails(records, { keepId: 't24', maxChars: 200000 });
+    expect(Object.keys(kept).length).toBeLessThan(25);
+    expect(kept.t24).toBeDefined();
+    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(200000);
+  });
+});

@@ -7,7 +7,8 @@
 //
 // A record looks like:
 //   { version, id, savedAt, pinned, trail, maps: [{ id, name }],
-//     routes: { [mapId]: { coordinates, distanceKm, elevationGainM, elevationProfile } } }
+//     routes: { [mapId]: { coordinates, distanceKm, elevationGainM, elevationProfile } },
+//     park?: the land, water, roads and places round the trail (lib/parkMap.js), already slimmed }
 //
 // Everything here is plain functions (no storage, no network) so it is easy to
 // test; store/offlineTrailStore.js keeps the records and the screens fetch.
@@ -103,12 +104,15 @@ function slimMaps(maps) {
 const sameContent = (a, b) => JSON.stringify({ ...a, savedAt: 0 }) === JSON.stringify({ ...b, savedAt: 0 });
 
 /**
- * Adds what was found (`trail`, `maps`, `routes`) to what is already kept for
- * this trail. Returns the same record when nothing new was added, so a caller
- * can skip saving, and null when there is no trail to keep.
+ * Adds what was found (`trail`, `maps`, `routes`, and `park`, the details of
+ * lib/parkMap.js as slimPark makes them) to what is already kept for this trail.
+ * Returns the same record when nothing new was added, so a caller can skip
+ * saving, and null when there is no trail to keep.
  *   pinned: the person saved this trail (bookmark), so it is the last to go.
  */
-export function mergeOfflineTrail(previous, { trail, maps, routes, pinned } = {}, now = Date.now()) {
+export function mergeOfflineTrail(previous, {
+  trail, maps, routes, pinned, park,
+} = {}, now = Date.now()) {
   const slim = slimTrail(trail);
   if (!slim) return null;
   const prev = previous && previous.id === slim.id ? previous : null;
@@ -139,6 +143,9 @@ export function mergeOfflineTrail(previous, { trail, maps, routes, pinned } = {}
     maps: mergedMaps,
     routes: mergedRoutes,
   };
+  // The park details are one piece, for the area last looked at: a newer one replaces the older.
+  const keptPark = park && typeof park === 'object' ? park : (prev ? prev.park : null);
+  if (keptPark) next.park = keptPark;
   return prev && sameContent(prev, next) ? prev : next;
 }
 

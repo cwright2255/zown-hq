@@ -84,12 +84,17 @@ describe('the look of the maps', () => {
       'components/RunRouteMap.jsx',
       'components/RunningMap.jsx',
     ]);
-    // the two hiking maps can switch to the satellite picture, so they take the look for the layer chosen; the run maps are always grey
-    const hiking = ['app/running/hiking/[id].jsx', 'app/running/hiking/monitor.jsx'];
+    // the live hike can switch to the satellite picture, so it takes the look for the layer chosen; the trail page draws the
+    // native map only as the satellite picture (its grey layer is the park-style picture, not this map); the run maps are always grey
+    const spreadOf = (rel) => {
+      if (rel === 'app/running/hiking/monitor.jsx') return '{...mapLook(mapLayer)}';
+      if (rel === 'app/running/hiking/[id].jsx') return '{...SATELLITE_LOOK}';
+      return '{...MAP_LOOK}';
+    };
     withMap.forEach((f) => {
       const src = fs.readFileSync(f, 'utf8');
       const rel = path.relative(ROOT, f).split(path.sep).join('/');
-      const spread = hiking.includes(rel) ? '{...mapLook(mapLayer)}' : '{...MAP_LOOK}';
+      const spread = spreadOf(rel);
       expect(`${rel} ${src.includes(spread)}`).toBe(`${rel} true`);
     });
   });

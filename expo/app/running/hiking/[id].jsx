@@ -24,11 +24,12 @@ import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
-import TrailSketchMap from '@/components/TrailSketchMap';
+import TrailParkMap from '@/components/TrailParkMap';
+import TrailParkKey from '@/components/TrailParkKey';
 import MapLayerButton from '@/components/MapLayerButton';
 import { useHikeMapLayer } from '@/hooks/useHikeMapLayer';
 import { StartMarker, FinishMarker } from '@/components/RunMapMarkers';
-import { mapLook, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } from '@/constants/runMap';
+import { SATELLITE_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { useUserStore } from '@/store/userStore';
@@ -38,6 +39,9 @@ import { getTrailMaps, fetchRouteForMap, fetchOsmPaths } from '@/services/hiking
 import { useTrailPhoto } from '@/hooks/useTrailPhoto';
 import { cachedRoute, downloadTrailForOffline, MAX_PATHS_PER_TRAIL } from '@/lib/offlineTrails';
 import { isOsmPathId, trailPoint, describeOsmFailure, OSM_WIDE_RADIUS_M } from '@/lib/osmTrails';
+import { parkFrame, buildParkScene } from '@/lib/parkScene';
+import { slimPark, hasParkDetail } from '@/lib/parkMap';
+import { useParkFeatures } from '@/hooks/useParkFeatures';
 import { routeRegion } from '@/lib/runDetail';
 import { trailGpxFile } from '@/lib/gpxExport';
 import { shareGpx, gpxShareErrorText } from '@/services/gpxShare';
@@ -74,6 +78,8 @@ const NO_FAILURE = { busy: false, details: '' };
 // page shows the path kept on the phone instead (and swaps in the fresh one if it
 // still arrives).
 const SAVED_ROUTE_WAIT_MS = 4000;
+// How tall the Trail Route picture is: the park map needs more room than a plain line did.
+const ROUTE_MAP_HEIGHT = 300;
 
 export default function TrailPreviewScreen() {
   const params = useLocalSearchParams();
@@ -205,6 +211,8 @@ export default function TrailPreviewScreen() {
     ? (freshOsmRoute || (osmSettled ? cachedRoute(record, selectedKey) : null))
     : (fetchedRoute || (waited ? cachedRoute(record, selectedMapId) : null)); // { coordinates, distanceKm, elevationGainM } | null
   const routeFromCache = !!route && !fetchedRoute && !freshOsmRoute;
+  // The satellite picture needs the native map and a signal; otherwise (and by default) the park map, which is only a picture.
+  const satelliteOn = mapLayer === 'satellite' && !!MapView && !routeFromCache;
   const knownRoutes = () => (route && selectedKey !== null ? { [selectedKey]: route } : undefined);
 
   // The lines of the other paths, grey on the map under the chosen one, so the
@@ -221,6 +229,34 @@ export default function TrailPreviewScreen() {
     const line = knownLines[key] || (record && record.routes ? record.routes[key] : null);
     return line && typeof line.distanceKm === 'number' ? line.distanceKm : null;
   };
+
+  // The park map under "Trail Route": every path that has a line, in the order of "Choose a Path" (the number on the map and in
+  // its key), the chosen one marked. A path kept on the phone counts, so the map shows the others with no signal too.
+  const parkWidth = Math.max(200, Math.round(chartWidth));
+  const parkTrails = useMemo(() => {
+    if (!route) return [];
+    return availableMaps.map((m) => {
+      const key = String(m.id);
+      const chosen = key === selectedKey;
+      const line = chosen ? route : (knownLines[key] || (record && record.routes ? cachedRoute(record, key) : null));
+      return line ? {
+        id: m.id, name: m.name, coordinates: line.coordinates, distanceKm: typeof line.distanceKm === 'number' ? line.distanceKm : null, selected: chosen,
+      } : null;
+    }).filter(Boolean);
+  }, [availableMaps, knownLines, route, selectedKey, record]);
+  const parkView = useMemo(() => {
+    const frame = parkFrame(parkTrails, { width: parkWidth, height: ROUTE_MAP_HEIGHT });
+    return frame ? frame.bounds : null;
+  }, [parkTrails, parkWidth]);
+  const [parkTry, setParkTry] = useState(0); // bumped by "Try again" under the map
+  const parkDetails = useParkFeatures(parkView, record ? record.park : null, parkTry);
+  // What of the park details is kept with a saved trail: only ones that hold something. An answer of "nothing here" (which a
+  // busy server can give by mistake) is not kept, as the kept details are used in place of asking again.
+  const parkToKeep = useMemo(() => (hasParkDetail(parkDetails.park) ? slimPark(parkDetails.park) : null), [parkDetails.park]);
+  const parkScene = useMemo(
+    () => buildParkScene({ park: parkDetails.park, trails: parkTrails, width: parkWidth, height: ROUTE_MAP_HEIGHT, units }),
+    [parkDetails.park, parkTrails, parkWidth, units],
+  );
 
   // What to keep on the phone for the trail: the chosen path's line and, from
   // OpenStreetMap, a few of the others. The chosen one goes last: the phone keeps
@@ -247,8 +283,8 @@ export default function TrailPreviewScreen() {
   useEffect(() => {
     if (!saved || !trail) return;
     const routes = routesToKeep(true);
-    keepTrail({ trail, pinned: true, maps: mapsToKeep(routes), routes });
-  }, [saved, trail?.id, fetchedMaps, fetchedRoute, osm]);
+    keepTrail({ trail, pinned: true, maps: mapsToKeep(routes), routes, park: parkToKeep || undefined });
+  }, [saved, trail?.id, fetchedMaps, fetchedRoute, osm, parkToKeep]);
 
   // Set the moment the bookmark is pressed, so a download that is still running
   // can tell the trail was un-saved meanwhile.
@@ -264,7 +300,7 @@ export default function TrailPreviewScreen() {
       return;
     }
     const routes = routesToKeep(false);
-    keepTrail({ trail, maps: mapsToKeep(routes), routes, pinned: true });
+    keepTrail({ trail, maps: mapsToKeep(routes), routes, pinned: true, park: parkToKeep || undefined });
     // The other paths of the trail as well, one at a time.
     downloadTrailForOffline({
       trail,
@@ -440,16 +476,14 @@ export default function TrailPreviewScreen() {
             <View style={{ marginTop: spacing.lg }}>
               <Text style={styles.sectionLabel}>Trail Route</Text>
               <View style={styles.routeMapWrap}>
-                {routeFromCache || !MapView ? (
-                  <TrailSketchMap planned={route.coordinates} style={styles.routeMap} testID="trail-route-sketch" />
-                ) : (
+                {satelliteOn ? (
                   <MapView
                     // A new map for each path, framed on that path: the whole line is in view,
                     // and the map is not left pointing at the path that was chosen before.
                     key={selectedKey}
                     style={styles.routeMap}
                     provider={PROVIDER_DEFAULT}
-                    {...mapLook(mapLayer)}
+                    {...SATELLITE_LOOK}
                     initialRegion={routeRegion(route.coordinates, { padding: 1.5 }) || undefined}
                     scrollEnabled={false}
                     zoomEnabled={false}
@@ -460,7 +494,7 @@ export default function TrailPreviewScreen() {
                       <Polyline
                         key={line.id}
                         coordinates={line.coordinates}
-                        strokeColor={mapLayer === 'satellite' ? OTHER_PATH_COLOR_SATELLITE : OTHER_PATH_COLOR}
+                        strokeColor={OTHER_PATH_COLOR_SATELLITE}
                         strokeWidth={3}
                         tappable
                         onPress={() => setChosenMapId(line.id)}
@@ -475,11 +509,34 @@ export default function TrailPreviewScreen() {
                       <FinishMarker testID="trail-route-finish" />
                     </Marker>
                   </MapView>
+                ) : (
+                  <TrailParkMap
+                    scene={parkScene}
+                    width={parkWidth}
+                    height={ROUTE_MAP_HEIGHT}
+                    onChoose={setChosenMapId}
+                    style={styles.routeMap}
+                    testID="trail-park-map"
+                  />
                 )}
                 {!routeFromCache && !!MapView && (
                   <MapLayerButton layer={mapLayer} onChange={setMapLayer} style={styles.mapLayerButton} testID="trail-map-layer" />
                 )}
               </View>
+              {!satelliteOn && parkScene && (
+                <>
+                  <TrailParkKey legend={parkScene.legend} units={units} onChoose={setChosenMapId} style={styles.parkKey} />
+                  {parkDetails.status === 'error' && (
+                    <View style={styles.parkNote} testID="trail-park-error">
+                      <Text style={styles.parkNoteText}>The land, water and roads could not load, so the map shows the trails only.</Text>
+                      {!!parkDetails.details && <Text style={styles.parkNoteDetails} testID="trail-park-details">{`Details: ${parkDetails.details}`}</Text>}
+                      <Pressable onPress={() => setParkTry((n) => n + 1)} accessibilityRole="button" testID="trail-park-retry" hitSlop={8}>
+                        <Text style={styles.parkNoteRetry}>Try again</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </>
+              )}
               {routeFromCache && (
                 <Text style={styles.savedNote} testID="trail-route-saved-note">
                   Saved on this phone, so it works without a signal.
@@ -632,10 +689,15 @@ const styles = StyleSheet.create({
     color: colors.textSecondary, marginBottom: 6,
   },
   directionsText: { ...typography.bodySmall, color: colors.text, lineHeight: 20 },
-  routeMapWrap: { borderRadius: radius.lg, overflow: 'hidden', height: 220 },
+  routeMapWrap: { borderRadius: radius.lg, overflow: 'hidden', height: ROUTE_MAP_HEIGHT },
   routeMap: { flex: 1 },
   mapLayerButton: { position: 'absolute', top: spacing.sm, right: spacing.sm },
   savedNote: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm },
+  parkKey: { marginTop: spacing.sm },
+  parkNote: { marginTop: spacing.sm, gap: 4 },
+  parkNoteText: { ...typography.caption, color: colors.textSecondary },
+  parkNoteDetails: { ...typography.caption, color: colors.textSecondary },
+  parkNoteRetry: { ...typography.caption, color: colors.text, fontWeight: '700', textDecorationLine: 'underline' },
   routeStatsRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
   routeStatText: { ...typography.caption, color: colors.textSecondary },
   exportBtn: {

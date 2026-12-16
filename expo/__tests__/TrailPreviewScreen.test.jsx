@@ -68,6 +68,7 @@ jest.mock('@/services/hikingService', () => ({
   getTrailMaps: jest.fn(),
   fetchRouteForMap: jest.fn(),
   fetchOsmPaths: jest.fn(),
+  fetchParkFeatures: jest.fn(),
 }));
 // The share sheet is the phone's; the file it would be given is what is tested here.
 jest.mock('@/services/gpxShare', () => ({
@@ -79,9 +80,18 @@ import TrailPreviewScreen from '../app/running/hiking/[id]';
 import { useSettingsStore } from '../store/settingsStore';
 import { routeRegion } from '../lib/runDetail';
 
-beforeEach(() => {
+// The picture the hiking maps start on, as the phone would have kept it: 'map' (the park map on this page) or 'satellite'.
+const startOn = async (layer) => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  AsyncStorage.getItem.mockImplementation(async (key) => (layer === 'satellite' && key === 'zown:hikeMap:layer:v1' ? 'satellite' : null));
+  await require('../services/hikeMapLayer').setHikeMapLayer(layer);
+};
+
+beforeEach(async () => {
   useSettingsStore.setState({ units: 'metric' });
-  require('../services/hikeMapLayer').setHikeMapLayer('map'); // the grey map, as when nothing was chosen
+  // Most of these tests are about the native map (its line, markers, framing and taps), which the satellite picture shows;
+  // the park map, which is what the page shows when nothing was chosen, has its own tests (the last describe).
+  await startOn('satellite');
 });
 
 const Maps = require('react-native-maps');
@@ -110,7 +120,7 @@ const kept = (extra = {}) => ({
 const NO_OSM = { maps: [], routes: {} };
 
 const open = async (t = trail(), {
-  maps = [{ id: 11, name: 'Main loop' }], route = ROUTE, record = null, saved = false, inSearch = true, osm = NO_OSM,
+  maps = [{ id: 11, name: 'Main loop' }], route = ROUTE, record = null, saved = false, inSearch = true, osm = NO_OSM, park = undefined,
 } = {}) => {
   global.__mapMounts = 0;
   global.__router = { push: jest.fn(), back: jest.fn() };
@@ -123,6 +133,12 @@ const open = async (t = trail(), {
   Service.getTrailMaps.mockReset();
   Service.fetchRouteForMap.mockReset();
   Service.fetchOsmPaths.mockReset();
+  Service.fetchParkFeatures.mockReset();
+  // The land and water round the trail: none marked, unless the test gives `park`: a function (box) => details, an Error, or 'pending'.
+  if (park instanceof Error) Service.fetchParkFeatures.mockRejectedValue(park);
+  else if (park === 'pending') Service.fetchParkFeatures.mockImplementation(() => new Promise(() => {}));
+  else if (typeof park === 'function') Service.fetchParkFeatures.mockImplementation(park);
+  else Service.fetchParkFeatures.mockImplementation(async (box) => require('../lib/parkMap').emptyPark(box));
   global.__resolveOsm = null;
   if (osm instanceof Error) Service.fetchOsmPaths.mockRejectedValue(osm);
   else if (osm === 'pending') Service.fetchOsmPaths.mockImplementation(() => new Promise((resolve) => { global.__resolveOsm = resolve; }));
@@ -240,12 +256,12 @@ describe('TrailPreviewScreen', () => {
     expect(utils.getByText('120 m elevation gain')).toBeTruthy();
   });
 
-  it('shows the route on the same black, white and grey map as the run maps, with a start and a finish', async () => {
+  it('shows the route on the satellite picture, in the look the hiking maps share, with a start and a finish', async () => {
     const utils = await open();
     await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
-    const { MAP_LOOK } = require('@/constants/runMap');
-    Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
-    expect(global.__previewMapProps.mapType).not.toBe('terrain');
+    const { SATELLITE_LOOK } = require('@/constants/runMap');
+    Object.keys(SATELLITE_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === SATELLITE_LOOK[key]}`).toBe(`${key} true`));
+    expect(global.__previewMapProps.mapType).toBe('hybrid');
     expect(utils.getByTestId('trail-route-start')).toBeTruthy();
     expect(utils.getByTestId('trail-route-finish')).toBeTruthy();
   });
@@ -430,7 +446,7 @@ describe('with no signal', () => {
     expect(utils.queryByText(/Trail not found/)).toBeNull();
     expect(utils.getByText('Old Rag Loop')).toBeTruthy();
     expect(utils.getByText('Start Hike')).toBeTruthy();
-    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
     expect(utils.queryByTestId('trail-route-map')).toBeNull();
     expect(utils.getByText('Saved on this phone, so it works without a signal.')).toBeTruthy();
     expect(utils.getByText('4.2 km route')).toBeTruthy();
@@ -459,11 +475,11 @@ describe('with no signal', () => {
     act(() => { jest.advanceTimersByTime(3999); });
     expect(again.queryByText('Trail Route')).toBeNull();
     act(() => { jest.advanceTimersByTime(1); });
-    expect(again.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(again.getByTestId('trail-park-map')).toBeTruthy();
     expect(again.getByText('4.2 km route')).toBeTruthy();
     await act(async () => { answer({ ...ROUTE, distanceKm: 5.5 }); });
     expect(again.getByTestId('trail-route-map')).toBeTruthy();
-    expect(again.queryByTestId('trail-route-sketch')).toBeNull();
+    expect(again.queryByTestId('trail-park-map')).toBeNull();
     expect(again.getByText('5.5 km route')).toBeTruthy();
     expect(again.queryByText(/Saved on this phone/)).toBeNull();
   });
@@ -471,7 +487,7 @@ describe('with no signal', () => {
   it('uses the fresh path, on the real map, when there is a signal', async () => {
     const utils = await open(trail(), { record: kept(), route: { ...ROUTE, distanceKm: 5.5 } });
     expect(utils.getByTestId('trail-route-map')).toBeTruthy();
-    expect(utils.queryByTestId('trail-route-sketch')).toBeNull();
+    expect(utils.queryByTestId('trail-park-map')).toBeNull();
     expect(utils.getByText('5.5 km route')).toBeTruthy();
     expect(utils.queryByText(/Saved on this phone/)).toBeNull();
   });
@@ -481,7 +497,7 @@ describe('with no signal', () => {
     const utils = await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null });
     expect(utils.getByText('Choose a Path')).toBeTruthy();
     expect(utils.getByText('4.2 km route')).toBeTruthy();
-    await act(async () => { fireEvent.press(utils.getByText('Short cut')); });
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-path-12')); });
     expect(utils.getByText('7.1 km route')).toBeTruthy();
     expect(utils.queryByText('4.2 km route')).toBeNull();
   });
@@ -492,7 +508,7 @@ describe('with no signal', () => {
     expect(utils.getByText('4.2 km route')).toBeTruthy();
     await act(async () => { fireEvent.press(utils.getByText('Short cut')); });
     expect(utils.queryByText('Trail Route')).toBeNull();
-    expect(utils.queryByTestId('trail-route-sketch')).toBeNull();
+    expect(utils.queryByTestId('trail-park-map')).toBeNull();
   });
 
   it('prefers the list of paths from the trail service to the one kept', async () => {
@@ -656,6 +672,8 @@ const OSM = {
 // A trail from the Places search: no path data from the trail service at all.
 const placesTrail = (extra = {}) => trail({ id: 'ChIJabc123', source: 'places', lengthMiles: null, ...extra });
 const polylines = (utils) => utils.UNSAFE_queryAllByType(Maps.Polyline);
+// The buttons of "Choose a Path" (a path's name and length are also in the key under the park map).
+const picker = (utils) => within(utils.getByTestId('trail-path-picker'));
 
 describe('paths from OpenStreetMap', () => {
   let warn;
@@ -700,11 +718,11 @@ describe('paths from OpenStreetMap', () => {
     expect(utils.queryByText(/ km/)).toBeNull();
   });
 
-  it('draws every path on the map, faint, with the chosen one on top as a white line with a glow', async () => {
+  it('draws every path on the satellite picture, bright, with the chosen one on top as a white line with a glow', async () => {
     const utils = await open(placesTrail(), { osm: OSM });
     const lines = polylines(utils);
     expect(lines).toHaveLength(4);
-    const { ROUTE_COLOR, ROUTE_GLOW, OTHER_PATH_COLOR } = require('@/constants/runMap');
+    const { ROUTE_COLOR, ROUTE_GLOW, OTHER_PATH_COLOR_SATELLITE } = require('@/constants/runMap');
     const chosen = lines[lines.length - 1].props;
     const glow = lines[lines.length - 2].props;
     expect(chosen.strokeColor).toBe(ROUTE_COLOR);
@@ -716,7 +734,7 @@ describe('paths from OpenStreetMap', () => {
     const others = lines.slice(0, 2).map((l) => l.props);
     others.forEach((o) => {
       expect(o.strokeWidth).toBe(3);
-      expect(o.strokeColor).toBe(OTHER_PATH_COLOR);
+      expect(o.strokeColor).toBe(OTHER_PATH_COLOR_SATELLITE);
       expect(o.tappable).toBe(true);
     });
     expect(others.map((o) => o.coordinates)).toEqual([OSM.routes[RED].coordinates, OSM.routes[GREEN].coordinates]);
@@ -1099,38 +1117,42 @@ describe('paths from OpenStreetMap, kept and swapped', () => {
 
 describe('the satellite picture on the route map', () => {
   let warn;
-  beforeEach(() => { warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+  beforeEach(async () => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await startOn('map'); // nothing chosen yet: the park map
+  });
   afterEach(() => warn.mockRestore());
 
   const layerService = () => require('../services/hikeMapLayer');
   const runMap = () => require('@/constants/runMap');
   const press = async (utils) => { await act(async () => { fireEvent.press(utils.getByTestId('trail-map-layer')); }); };
 
-  it('starts on the grey map, with a button that offers the satellite picture', async () => {
+  it('starts on the park map, with a button that offers the satellite picture', async () => {
     const utils = await open();
     await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
-    expect(global.__previewMapProps.mapType).toBe('mutedStandard');
-    expect(global.__previewMapProps.customMapStyle).toBe(runMap().MAP_STYLE);
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
+    expect(utils.queryByTestId('trail-route-map')).toBeNull(); // no native map until the satellite picture is asked for
     expect(within(utils.getByTestId('trail-map-layer')).getByText('Satellite')).toBeTruthy();
   });
 
-  it('switches the map to the satellite picture and back, keeping the route, the markers and the view', async () => {
+  it('switches the map to the satellite picture and back, with the route and the markers on the satellite picture', async () => {
     const utils = await open();
     await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
-    expect(global.__mapMounts).toBe(1);
+    expect(global.__mapMounts).toBe(0);
     await press(utils);
-    const { SATELLITE_LOOK, MAP_LOOK } = runMap();
+    const { SATELLITE_LOOK } = runMap();
     Object.keys(SATELLITE_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === SATELLITE_LOOK[key]}`).toBe(`${key} true`));
     expect(global.__previewMapProps.mapType).toBe('hybrid');
     expect(within(utils.getByTestId('trail-map-layer')).getByText('Map')).toBeTruthy();
+    expect(utils.queryByTestId('trail-park-map')).toBeNull();
     expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(2); // the glow and the white line
     expect(utils.getByTestId('trail-route-start')).toBeTruthy();
     expect(utils.getByTestId('trail-route-finish')).toBeTruthy();
-    expect(global.__mapMounts).toBe(1); // the same map, not a new one framed again
-    await press(utils);
-    Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
-    expect(within(utils.getByTestId('trail-map-layer')).getByText('Satellite')).toBeTruthy();
     expect(global.__mapMounts).toBe(1);
+    await press(utils);
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
+    expect(utils.queryByTestId('trail-route-map')).toBeNull();
+    expect(within(utils.getByTestId('trail-map-layer')).getByText('Satellite')).toBeTruthy();
   });
 
   it('keeps the choice on the phone', async () => {
@@ -1177,23 +1199,21 @@ describe('the satellite picture on the route map', () => {
     expect(global.__previewMapProps.mapType).toBe('hybrid');
   });
 
-  it('draws the other paths a little brighter on the satellite picture, and fainter on the grey map', async () => {
+  it('draws the other paths bright on the satellite picture, with the chosen path white on top', async () => {
     const utils = await open(placesTrail(), { osm: OSM });
-    const { OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } = runMap();
-    const others = () => polylines(utils).slice(0, 2).map((l) => l.props.strokeColor);
-    expect(others()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
+    const { OTHER_PATH_COLOR_SATELLITE } = runMap();
     await press(utils);
-    expect(others()).toEqual([OTHER_PATH_COLOR_SATELLITE, OTHER_PATH_COLOR_SATELLITE]);
     const lines = polylines(utils);
+    expect(lines.slice(0, 2).map((l) => l.props.strokeColor)).toEqual([OTHER_PATH_COLOR_SATELLITE, OTHER_PATH_COLOR_SATELLITE]);
     expect(lines[lines.length - 1].props.strokeColor).toBe(runMap().ROUTE_COLOR); // the chosen path stays white
     await press(utils);
-    expect(others()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
+    expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(0); // back on the park map, which is not the native map
   });
 
   it('has no button when the route is the saved picture, which is not a map', async () => {
     const record = kept();
     const utils = await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
-    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
     expect(utils.queryByTestId('trail-map-layer')).toBeNull();
   });
 
@@ -1237,15 +1257,15 @@ describe('a line that is already kept', () => {
   it('gives the length of each path on its button even with no signal', async () => {
     const record = kept({ maps: [{ id: 11, name: 'Main loop' }, { id: 12, name: 'Short cut' }], routes: { 11: ROUTE, 12: { ...ROUTE, distanceKm: 7.1 } } });
     const utils = await open(trail(), { ...offline, record });
-    expect(utils.getByText('4.2 km')).toBeTruthy();
-    expect(utils.getByText('7.1 km')).toBeTruthy();
+    expect(picker(utils).getByText('4.2 km')).toBeTruthy();
+    expect(picker(utils).getByText('7.1 km')).toBeTruthy();
   });
 
   it('gives no length for a path with no line yet', async () => {
     const record = kept({ maps: [{ id: 11, name: 'Main loop' }, { id: 12, name: 'Short cut' }], routes: { 11: ROUTE } });
     const utils = await open(trail(), { ...offline, record });
-    expect(utils.getByText('4.2 km')).toBeTruthy();
-    expect(utils.queryAllByText(/^\d+(\.\d)? km$/)).toHaveLength(1);
+    expect(picker(utils).getByText('4.2 km')).toBeTruthy();
+    expect(picker(utils).queryAllByText(/^\d+(\.\d)? km$/)).toHaveLength(1);
   });
 });
 
@@ -1284,14 +1304,14 @@ describe('paths from OpenStreetMap with no signal', () => {
   it('offers the paths kept on the phone, and draws the one chosen from the kept lines', async () => {
     const utils = await open(placesTrail(), { record: KEPT_OSM(), inSearch: false, osm: new Error('no signal') });
     expect(utils.getByText('Choose a Path')).toBeTruthy();
-    expect(utils.getByText('Blue Trail')).toBeTruthy();
-    expect(utils.getByText('Red Trail')).toBeTruthy();
+    expect(picker(utils).getByText('Blue Trail')).toBeTruthy();
+    expect(picker(utils).getByText('Red Trail')).toBeTruthy();
     expect(utils.queryByText('Green Trail')).toBeNull();
-    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
     expect(utils.queryByTestId('trail-route-map')).toBeNull();
     expect(utils.getByText('Saved on this phone, so it works without a signal.')).toBeTruthy();
     expect(utils.getByText('1.1 km route')).toBeTruthy();
-    await act(async () => { fireEvent.press(utils.getByText('Red Trail')); });
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-path-' + RED)); });
     expect(utils.getByText('2.3 km route')).toBeTruthy();
     // and the note about loading failed is not shown, there is a line
     expect(utils.queryByText(/Couldn't load/)).toBeNull();
@@ -1332,10 +1352,10 @@ describe('paths from OpenStreetMap with no signal', () => {
     const utils = await open(placesTrail(), { record: KEPT_OSM(), inSearch: false, osm: 'pending' });
     expect(utils.getByText('Blue Trail')).toBeTruthy(); // the names are there at once
     act(() => { jest.advanceTimersByTime(3999); });
-    expect(utils.queryByTestId('trail-route-sketch')).toBeNull();
+    expect(utils.queryByTestId('trail-park-map')).toBeNull();
     expect(utils.queryByText('Trail Route')).toBeNull();
     act(() => { jest.advanceTimersByTime(1); });
-    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
     expect(utils.getByText('1.1 km route')).toBeTruthy();
   });
 
@@ -1343,10 +1363,10 @@ describe('paths from OpenStreetMap with no signal', () => {
     jest.useFakeTimers();
     const utils = await open(placesTrail(), { record: KEPT_OSM(), inSearch: false, osm: 'pending' });
     act(() => { jest.advanceTimersByTime(4000); });
-    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
     await act(async () => { global.__resolveOsm(OSM); });
     expect(utils.getByTestId('trail-route-map')).toBeTruthy();
-    expect(utils.queryByTestId('trail-route-sketch')).toBeNull();
+    expect(utils.queryByTestId('trail-park-map')).toBeNull();
     expect(utils.queryByText(/Saved on this phone/)).toBeNull();
     expect(utils.getByText('Green Trail')).toBeTruthy(); // the fresh list, with a path that was not kept
   });
@@ -1384,11 +1404,280 @@ describe('paths from OpenStreetMap with no signal', () => {
     };
     const utils = await open(trail(), { record: mixed, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
     expect(utils.getByText('Choose a Path')).toBeTruthy();
-    expect(utils.getByText('Main loop')).toBeTruthy();
-    expect(utils.getByText('Blue Trail')).toBeTruthy();
+    expect(picker(utils).getByText('Main loop')).toBeTruthy();
+    expect(picker(utils).getByText('Blue Trail')).toBeTruthy();
     // the trail service path first, drawn from the copy once it has been waited for
     expect(utils.getByText('4.2 km route')).toBeTruthy();
-    await act(async () => { fireEvent.press(utils.getByText('Blue Trail')); });
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-path-' + BLUE)); });
     expect(utils.getByText('1.1 km route')).toBeTruthy();
+  });
+});
+
+// --- The park map under "Trail Route" -----------------------------------------------------------
+
+describe('the park map on the route', () => {
+  const { Path: SvgPath, Polyline: SvgPolyline, Text: SvgText } = require('react-native-svg');
+  const { emptyPark, parkBox, boxContains, PARK_MAX_SPAN_DEG } = require('../lib/parkMap');
+  const { StyleSheet } = require('react-native');
+  let warn;
+  beforeEach(async () => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await startOn('map'); // nothing chosen: the park map
+  });
+  afterEach(() => warn.mockRestore());
+
+  const key = (utils) => within(utils.getByTestId('trail-park-key'));
+  const g = (lat, lon) => [lat, lon];
+  // Details for the ground round the Blue Trail (38.55, -78.3): woods, water, a road and a parking lot.
+  const detail = (box) => ({
+    ...emptyPark(box),
+    areas: [
+      { k: 'wood', rings: [[g(38.55, -78.3), g(38.56, -78.3), g(38.56, -78.29)]] },
+      { k: 'water', rings: [[g(38.555, -78.298), g(38.556, -78.298), g(38.556, -78.297)]] },
+    ],
+    roads: [{ k: 'minor', name: 'Mill Road', line: [g(38.55, -78.31), g(38.57, -78.31)] }],
+    places: [{ k: 'parking', lat: 38.551, lon: -78.301, name: '' }],
+  });
+  const withDetail = async (box) => detail(box);
+  // Three paths side by side, a couple of hundred metres apart, so all of them are in the picture.
+  const NEAR = {
+    maps: OSM.maps,
+    routes: { [BLUE]: pathLine(38.55, -78.3, 1.1), [RED]: pathLine(38.552, -78.298, 2.3), [GREEN]: pathLine(38.554, -78.296, 0.7) },
+  };
+  const scaleText = (utils) => utils.UNSAFE_getAllByType(SvgText).map((t) => t.props.children).find((c) => /^[\d.]+ (ft|mi|m|km)$/.test(String(c)));
+  // The style of the nearest parent that has a height: the box the route map sits in.
+  const heightAbove = (node) => {
+    for (let n = node.parent; n; n = n.parent) {
+      const style = StyleSheet.flatten(n.props && n.props.style);
+      if (style && style.height !== undefined) return style;
+    }
+    return {};
+  };
+  const retries = () => Service.fetchParkFeatures.mock.calls.filter((c) => c[1] && c[1].fresh === true).length;
+
+  it('is what the route shows to begin with, with its key under it, and no native map', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    expect(utils.getByText('Trail Route')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-key')).toBeTruthy();
+    expect(utils.queryByTestId('trail-route-map')).toBeNull();
+    expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(0);
+    expect(global.__mapMounts).toBe(0);
+  });
+
+  it('is as tall as the route map was made for it, so the page does not jump when the picture is switched', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    const style = heightAbove(utils.getByTestId('trail-park-map'));
+    expect(style.height).toBe(300);
+    expect(style.overflow).toBe('hidden');
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-map-layer')); });
+    expect(heightAbove(utils.getByTestId('trail-route-map')).height).toBe(300);
+  });
+
+  it('numbers the paths as "Choose a Path" lists them, and the key says which is chosen, with how long each is', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    expect(within(utils.getByTestId('trail-park-key-1')).getByText('Blue Trail')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-1')).getByText('1.1 km')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-2')).getByText('Red Trail')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-2')).getByText('2.3 km')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-3')).getByText('Green Trail')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-key-1').props.accessibilityState).toEqual({ selected: true });
+    expect(utils.getByTestId('trail-park-key-3').props.accessibilityState).toEqual({ selected: false });
+  });
+
+  it('shows lengths in miles, and the scale bar too, when Settings say so', async () => {
+    useSettingsStore.setState({ units: 'imperial' });
+    const utils = await open(placesTrail(), { osm: OSM });
+    expect(within(utils.getByTestId('trail-park-key-2')).getByText('1.4 mi')).toBeTruthy();
+    expect(scaleText(utils)).toMatch(/(ft|mi)$/);
+    utils.unmount();
+    useSettingsStore.setState({ units: 'metric' });
+    const metric = await open(placesTrail(), { osm: OSM });
+    expect(within(metric.getByTestId('trail-park-key-2')).getByText('2.3 km')).toBeTruthy();
+    expect(scaleText(metric)).toMatch(/ (m|km)$/);
+  });
+
+  it('chooses a path when its line on the map is pressed', async () => {
+    const utils = await open(placesTrail(), { osm: NEAR });
+    const tappable = utils.UNSAFE_getAllByType(SvgPolyline).filter((p) => typeof p.props.onPress === 'function');
+    expect(tappable).toHaveLength(2); // the two that are not chosen
+    await act(async () => { tappable[0].props.onPress(); });
+    expect(utils.getByTestId('trail-path-' + RED).props.accessibilityState).toEqual({ selected: true });
+    expect(utils.getByText('2.3 km route')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-key-2').props.accessibilityState).toEqual({ selected: true });
+    expect(utils.getByTestId('trail-park-key-1').props.accessibilityState).toEqual({ selected: false });
+  });
+
+  it('chooses a path when its row in the key is pressed', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-park-key-3')); });
+    expect(utils.getByText('0.7 km route')).toBeTruthy();
+    expect(utils.getByTestId('trail-path-' + GREEN).props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it('asks for the land, water and roads of the ground the picture shows, once, with the route inside', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    await settle();
+    expect(Service.fetchParkFeatures).toHaveBeenCalledTimes(1);
+    const [box, options] = Service.fetchParkFeatures.mock.calls[0];
+    expect(options).toEqual({ fresh: false });
+    OSM.routes[BLUE].coordinates.forEach((p) => {
+      expect(p.latitude).toBeGreaterThan(box.south);
+      expect(p.latitude).toBeLessThan(box.north);
+      expect(p.longitude).toBeGreaterThan(box.west);
+      expect(p.longitude).toBeLessThan(box.east);
+    });
+    expect(box.north - box.south).toBeLessThanOrEqual(PARK_MAX_SPAN_DEG + 1e-9);
+    expect(utils.queryByTestId('trail-park-error')).toBeNull();
+  });
+
+  it('draws the land, water, road and parking that come back, and names them in the key', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: withDetail });
+    await settle();
+    const ground = utils.UNSAFE_getAllByType(SvgPath).filter((p) => p.props.fillRule === 'evenodd');
+    expect(ground).toHaveLength(2);
+    ['Woods', 'Water', 'Parking'].forEach((name) => expect(key(utils).getByText(name)).toBeTruthy());
+    expect(utils.UNSAFE_getAllByType(SvgText).map((t) => t.props.children)).toEqual(expect.arrayContaining(['P']));
+  });
+
+  it('draws the trails on plain paper while the details are on their way, and says nothing about them', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: 'pending' });
+    await settle();
+    expect(utils.UNSAFE_queryAllByType(SvgPath).filter((p) => p.props.fillRule === 'evenodd')).toHaveLength(0);
+    expect(utils.getByTestId('trail-park-key-1')).toBeTruthy();
+    expect(utils.queryByTestId('trail-park-error')).toBeNull();
+    expect(utils.queryByTestId('trail-park-key-things')).toBeNull();
+  });
+
+  it('says the land, water and roads could not load, and why, and still shows the trails', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: Object.assign(new Error('x'), { details: 'ovp.dresel.systems no answer in 20 s' }) });
+    await settle();
+    expect(utils.getByText('The land, water and roads could not load, so the map shows the trails only.')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-details').props.children).toBe('Details: ovp.dresel.systems no answer in 20 s');
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-key-1')).toBeTruthy();
+  });
+
+  it('says so without details when the failure has none', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: new Error('boom') });
+    await settle();
+    expect(utils.getByTestId('trail-park-error')).toBeTruthy();
+    expect(utils.queryByTestId('trail-park-details')).toBeNull();
+  });
+
+  it('asks the servers afresh when "Try again" is pressed, and takes the note away when they answer', async () => {
+    let asked = 0;
+    const utils = await open(placesTrail(), {
+      osm: OSM,
+      park: async (box) => { asked += 1; if (asked === 1) throw Object.assign(new Error('x'), { details: 'no connection' }); return detail(box); },
+    });
+    await settle();
+    expect(utils.getByTestId('trail-park-error')).toBeTruthy();
+    expect(retries()).toBe(0);
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-park-retry')); });
+    await settle();
+    expect(Service.fetchParkFeatures).toHaveBeenCalledTimes(2);
+    expect(Service.fetchParkFeatures.mock.calls[1][1]).toEqual({ fresh: true });
+    expect(utils.queryByTestId('trail-park-error')).toBeNull();
+    expect(key(utils).getByText('Woods')).toBeTruthy();
+  });
+
+  it('asks for nothing when the ground is too wide for the details, and shows the trails alone', async () => {
+    const wide = { coordinates: [{ latitude: 38.3, longitude: -78.3 }, { latitude: 38.9, longitude: -78.1 }], distanceKm: 70, elevationGainM: null, elevationProfile: null };
+    const utils = await open(trail(), { route: wide });
+    await settle();
+    expect(Service.fetchParkFeatures).not.toHaveBeenCalled();
+    expect(utils.getByTestId('trail-park-map')).toBeTruthy();
+    expect(utils.queryByTestId('trail-park-error')).toBeNull();
+  });
+
+  it('uses the details kept on the phone when they cover the picture, and asks no one', async () => {
+    const box = { south: 38, west: -79, north: 39, east: -77.5 };
+    const record = kept({ park: { ...detail(box), box } });
+    const utils = await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
+    await settle();
+    expect(Service.fetchParkFeatures).not.toHaveBeenCalled();
+    expect(key(utils).getByText('Woods')).toBeTruthy();
+    expect(key(utils).getByText('Parking')).toBeTruthy();
+    expect(utils.getByText('Saved on this phone, so it works without a signal.')).toBeTruthy();
+  });
+
+  it('asks again when the kept details hold nothing, which may have been a mistake', async () => {
+    const box = { south: 38, west: -79, north: 39, east: -77.5 };
+    const record = kept({ park: emptyPark(box) });
+    await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
+    await settle();
+    expect(Service.fetchParkFeatures).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the other paths kept on the phone, numbered and tappable, when there is no signal', async () => {
+    const shifted = ROUTE.coordinates.map((p) => ({ ...p, longitude: p.longitude + 0.002 }));
+    const record = kept({ maps: [{ id: 11, name: 'Main loop' }, { id: 12, name: 'Short cut' }], routes: { 11: ROUTE, 12: { ...ROUTE, distanceKm: 7.1, coordinates: shifted } } });
+    const utils = await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
+    expect(within(utils.getByTestId('trail-park-key-1')).getByText('Main loop')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-2')).getByText('Short cut')).toBeTruthy();
+    expect(within(utils.getByTestId('trail-park-key-2')).getByText('7.1 km')).toBeTruthy();
+    expect(utils.UNSAFE_getAllByType(SvgPolyline).filter((p) => typeof p.props.onPress === 'function')).toHaveLength(1);
+  });
+
+  it('keeps the details with a saved trail', async () => {
+    await open(placesTrail(), { osm: OSM, saved: true, park: withDetail });
+    await settle();
+    const withPark = keepCalls().filter((c) => c.park);
+    expect(withPark.length).toBeGreaterThan(0);
+    const last = withPark[withPark.length - 1];
+    expect(last.pinned).toBe(true);
+    expect(last.park.places).toEqual([{ k: 'parking', lat: 38.551, lon: -78.301, name: '' }]);
+    expect(last.park.areas.map((a) => a.k)).toEqual(['wood', 'water']);
+    expect(boxContains(last.park.box, parkBox({ south: 38.55, west: -78.3, north: 38.56, east: -78.29 }))).toBe(true);
+  });
+
+  it('keeps the details with the trail at the moment it is saved, if they are already here', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: withDetail });
+    await settle();
+    global.__offline.keepTrail.mockClear();
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-save-button')); });
+    expect(keepCalls()[0].park.places).toHaveLength(1);
+    expect(keepCalls()[0].pinned).toBe(true);
+  });
+
+  it('keeps no details for a trail that is only started, which the hike screen does not draw', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: withDetail });
+    await settle();
+    global.__offline.keepTrail.mockClear();
+    fireEvent.press(utils.getByText('Start Hike'));
+    expect(keepCalls()[0]).not.toHaveProperty('park');
+  });
+
+  it('keeps no details when none arrived, and nothing breaks for that', async () => {
+    await open(placesTrail(), { osm: OSM, saved: true, park: new Error('boom') });
+    await settle();
+    expect(keepCalls().length).toBeGreaterThan(0);
+    keepCalls().forEach((c) => expect(c.park).toBeUndefined());
+  });
+
+  it('keeps no details when the answer was "nothing here", so the next visit asks again', async () => {
+    await open(placesTrail(), { osm: OSM, saved: true }); // the default answer: an area with nothing in it
+    await settle();
+    expect(keepCalls().length).toBeGreaterThan(0);
+    keepCalls().forEach((c) => expect(c.park).toBeUndefined());
+  });
+
+  it('shows neither the key nor the note on the satellite picture, and brings them back with the map', async () => {
+    const utils = await open(placesTrail(), { osm: OSM, park: new Error('boom') });
+    await settle();
+    expect(utils.getByTestId('trail-park-error')).toBeTruthy();
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-map-layer')); });
+    expect(utils.queryByTestId('trail-park-key')).toBeNull();
+    expect(utils.queryByTestId('trail-park-error')).toBeNull();
+    expect(utils.getByTestId('trail-route-map')).toBeTruthy();
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-map-layer')); });
+    expect(utils.getByTestId('trail-park-key')).toBeTruthy();
+    expect(utils.getByTestId('trail-park-error')).toBeTruthy();
+  });
+
+  it('has the OpenStreetMap credit, since the land and roads are from it too', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    expect(utils.getByTestId('trail-osm-credit')).toBeTruthy();
   });
 });

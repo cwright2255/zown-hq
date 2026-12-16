@@ -14,8 +14,10 @@ const tenth = (n) => Math.round(n * 10) / 10;
  * @param options width/height of the picture, margin round the edge, and
  *                minSpanDeg: the smallest area shown, in degrees, so a single
  *                point (the start of a hike) is not blown up to fill the picture
- * @returns {{ width, height, project(point), line(points) } | null}
- *          null when there is nothing to draw
+ * @returns {{ width, height, project(point), line(points), bounds, metresPerPx } | null}
+ *          null when there is nothing to draw. `bounds` is the ground the picture
+ *          shows ({ south, west, north, east }, edge to edge), and `metresPerPx`
+ *          how much ground a pixel covers, for a scale bar.
  */
 export function sketchFrame(points, { width = 300, height = 200, margin = 18, minSpanDeg = 0.004 } = {}) {
   const pts = Array.isArray(points) ? points.filter(valid) : [];
@@ -46,5 +48,12 @@ export function sketchFrame(points, { width = 300, height = 200, margin = 18, mi
     })
     .join(' ');
 
-  return { width, height, project, line };
+  // The ground in view, edge to edge: the picture's corners put back into degrees.
+  const lonAt = (x) => (cx + (x - width / 2) / scale) / kx;
+  const latAt = (y) => -(cy + (y - height / 2) / scale);
+  const bounds = { south: latAt(height), west: lonAt(0), north: latAt(0), east: lonAt(width) };
+  // A degree of latitude is about 111.32 km everywhere; the picture is drawn at `scale` pixels per degree of latitude.
+  const metresPerPx = 111320 / scale;
+
+  return { width, height, project, line, bounds, metresPerPx };
 }

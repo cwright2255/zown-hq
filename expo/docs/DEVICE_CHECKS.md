@@ -3692,3 +3692,50 @@ Close and open the app twice.
 - **It has not been looked at on a phone.** The tests check where the buttons are placed (below the notch, one row, both on screen, not inside the scrolling part), not how they look. If the circles look heavy over a bright photo, say so and I will change the shade.
 - **The "Start Hike" and "Get Directions" bar at the bottom of the page still overlaps the last card.** That is a separate issue.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Park-style trail map on the trail page (16 December 2026)
+
+The "Trail Route" picture on a trail's page was a dark map with one dashed line. It is now drawn like the printed map at a park entrance, in black, white and grey: the land in light greys (woods a little darker, water darker still), roads white with a grey edge, the park boundary dashed, parking and other places as small letters in boxes, a scale bar and a north arrow. The trails are numbered, since colour cannot tell them apart, with a key under the map.
+
+**What it does**
+
+- **The map is a flat picture drawn on the phone** (not Apple Maps), so it also works with no signal. It shows the trail you have chosen as a heavy black line, and the other paths near it as thinner dark lines, each in its own style (solid, dashed, dotted, dash-dot) with a number in a black circle.
+- **The key under the map** lists each number, a sample of its line, its name and its length (km or miles, as in Settings), and says which one is chosen. Below that it lists the kinds of land, the places and the park boundary that are drawn. Press a row, or press a line on the map, to choose that path; the rest of the page (distance, elevation, "Choose a Path") follows it.
+- **The land, water and roads come from OpenStreetMap**, asked for after the trails are drawn. Until they arrive (or if they never do) the map shows the trails on plain white paper with the key, scale and north arrow, so it is never empty. When they arrive they fill in behind the trails.
+- **If they cannot be loaded**, a note under the map says "The land, water and roads could not load, so the map shows the trails only.", with a Details line that says which server gave what answer, and a "Try again" button.
+- **Saving a trail keeps these details on the phone**, so a saved trail's map looks the same with no signal. Trails saved before this update keep a trails-only map until they are opened once with a signal and saved again.
+- **The satellite button (top right of the map) still works.** It swaps to the Apple satellite map, as before. The key and the note are shown only with the grey map.
+- **The picture is taller (300 instead of 220)**, so the details can be read.
+- **The hike screen is not changed.** It keeps the plain trail sketch.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Park-style trail map on the trail page"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail that is in a park with named paths: the map is grey and white with numbered black circles on the lines, a north arrow at the top left, a scale bar at the bottom left, and the key under it.
+- [ ] After a few seconds the land fills in (greys), water appears darker, roads appear with their names, and parking shows as a black square with a P. The boundary of the park, if the park has one, is a dashed black line.
+- [ ] Press a thin line on the map: the thick black line moves to it, its row in the key is marked chosen, and the distance and elevation on the page change.
+- [ ] Press a row in the key: the same thing.
+- [ ] The satellite button swaps to the satellite map and back; the key disappears with the satellite map and returns with the grey one.
+- [ ] Switch Settings between kilometres and miles: the lengths in the key and the scale bar follow.
+- [ ] Save the trail, turn on airplane mode, close the app and open the trail from your saved trails: the grey map, with its land and roads, is still there.
+- [ ] With no signal, open a trail you have not saved: the "could not load" note appears, with Details and "Try again"; the trails are still drawn.
+- [ ] Open a long trail (tens of kilometres across): the trails are drawn on plain paper, with no land or roads and no error note.
+- [ ] On a smaller phone: the key is readable and nothing in it runs off the screen.
+
+**Things this does not do**
+
+- **It has not been tried on a phone, and the new land, water and roads request has not been tried against the real servers.** The servers that hold the OpenStreetMap data cannot be reached from where this was built, so the question we ask them was checked only against made-up answers. If it is worded in a way the servers do not accept, the map shows the trails only and the Details line says so; that is the first thing to look for. The look was checked only on a made-up park drawn on a computer, not on the real component or a real park.
+- **It will not look like the printed map with real parks everywhere.** A park shows only what OpenStreetMap has for it: some have named paths, parking and a boundary, many have only some of that. Trail numbers are in the order of "Choose a Path", not the park's own numbering.
+- **Colours cannot tell the paths apart**, so the key and the line styles do. More than twelve paths nearby are drawn but only twelve get a number.
+- **Very long trails** (more than about 13 km across) are drawn without the land and roads, to keep the request small.
+- **Free servers can be slow.** The land, water and roads can take up to 20 seconds and may fail at busy times; the same fix as for the paths applies (a function of ours in front of the data, or a paid service). That is a separate piece of work.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched. Trails saved after this update keep an extra piece of data on the phone that older versions simply ignore.
