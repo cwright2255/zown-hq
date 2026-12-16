@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import EdgePieces from '@/components/EdgePieces';
 import { DEMO_BACKDROP_COLOR, DEMO_EDGE_BLUR, edgeExtensions } from '@/lib/demoBackdrop';
 
 // The ground under the exercise clip in the video box of the workout screen. The clip is drawn over this, whole and centered (never zoomed), and
@@ -25,25 +26,11 @@ export default function DemoBackdrop({ imageUrl, clipSize }) {
         setBox((was) => (was && was.width === width && was.height === height ? was : { width, height }));
       }}
     >
-      {pieces.map(({ side, frame, image, scale }) => (
-        <View key={side} testID={`demo-backdrop-${side}`} style={[styles.piece, frame]}>
-          <Image
-            testID={`demo-backdrop-picture-${side}`}
-            source={{ uri: imageUrl }}
-            style={[styles.picture, image, { transform: [scale] }]}
-            resizeMode="stretch"
-            blurRadius={DEMO_EDGE_BLUR}
-            accessible={false}
-            onError={() => setFailed(true)}
-          />
-        </View>
-      ))}
+      <EdgePieces pieces={pieces} uri={imageUrl} blur={DEMO_EDGE_BLUR} idPrefix="demo-backdrop" onError={() => setFailed(true)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   ground: { ...StyleSheet.absoluteFillObject, backgroundColor: DEMO_BACKDROP_COLOR },
-  piece: { position: 'absolute', overflow: 'hidden' },
-  picture: { position: 'absolute' },
 });

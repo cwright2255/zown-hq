@@ -1,9 +1,10 @@
 // lib/demoBackdrop.js
 //
-// What fills the video box of the workout screen (app/workout/active.jsx) beside the clip. The clip is shown whole and centered (it is never zoomed
-// or cropped), and the space left beside it is made by extending the clip's own studio outward, the way a background is extended in a photo editor:
-// the outermost sliver of the clip's picture along the edge is stretched out to the edge of the box. The studio's colour and its gradient then carry
-// straight on from the clip's edge, so there is no join to see (components/DemoBackdrop.jsx draws it). A flat light grey is under it, shown until
+// What fills the video box of the workout screen (app/workout/active.jsx) beside the clip, and the cards and rows that show an exercise's picture
+// (components/ThumbImage.jsx). The clip or picture is shown whole and centered (it is never zoomed or cropped), and the space left beside it is made by
+// extending its own studio outward, the way a background is extended in a photo editor: the outermost sliver of the picture along the edge is
+// stretched out to the edge of the box. The studio's colour and its gradient then carry straight on from the edge, so there is no join to see
+// (components/EdgePieces.jsx draws it; components/DemoBackdrop.jsx and components/ThumbImage.jsx use it). A flat light grey is under it, shown until
 // the picture and the clip's size are known, or when the exercise has no picture. The grey is the middle of the backdrop of YMove's studio clips
 // (measured from a recording of the screen: near white at the top of a frame, a little darker toward the bottom, a faint pink in the grey).
 export const DEMO_BACKDROP_COLOR = '#EDE9EB';
@@ -13,6 +14,9 @@ export const DEMO_EDGE_SLICE = 0.02;
 
 /** A small blur on the stretched sliver, so a mark or a letter right at the edge of the clip is smoothed instead of drawn as a streak. */
 export const DEMO_EDGE_BLUR = 8;
+
+/** The same for an exercise's small picture in a card (components/ThumbImage.jsx), where the picture itself is small, so the blur is smaller. */
+export const THUMB_EDGE_BLUR = 3;
 
 /** Less than this much space beside the clip (in points) is not worth drawing. */
 const MIN_GAP = 0.5;

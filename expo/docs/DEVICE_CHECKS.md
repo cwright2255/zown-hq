@@ -3338,7 +3338,7 @@ Close and open the app twice.
 **Checking it on the phone**
 
 - [ ] Start a workout with Burpee or Jump Squat. The model is whole, head to feet, exactly as big as before: nothing is zoomed in.
-- [ ] Beside the clip the studio carries on to the sides of the box: no hard edge, no block of a different colour, no line where the clip ends. The shading toward the sides of the studio goes on the same way.
+- [ ] Beside the clip there is no dark bar and no zoom. How well the sides match the clip's own studio depends on the picture YMove sends with the clip; see "Things this does not do" below.
 - [ ] Open a clip where the person or the mat touches the left or the right edge of the clip. A dark band that runs out sideways from it is expected there (the mat or the leg carried on); tell me which exercise if it looks wrong.
 - [ ] Go to the next exercise and back: the sides are there at once, not grey for a moment first (a brief grey while a clip loads is fine).
 - [ ] A clip that is wider than the box has the studio above and below it, not at the sides.
@@ -3348,6 +3348,40 @@ Close and open the app twice.
 **Things this does not do**
 
 - **It has not been looked at on a phone.** I tested the idea on frames from your recordings (the sides carried on cleanly where the studio was clean, with a faint smear where a "TRIAL" letter touched the edge, which the Pro plan removes), and the tests check the maths of where each piece goes. How it looks on each real clip is the phone check above.
-- **It assumes the clip's picture is the same shot as the clip.** If a picture is framed differently from its clip, the sides can differ a little in tone from the clip's edge.
+- **The sides are made from the picture YMove sends with the clip, and on your recording that picture is brighter than the video** (a near-white studio against the video's pinkish grey), so there is a change of tone where the clip ends. The sides carry on the picture's studio, not the video's. Matching the video exactly needs a frame taken from the video itself, which needs a native module, so a new build and not an update; it is worth adding to the next build.
 - **The blur is a setting I chose** (`DEMO_EDGE_BLUR`, 8). iPhone and Android do not blur by exactly the same amount, so one may look a touch softer than the other.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Exercise pictures: the whole picture, with its studio carried on beside it (16 December 2026)
+
+What it is: an exercise's picture in a card, tile or row (the Next Moves cards on the workout screen, the tiles in My Workouts, Training Program, Community Workouts and Stretch & Mobility, the exercise rows and the big picture at the top of a workout's page) used to be zoomed in to fill its box, so a tall picture lost the head and the feet. It now shows whole, fitted and centered, and the picture's own studio is carried on out to the edge of the box, the same way as beside the clip in the video box, so there is no grey bar. The extension is made from the same picture, so it joins it exactly.
+
+- **Where:** `components/ThumbImage.jsx` (the one component every exercise picture goes through), `components/EdgePieces.jsx` (draws the pieces, shared with the video box), and the small blur in `lib/demoBackdrop.js`. It uses the same picture the app already loads, so **no function change and no deploy is needed.**
+- **What is not changed:** which picture is chosen, the grey box and its icon when there is no picture or it cannot load, the play button over the Next Moves cards, and the sizes of the boxes.
+
+**Publishing it**
+
+From `expo/`:
+
+```
+eas update --branch main --environment production --message "Whole exercise pictures with the studio carried on"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a workout. In Next Moves, a tall picture (Bodyweight Squat) shows the whole person, head to feet, with the studio carried on to the sides of the card: no grey bar, no hard line where the picture ends.
+- [ ] A wide picture (Plank, Knee Push-Up) shows whole too, with the studio carried on above and below it.
+- [ ] The play button is still on the picture, and the name and the set are still under the card.
+- [ ] In My Workouts and the other rows of tiles, and in a workout's exercise list, the pictures show whole the same way. An exercise with no picture still shows its grey box and icon.
+- [ ] The big picture at the top of a workout's page shows whole, with the studio carried on around it.
+- [ ] A picture that cannot load (turn off the connection before opening a screen) shows the grey box and its icon, not a blank.
+
+**Things this does not do**
+
+- **It has not been looked at on a phone.** The tests check where each piece goes and that the whole picture shows; how it looks on each real picture is the check above.
+- **The person is smaller in a card than before**, because the whole picture now fits instead of being zoomed in. That is the point, but it is a change you will see.
+- **A mat or a limb that touches the edge of a picture is carried on sideways too**, as a dark band running out to the edge of the box. If one looks wrong, tell me which exercise.
+- **The big picture at the top of a workout's page changes too**, because it goes through the same component. If you want it left zoomed in, say so and I will make it the one place that is.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

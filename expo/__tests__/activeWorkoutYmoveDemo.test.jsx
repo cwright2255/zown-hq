@@ -377,7 +377,7 @@ describe('the Next Moves cards', () => {
     expect(screen.getAllByText('Lateral Raise').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Set 1').length).toBeGreaterThan(0);
     // the card's box holds the picture first and the play button after it, so the button is drawn over it
-    const photo = screen.getAllByTestId('next-card-photo-e3')[0];
+    const photo = screen.getAllByTestId('next-card-photo-e3-box')[0];
     let box = photo.parent;
     while (box && !(box.children.length > 1)) box = box.parent;
     const order = box.children.map((c) => (typeof c === 'string' ? 'text' : (c.props?.testID || 'other')));
