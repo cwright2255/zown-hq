@@ -640,7 +640,7 @@ describe('paths from OpenStreetMap', () => {
   it('asks for the paths around the trail point, and not the trail service, for a trail it has nothing on', async () => {
     await open(placesTrail(), { osm: OSM });
     expect(Service.fetchOsmPaths).toHaveBeenCalledTimes(1);
-    expect(Service.fetchOsmPaths).toHaveBeenCalledWith({ latitude: 38.55, longitude: -78.3 });
+    expect(Service.fetchOsmPaths).toHaveBeenCalledWith({ latitude: 38.55, longitude: -78.3, name: 'Old Rag Loop', fresh: false });
     expect(Service.getTrailMaps).not.toHaveBeenCalled();
   });
 
@@ -877,14 +877,47 @@ describe('when no paths show', () => {
     expect(utils.getByText('Choose a Path')).toBeTruthy();
   });
 
-  it('says there are no marked paths when OpenStreetMap has none, with no retry button', async () => {
+  it('says there are no marked paths when OpenStreetMap has none, and offers to search again', async () => {
     const utils = await open(placesTrail());
     expect(utils.getByText('Trail Paths')).toBeTruthy();
     expect(utils.getByText('No marked paths found near this trailhead.')).toBeTruthy();
-    expect(utils.queryByTestId('trail-paths-retry')).toBeNull();
+    expect(utils.getByText('Search again')).toBeTruthy();
     expect(utils.queryByText('Choose a Path')).toBeNull();
     expect(utils.queryByText('Trail Route')).toBeNull();
     expect(utils.getByText('Start Hike')).toBeTruthy(); // the page still works
+  });
+
+  it('searches again, past what was kept, when asked after finding nothing', async () => {
+    const utils = await open(placesTrail());
+    expect(Service.fetchOsmPaths).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: false }));
+    Service.fetchOsmPaths.mockReset();
+    Service.fetchOsmPaths.mockResolvedValue(OSM);
+    await act(async () => { fireEvent.press(utils.getByTestId('trail-paths-retry')); });
+    await settle();
+    expect(Service.fetchOsmPaths).toHaveBeenCalledTimes(1);
+    expect(Service.fetchOsmPaths).toHaveBeenCalledWith({ latitude: 38.55, longitude: -78.3, name: 'Old Rag Loop', fresh: true });
+    expect(utils.queryByText('No marked paths found near this trailhead.')).toBeNull();
+    expect(utils.queryByTestId('trail-paths-retry')).toBeNull();
+    expect(utils.getByText('Choose a Path')).toBeTruthy();
+  });
+
+  it('has no search-again button for a trail with no point on the map', async () => {
+    const utils = await open(placesTrail({ latitude: undefined, longitude: undefined }));
+    expect(utils.getByText('No marked paths found near this trailhead.')).toBeTruthy();
+    expect(utils.queryByTestId('trail-paths-retry')).toBeNull();
+  });
+
+  it('says so when nothing is marked at the trailhead and the nearest paths are shown instead', async () => {
+    const utils = await open(placesTrail(), { osm: { ...OSM, widened: true } });
+    const note = utils.getByTestId('trail-paths-widened');
+    expect(allText(utils)).toContain('Nothing is marked right at the trailhead');
+    expect(note.props.children).toMatch(/within 6\.0 km\.$/);
+    expect(utils.getByText('Choose a Path')).toBeTruthy();
+  });
+
+  it('says nothing about widening when the paths were at the trailhead', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    expect(utils.queryByTestId('trail-paths-widened')).toBeNull();
   });
 
   it('says so when the paths could not be loaded, and tries again when asked', async () => {
@@ -913,7 +946,7 @@ describe('when no paths show', () => {
 
   it('asks for the paths with the trail point as numbers when the trail service sent it as text', async () => {
     await open(placesTrail({ latitude: '38.55', longitude: ' -78.3 ' }), { osm: OSM });
-    expect(Service.fetchOsmPaths).toHaveBeenCalledWith({ latitude: 38.55, longitude: -78.3 });
+    expect(Service.fetchOsmPaths).toHaveBeenCalledWith({ latitude: 38.55, longitude: -78.3, name: 'Old Rag Loop', fresh: false });
   });
 
   it.each([

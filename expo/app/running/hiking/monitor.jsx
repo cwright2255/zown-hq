@@ -158,6 +158,7 @@ export default function HikeWeatherMonitorScreen() {
   const spot = trailPoint(trail);
   const spotLat = spot ? spot.latitude : null;
   const spotLon = spot ? spot.longitude : null;
+  const spotName = trail && typeof trail.name === 'string' ? trail.name : '';
 
   const pollIntervalRef = useRef(null);
   const endedRef = useRef(false);
@@ -286,7 +287,8 @@ export default function HikeWeatherMonitorScreen() {
     }
     let cancelled = false;
     setNearby((n) => ({ ...n, status: 'loading' }));
-    fetchOsmPaths({ latitude: spotLat, longitude: spotLon })
+    // The trail's name is part of the question (so the paths named like it come first, and the trail page's answer is reused).
+    fetchOsmPaths({ latitude: spotLat, longitude: spotLon, name: spotName, fresh: nearbyTry > 0 })
       .then((found) => {
         if (!cancelled) setNearby({ status: 'done', maps: found.maps, routes: found.routes });
       })
@@ -294,7 +296,7 @@ export default function HikeWeatherMonitorScreen() {
         if (!cancelled) setNearby({ status: 'error', maps: [], routes: {} });
       });
     return () => { cancelled = true; };
-  }, [needNearby, spotLat, spotLon, nearbyTry]);
+  }, [needNearby, spotLat, spotLon, spotName, nearbyTry]);
 
   useEffect(() => {
     let cancelled = false;

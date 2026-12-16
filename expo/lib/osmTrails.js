@@ -11,6 +11,11 @@
 // OpenStreetMap stores a trail as many short pieces ("ways") that share end
 // points, so the pieces with the same name are joined end to end into one line.
 // Where a named trail is in two separate parts, each part is a path of its own.
+//
+// Which paths are offered, and in what order: the ones named like the trail first, then
+// by how near the trail's point they come (in steps of 150 m, the longer first within a step).
+// A trail that runs on past the search circle is finished with a second, small question
+// (buildExtensionQuery) that asks for the rest of each of those trails by name.
 
 import { distanceM } from './gpsFilter';
 import { thin } from './offlineTrails';
@@ -19,6 +24,19 @@ import { thin } from './offlineTrails';
 export const OSM_PATH_PREFIX = 'osm-way-';
 /** How far from the trail's point to look for paths, in metres. */
 export const OSM_RADIUS_M = 2000;
+/** When nothing is that near, how far to look instead. */
+export const OSM_WIDE_RADIUS_M = 6000;
+/** How far to look for the rest of a trail that was found, by its name. */
+export const OSM_EXTEND_RADIUS_M = 10000;
+// Within a step this long, how near a path comes to the trail's point is not worth telling apart, so the longer one first.
+const NEAR_STEP_M = 150;
+// Overpass settings: a query is given 15 seconds and 16 MiB. Asking for less than the server's defaults (3 minutes and
+// 512 MiB) is how a busy public server decides to take a question at all.
+const OVERPASS_SETTINGS = '[out:json][timeout:15][maxsize:16777216];';
+const WAY_FILTERS = '["highway"~"^(path|footway|track|bridleway)$"]'
+  + '["access"!~"^(private|no)$"]'
+  + '["foot"!~"^(no|private)$"]'
+  + '["footway"!~"^(sidewalk|crossing|access_aisle)$"]';
 /** The most paths offered for one trail. */
 export const MAX_OSM_PATHS = 8;
 /** Pieces shorter than this in total are side links and parking-lot paths, not trails. */
@@ -59,7 +77,7 @@ export function buildOverpassQuery(latitude, longitude, radiusM = OSM_RADIUS_M) 
   const lon = Number(longitude).toFixed(6);
   const radius = Math.max(1, Math.round(radiusM));
   return (
-    '[out:json][timeout:25];'
+    OVERPASS_SETTINGS
     + `way(around:${radius},${lat},${lon})`
     + '["highway"~"^(path|footway|track|bridleway)$"]'
     + '["name"]'
@@ -68,6 +86,66 @@ export function buildOverpassQuery(latitude, longitude, radiusM = OSM_RADIUS_M) 
     + '["footway"!~"^(sidewalk|crossing|access_aisle)$"];'
     + 'out tags geom 800;'
   );
+}
+
+// A name as a quoted string in Overpass's language: the quote mark and the backslash are the only characters to escape.
+const qlString = (text) => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/**
+ * The second question, for trails that run on past the search circle: every way with one of these names within
+ * `radiusM` of the point, so the rest of each trail comes with it. null when there are no names to ask for.
+ */
+export function buildExtensionQuery(latitude, longitude, names, radiusM = OSM_EXTEND_RADIUS_M) {
+  const list = Array.from(new Set((Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n.trim() !== '').map((n) => n.trim())))
+    .slice(0, MAX_OSM_PATHS);
+  if (list.length === 0) return null;
+  const lat = Number(latitude).toFixed(6);
+  const lon = Number(longitude).toFixed(6);
+  const radius = Math.max(1, Math.round(radiusM));
+  const parts = list.map((n) => `way(around:${radius},${lat},${lon})["name"=${qlString(n)}]${WAY_FILTERS};`);
+  return `${OVERPASS_SETTINGS}(${parts.join('')});out tags geom 1600;`;
+}
+
+/** Two answers from Overpass as one, with a way that is in both kept once. */
+export function mergeAnswers(...answers) {
+  const seen = new Set();
+  const elements = [];
+  answers.forEach((a) => {
+    (a && Array.isArray(a.elements) ? a.elements : []).forEach((el) => {
+      if (!el) return;
+      const key = `${el.type}/${el.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      elements.push(el);
+    });
+  });
+  return { elements };
+}
+
+// Words that say "this is a path" and nothing of which one, so "Old Rag Loop" and "Old Rag Ridge Trail" are alike.
+const COMMON_WORDS = new Set([
+  'the', 'of', 'and', 'to', 'at', 'in', 'trail', 'trails', 'path', 'paths', 'loop', 'route', 'walk', 'way', 'hike', 'trailhead',
+  'park', 'nature', 'preserve', 'reserve', 'state', 'national', 'forest', 'area', 'recreation', 'trl', 'tr',
+]);
+
+/** The words of a name that tell one trail from another, lower case and without accents. */
+export function nameWords(name) {
+  if (typeof name !== 'string') return [];
+  const plain = typeof name.normalize === 'function' ? name.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : name;
+  return plain.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+    .filter((w) => w.length > 1 && !COMMON_WORDS.has(w));
+}
+
+/**
+ * Whether a path is named like the trail: they share two of the words that tell trails apart (one, when the trail's name
+ * has only one). "Old Rag Mountain" and "Old Rag Ridge Trail" share "old" and "rag".
+ */
+export function matchesTrailName(pathName, trailName) {
+  const wanted = new Set(nameWords(trailName));
+  if (wanted.size === 0) return false;
+  let shared = 0;
+  new Set(nameWords(pathName)).forEach((w) => { if (wanted.has(w)) shared += 1; });
+  return shared >= Math.min(2, wanted.size);
 }
 
 /** The way's points as { latitude, longitude }, or null when it has fewer than two usable ones. */
@@ -129,11 +207,16 @@ export function chainPieces(pieces, { toleranceM = JOIN_TOLERANCE_M } = {}) {
 }
 
 /**
- * Overpass's answer as paths, nearest to `origin` first:
- *   [{ id, name, route: { coordinates, distanceKm, elevationGainM, elevationProfile }, nearestM }]
+ * Overpass's answer as paths, the ones named like the trail first, then the nearest to `origin` (in steps of 150 m, the
+ * longer first within a step):
+ *   [{ id, name, osmName, route: { coordinates, distanceKm, elevationGainM, elevationProfile }, nearestM, matched }]
+ * `candidateRadiusM` keeps only the paths that come that close to `origin`: the answer to the second question holds
+ * the rest of each trail, and also trails of the same name elsewhere that are not this trail's.
  * OpenStreetMap has no heights, so the route has none. Anything unreadable gives [].
  */
-export function parseOverpassPaths(data, { origin, minKm = MIN_PATH_KM, max = MAX_OSM_PATHS } = {}) {
+export function parseOverpassPaths(data, {
+  origin, minKm = MIN_PATH_KM, max = MAX_OSM_PATHS, trailName = '', candidateRadiusM = Infinity,
+} = {}) {
   const elements = data && Array.isArray(data.elements) ? data.elements : [];
   const byName = new Map();
   elements.forEach((el) => {
@@ -154,11 +237,14 @@ export function parseOverpassPaths(data, { origin, minKm = MIN_PATH_KM, max = MA
       const nearestM = origin && isNum(origin.latitude) && isNum(origin.longitude)
         ? line.points.reduce((least, p) => Math.min(least, distanceM(origin, p)), Infinity)
         : 0;
-      found.push({ name, ids: line.ids, points: line.points, km, nearestM });
+      if (nearestM > candidateRadiusM) return;
+      found.push({ name, ids: line.ids, points: line.points, km, nearestM, matched: matchesTrailName(name, trailName) });
     });
   });
 
-  found.sort((a, b) => (a.nearestM - b.nearestM) || (b.km - a.km) || (Math.min(...a.ids) - Math.min(...b.ids)));
+  const step = (line) => Math.floor(line.nearestM / NEAR_STEP_M);
+  found.sort((a, b) => (Number(b.matched) - Number(a.matched))
+    || (step(a) - step(b)) || (b.km - a.km) || (a.nearestM - b.nearestM) || (Math.min(...a.ids) - Math.min(...b.ids)));
 
   // Two separate parts of one trail get "2", "3"... after the name so they can be told apart.
   const seen = {};
@@ -168,6 +254,7 @@ export function parseOverpassPaths(data, { origin, minKm = MIN_PATH_KM, max = MA
     return {
       id: osmPathId(Math.min(...line.ids)),
       name: seen[key] > 1 ? `${line.name} ${seen[key]}` : line.name,
+      osmName: line.name,
       route: {
         coordinates: thin(line.points, MAX_POINTS),
         distanceKm: Math.round(line.km * 100) / 100,
@@ -175,6 +262,7 @@ export function parseOverpassPaths(data, { origin, minKm = MIN_PATH_KM, max = MA
         elevationProfile: null,
       },
       nearestM: Math.round(line.nearestM),
+      matched: line.matched,
     };
   });
 }

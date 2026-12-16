@@ -56,22 +56,37 @@
 
 import { parseGpxToRoute } from '@/lib/parseGpx';
 import { callProxy } from '@/services/callProxy';
-import { buildOverpassQuery, isOsmPathId, parseOverpassPaths, splitPaths, OSM_RADIUS_M } from '@/lib/osmTrails';
+import {
+  buildOverpassQuery, buildExtensionQuery, mergeAnswers, isOsmPathId, parseOverpassPaths, splitPaths, nameWords,
+  OSM_RADIUS_M, OSM_WIDE_RADIUS_M,
+} from '@/lib/osmTrails';
 
 // OpenStreetMap's Overpass service: the named paths of a park, with their shape,
-// for the trail page's "Choose a Path". Free, no key. The second address is a
-// public mirror, asked when the first is busy (it says so with a 429 or 504).
+// for the trail page's "Choose a Path". Free, no key. These are the public servers
+// the OpenStreetMap wiki lists as open to anyone; the first is asked first, and the
+// second is asked as well when the first is slow, or at once when it fails. The
+// busiest of the public servers (overpass-api.de) has timed out and refused
+// questions for much of 2026, and says it is meant for the OpenStreetMap community
+// rather than for apps, so it is the second choice here, not the first.
 const OVERPASS_ENDPOINTS = [
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
 ];
-// A weak signal can leave a request hanging; after this long the next address is tried.
-const OVERPASS_TIMEOUT_MS = 20000;
+// A weak signal can leave a request hanging; after this long that request is given up on.
+const OVERPASS_TIMEOUT_MS = 12000;
+// If the first server has not answered in this long, the second is asked too, and whichever answers first is used.
+const OVERPASS_HEDGE_MS = 5000;
+// When every server refused at once (they say "busy" quickly), one more round is tried after this pause.
+const OVERPASS_RETRY_PAUSE_MS = 1500;
+// ...but only if the first round was quick: after a long wait the person is told, and can press Try again.
+const OVERPASS_RETRY_WITHIN_MS = 8000;
 // The paths around a point do not change from one visit to the next, so an answer
 // is reused for a while (opening the same trail again, coming back from the hike
 // screen): quicker for the person, and kinder to a free public service.
 const OSM_CACHE_MS = 15 * 60 * 1000;
-const osmCache = new Map(); // "lat,lon,radius" -> { at, found }
+// An answer of "no paths here" is kept only briefly: a busy or out-of-date server can give one by mistake.
+const OSM_EMPTY_CACHE_MS = 60 * 1000;
+const osmCache = new Map(); // "lat,lon,radius,name" -> { at, found }
 
 // Real fix, found from a screen-recording review: TrailAPI (the
 // separate, non-Google data source merged in below) was observed
@@ -364,8 +379,7 @@ export async function fetchRouteForMap(mapId) {
   }
 }
 
-async function askOverpass(url, query) {
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+async function askOverpass(url, query, controller) {
   const timer = controller ? setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS) : null;
   try {
     const res = await fetch(url, {
@@ -387,34 +401,116 @@ async function askOverpass(url, query) {
   }
 }
 
+// Asks the servers in turn: the next one is asked at once when one fails, and also when one is only slow, and the
+// first good answer is used (the requests still running are cancelled). Fails, with the last reason, when all fail.
+function askOverpassAnywhere(query) {
+  return new Promise((resolve, reject) => {
+    const controllers = [];
+    const timers = [];
+    let settled = false;
+    let started = 0;
+    let failures = 0;
+    let lastError = null;
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      timers.forEach(clearTimeout);
+      controllers.forEach((c) => c.abort());
+      settle(value);
+    };
+    const start = (i) => {
+      if (settled || started > i || i >= OVERPASS_ENDPOINTS.length) return;
+      started = i + 1;
+      const url = OVERPASS_ENDPOINTS[i];
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      if (controller) controllers.push(controller);
+      askOverpass(url, query, controller).then((data) => finish(resolve, data)).catch((e) => {
+        if (settled) return;
+        lastError = e;
+        failures += 1;
+        console.warn('[hikingService] Overpass request failed:', url, e?.message);
+        if (failures >= OVERPASS_ENDPOINTS.length) finish(reject, lastError);
+        else start(i + 1);
+      });
+      if (i + 1 < OVERPASS_ENDPOINTS.length) timers.push(setTimeout(() => start(i + 1), OVERPASS_HEDGE_MS));
+    };
+    start(0);
+  });
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// One question, with one more round when every server turned it down quickly.
+async function askOverpassWithRetry(query) {
+  const began = Date.now();
+  try {
+    return await askOverpassAnywhere(query);
+  } catch (e) {
+    if (Date.now() - began > OVERPASS_RETRY_WITHIN_MS) throw e;
+    await pause(OVERPASS_RETRY_PAUSE_MS);
+    return askOverpassAnywhere(query);
+  }
+}
+
 /**
  * The named paths of the park around a trail's point, from OpenStreetMap:
- * { maps: [{ id, name, distanceKm }], routes: { [id]: { coordinates, distanceKm, ... } } }.
+ * { maps: [{ id, name, distanceKm }], routes: { [id]: { coordinates, distanceKm, ... } }, widened? }.
  * Every path comes with its line, so choosing one needs no second request.
- * `maps` is empty when OpenStreetMap has no named paths there. Throws when no
- * address answers (no signal), so the page can say "could not load" rather than
- * "none found".
+ *   - Paths named like `name` (the trail's name) come first, then the nearest.
+ *   - When nothing is within `radiusM`, the search is widened to 6 km, and `widened` is true.
+ *   - A trail that runs on past the search circle is asked for again by name, so its line is the whole trail
+ *     (if that second question fails, the line found first stands).
+ * `maps` is empty when OpenStreetMap has no named paths there. Throws when no server answers
+ * (no signal), so the page can say "could not load" rather than "none found"; if an answer for the
+ * trail was kept from earlier, that is given instead, however old. `fresh` skips what was kept.
  */
-export async function fetchOsmPaths({ latitude, longitude, radiusM = OSM_RADIUS_M }) {
+export async function fetchOsmPaths({
+  latitude, longitude, radiusM = OSM_RADIUS_M, name = '', fresh = false,
+}) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return { maps: [], routes: {} };
   // About 10 m: two visits to one trail ask about the same point even if the last digit differs.
-  const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)},${Math.round(radiusM)}`;
+  const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)},${Math.round(radiusM)},${nameWords(name).join(' ')}`;
   const cached = osmCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < OSM_CACHE_MS) return cached.found;
-  const query = buildOverpassQuery(latitude, longitude, radiusM);
-  let lastError = null;
-  for (const url of OVERPASS_ENDPOINTS) {
-    try {
-      const data = await askOverpass(url, query);
-      const found = splitPaths(parseOverpassPaths(data, { origin: { latitude, longitude } }));
-      osmCache.set(cacheKey, { at: Date.now(), found });
-      return found;
-    } catch (e) {
-      lastError = e;
-      console.warn('[hikingService] Overpass request failed:', url, e?.message);
+  if (!fresh && cached && Date.now() - cached.at < (cached.found.maps.length > 0 ? OSM_CACHE_MS : OSM_EMPTY_CACHE_MS)) return cached.found;
+  const origin = { latitude, longitude };
+  const options = (candidateRadiusM) => ({ origin, trailName: name, candidateRadiusM });
+  try {
+    let data = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, radiusM));
+    let radius = radiusM;
+    let paths = parseOverpassPaths(data, options(radius));
+    let widened = false;
+    if (paths.length === 0 && radiusM < OSM_WIDE_RADIUS_M) {
+      try {
+        const wide = await askOverpassWithRetry(buildOverpassQuery(latitude, longitude, OSM_WIDE_RADIUS_M));
+        const widePaths = parseOverpassPaths(wide, options(OSM_WIDE_RADIUS_M));
+        if (widePaths.length > 0) {
+          data = wide;
+          radius = OSM_WIDE_RADIUS_M;
+          paths = widePaths;
+          widened = true;
+        }
+      } catch (e) {
+        console.warn('[hikingService] wider Overpass request failed:', e?.message);
+      }
     }
+    if (paths.length > 0) {
+      try {
+        const rest = buildExtensionQuery(latitude, longitude, paths.map((p) => p.osmName));
+        if (rest) paths = parseOverpassPaths(mergeAnswers(data, await askOverpassAnywhere(rest)), options(radius));
+      } catch (e) {
+        console.warn('[hikingService] could not ask for the rest of the trails:', e?.message);
+      }
+    }
+    const found = { ...splitPaths(paths), ...(widened ? { widened: true } : {}) };
+    osmCache.set(cacheKey, { at: Date.now(), found });
+    return found;
+  } catch (e) {
+    if (cached) {
+      console.warn('[hikingService] using the paths kept from earlier:', e?.message);
+      return cached.found;
+    }
+    throw e;
   }
-  throw lastError || new Error('Overpass could not be reached.');
 }
 
 /** Forgets the paths reused from earlier answers (the next call asks again). */

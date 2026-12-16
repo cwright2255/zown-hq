@@ -3502,3 +3502,43 @@ Close and open the app twice.
 - **Which number: 911 or 112.** The outline of where 911 is the number is approximate. At borders and in other countries that also use 911 (Mexico, for example) it offers 112, which most phones route to local emergency services.
 - **The contact is typed in, not picked from your contacts.** That would need a new build.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.
+
+## Finding the real trail paths (16 December 2026)
+
+The trail page and the hike screen draw a trail's paths from OpenStreetMap, asked through a free public server (Overpass). Three things made the paths hard to find: that server was often busy and turned questions away, only the pieces of a trail within 2 km of the trailhead were collected so a long trail was drawn cut short, and the paths offered were the ones nearest the trailhead, not the ones named like the trail.
+
+**What changed**
+
+- **More dependable asking:** two public servers (the one listed on OpenStreetMap's own list of public servers, then overpass-api.de). If the first is slow (5 seconds) or refuses, the second is asked at once, and whichever answers first is used. If both refuse quickly, it waits a moment and asks both again. Each question now carries a 15 second, 16 MiB limit, which busy public servers prefer. Each gives up after 12 seconds.
+- **Remembering:** an answer with paths is kept for 15 minutes, as before. An answer with none is kept for 1 minute, not 15, so a search that missed because a server was busy is not repeated for a quarter of an hour. If every server fails, the answer kept from earlier is shown, however old, instead of an error.
+- **Nothing near the trailhead:** if no marked path is within 2 km, it looks again within 6 km. The trail page says "Nothing is marked right at the trailhead, so these are the closest marked paths within ...".
+- **A trail that runs on:** once the paths near the trailhead are known, a second question asks for every piece with the same names within 10 km, so a long trail is drawn from end to end and its length is the whole trail. Only lines that pass within the search circle are kept, so a trail of the same name somewhere else is not added. If the second question fails, the first answer stands.
+- **Paths named like the trail come first:** a path that shares the distinguishing words of the trail's name ("Old Rag Ridge Trail" for "Old Rag Mountain") is listed first. After those, the nearest to the trailhead come first, in steps of 150 m, the longer one first within a step, so a long trail is not listed after a short spur beside the car park.
+- **Search again:** when the page finds no paths, there is now a "Search again" button, which asks the servers again and does not use what was kept. "Try again" after an error does the same.
+- **One answer for both screens:** the trail page and the hike screen ask the same question (the trail's point and name), so the hike screen reuses the trail page's answer.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Find the real trail paths"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail you know well that used to show no paths, or short ones: the paths appear, the one named like the trail is first, and its length is the whole trail.
+- [ ] Open a trail whose trailhead is at a car park a little way from the marked paths: the page says nothing is marked right at the trailhead and shows the closest paths.
+- [ ] Open a trail in an area with no marked paths (open farmland, say): it says none were found, and offers "Search again".
+- [ ] Switch to Airplane mode and open a trail you opened before: its paths still show (the kept ones). Open one you never opened: it says it could not load, with "Try again".
+- [ ] Start a hike on a long trail and walk along the line: no "off trail" warning on the part of the line that used to stop at 2 km.
+
+**Things this does not do**
+
+- **It has not been tried against the real servers.** Those could not be reached from where the code was written, so the questions and the answers were tested against stand-ins that behave like the servers (busy, slow, refusing, empty, partial). How well the real servers answer, and whether the new second question is accepted exactly as written, is the check above. Watch for a trail that is slow to show its paths.
+- **Free public servers are not promised.** OpenStreetMap's notes say these servers are for the OpenStreetMap community, that apps should not depend on them, and that they can refuse or slow down at any time. This change makes the app much more patient and gives it a second server, but it cannot make a free service dependable. The lasting fix is a paid Overpass service, or one server of our own behind a function, with the key kept on the server (the key would never be in the app). That is a separate piece of work.
+- **Trails kept for offline use before this update keep their old lines** (cut at 2 km, where they were). Open the trail with signal and save it for offline again to replace the line.
+- **Only the paths OpenStreetMap has named are found.** A trail nobody has drawn and named on the map is not there to find. That is the data, not the app.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.

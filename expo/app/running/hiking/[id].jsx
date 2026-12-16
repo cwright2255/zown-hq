@@ -35,7 +35,7 @@ import { formatDistance, milesToKm } from '@/lib/distanceUnits';
 import { getTrailMaps, fetchRouteForMap, fetchOsmPaths } from '@/services/hikingService';
 import { useTrailPhoto } from '@/hooks/useTrailPhoto';
 import { cachedRoute, downloadTrailForOffline, MAX_PATHS_PER_TRAIL } from '@/lib/offlineTrails';
-import { isOsmPathId, trailPoint } from '@/lib/osmTrails';
+import { isOsmPathId, trailPoint, OSM_WIDE_RADIUS_M } from '@/lib/osmTrails';
 import { routeRegion } from '@/lib/runDetail';
 import { trailGpxFile } from '@/lib/gpxExport';
 import { shareGpx, gpxShareErrorText } from '@/services/gpxShare';
@@ -111,8 +111,9 @@ export default function TrailPreviewScreen() {
   const [seenRoutes, setSeenRoutes] = useState(NO_ROUTES); // the lines the trail service has sent so far, by path id
   const [waitedFor, setWaitedFor] = useState(null); // the path whose request has finished, or been waited for long enough
   // The named paths around the trail from OpenStreetMap, each with its line:
-  // { status: 'loading' | 'done' | 'error', maps: [{ id, name, distanceKm }], routes: { [id]: route } }
-  const [osm, setOsm] = useState(() => ({ status: hasPoint ? 'loading' : 'done', maps: NO_MAPS, routes: NO_ROUTES }));
+  // { status: 'loading' | 'done' | 'error', maps: [{ id, name, distanceKm }], routes: { [id]: route }, widened }
+  // (widened: nothing was marked near the trailhead, so these are the nearest ones within 6 km)
+  const [osm, setOsm] = useState(() => ({ status: hasPoint ? 'loading' : 'done', maps: NO_MAPS, routes: NO_ROUTES, widened: false }));
   const [osmWaited, setOsmWaited] = useState(false); // OpenStreetMap has been waited for long enough to show the saved line
   const [osmTry, setOsmTry] = useState(0); // bumped by "Try again"
   const [exporting, setExporting] = useState(false); // the route is being written out as a GPX file
@@ -163,12 +164,14 @@ export default function TrailPreviewScreen() {
     setOsm((o) => (o.status === 'loading' ? o : { ...o, status: 'loading' }));
     setOsmWaited(false);
     const timer = setTimeout(() => { if (!cancelled) setOsmWaited(true); }, SAVED_ROUTE_WAIT_MS);
-    fetchOsmPaths(point).then((found) => {
+    // The trail's name goes with the point so the paths named like it come first, and so the
+    // hike screen (which asks the same way) reuses this answer. "Try again" asks the servers afresh.
+    fetchOsmPaths({ ...point, name: trail.name, fresh: osmTry > 0 }).then((found) => {
       if (cancelled) return;
-      setOsm({ status: 'done', maps: found.maps, routes: found.routes });
+      setOsm({ status: 'done', maps: found.maps, routes: found.routes, widened: found.widened === true });
     }).catch((e) => {
       console.warn('[TrailDetail] fetchOsmPaths failed:', e?.message);
-      if (!cancelled) setOsm({ status: 'error', maps: NO_MAPS, routes: NO_ROUTES });
+      if (!cancelled) setOsm({ status: 'error', maps: NO_MAPS, routes: NO_ROUTES, widened: false });
     });
     return () => { cancelled = true; clearTimeout(timer); };
   }, [trail?.id, osmTry]);
@@ -315,6 +318,9 @@ export default function TrailPreviewScreen() {
     }
   }
   const showsOsmData = !!route && availableMaps.some((m) => isOsmPathId(String(m.id)));
+  // A search that could not reach OpenStreetMap, or that found nothing (a server may have been busy), can be run again.
+  const canAskAgain = availableMaps.length === 0
+    && (osm.status === 'error' || (osm.status === 'done' && hasPoint && !loadingMaps));
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom', 'left', 'right']}>
@@ -406,11 +412,16 @@ export default function TrailPreviewScreen() {
               </ScrollView>
             </View>
           )}
+          {osm.status === 'done' && osm.widened && osm.maps.length > 0 && (
+            <Text style={[styles.pathsNote, { marginTop: spacing.sm }]} testID="trail-paths-widened">
+              {`Nothing is marked right at the trailhead, so these are the closest marked paths within ${formatDistance(OSM_WIDE_RADIUS_M / 1000, units, 1)}.`}
+            </Text>
+          )}
           {!route && !!pathsNote && (
             <View style={{ marginTop: spacing.lg }} testID="trail-paths-status">
               {availableMaps.length <= 1 && <Text style={styles.sectionLabel}>Trail Paths</Text>}
               <Text style={styles.pathsNote} testID="trail-paths-note">{pathsNote}</Text>
-              {availableMaps.length === 0 && osm.status === 'error' && (
+              {canAskAgain && (
                 <Pressable
                   style={styles.exportBtn}
                   onPress={() => setOsmTry((n) => n + 1)}
@@ -418,7 +429,7 @@ export default function TrailPreviewScreen() {
                   testID="trail-paths-retry"
                 >
                   <Ionicons name="refresh-outline" size={16} color={colors.text} />
-                  <Text style={styles.exportBtnText}>Try again</Text>
+                  <Text style={styles.exportBtnText}>{osm.status === 'error' ? 'Try again' : 'Search again'}</Text>
                 </Pressable>
               )}
             </View>

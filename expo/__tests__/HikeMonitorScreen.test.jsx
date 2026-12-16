@@ -1170,6 +1170,8 @@ describe('HikeMonitorScreen', () => {
 
     // Where the trail is (Rancocas State Park). Paths are looked for here, wherever the hiker is.
     const SPOT = { latitude: 39.9924, longitude: -74.8342 };
+    // The question: the trail's point and name (the paths named like it come first), and no demand to skip what was kept.
+    const ASKED = { ...SPOT, name: TRAIL.name, fresh: false };
 
     beforeEach(() => {
       global.__params = { id: 'trailapi-7' };
@@ -1181,7 +1183,7 @@ describe('HikeMonitorScreen', () => {
       Location.getCurrentPositionAsync.mockResolvedValue({ coords: { latitude: 41.5, longitude: -73.1 } });
       await mount();
       expect(fetchOsmPaths).toHaveBeenCalledTimes(1);
-      expect(fetchOsmPaths).toHaveBeenCalledWith(SPOT);
+      expect(fetchOsmPaths).toHaveBeenCalledWith(ASKED);
       // walking on does not start another search
       act(() => { store().ingest(walk(120)); });
       await tick(120);
@@ -1192,14 +1194,14 @@ describe('HikeMonitorScreen', () => {
     it('reads a trail point sent as text', async () => {
       global.__hiking.getTrailById = jest.fn(() => ({ ...TRAIL, latitude: '39.9924', longitude: ' -74.8342 ' }));
       await mount();
-      expect(fetchOsmPaths).toHaveBeenCalledWith(SPOT);
+      expect(fetchOsmPaths).toHaveBeenCalledWith(ASKED);
     });
 
     it('uses the trail kept on the phone when the last search no longer has it', async () => {
       global.__hiking.getTrailById = jest.fn(() => null);
       global.__offline.trails = { 'trailapi-7': { id: 'trailapi-7', trail: { ...TRAIL, ...SPOT }, maps: [], routes: {} } };
       await mount();
-      expect(fetchOsmPaths).toHaveBeenCalledWith(SPOT);
+      expect(fetchOsmPaths).toHaveBeenCalledWith(ASKED);
     });
 
     it('says there are none, without asking, when the trail has no point on the map', async () => {
@@ -1219,7 +1221,7 @@ describe('HikeMonitorScreen', () => {
       utils.rerender(<HikeMonitorScreen />);
       await settle();
       expect(fetchOsmPaths).toHaveBeenCalledTimes(1);
-      expect(fetchOsmPaths).toHaveBeenCalledWith(SPOT);
+      expect(fetchOsmPaths).toHaveBeenCalledWith(ASKED);
       expect(utils.getByTestId('hike-path-picker')).toBeTruthy();
     });
 
@@ -1233,7 +1235,7 @@ describe('HikeMonitorScreen', () => {
       utils.rerender(<HikeMonitorScreen />);
       await settle();
       expect(fetchOsmPaths).toHaveBeenCalledTimes(2);
-      expect(fetchOsmPaths).toHaveBeenLastCalledWith({ ...SPOT, ...shift });
+      expect(fetchOsmPaths).toHaveBeenLastCalledWith({ ...ASKED, ...shift });
     });
 
     it('says there are none, without asking, when the trail is not known at all', async () => {
@@ -1440,9 +1442,11 @@ describe('HikeMonitorScreen', () => {
       expect(utils.getByTestId('hike-paths-note').props.children).toBe("Couldn't load the trail paths. Check your signal and try again.");
       expect(utils.queryByTestId('hike-path-picker')).toBeNull();
       expect(utils.queryByTestId('hike-osm-credit')).toBeNull();
+      expect(fetchOsmPaths).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: false }));
       fireEvent.press(utils.getByTestId('hike-paths-retry'));
       await settle();
       expect(fetchOsmPaths).toHaveBeenCalledTimes(2);
+      expect(fetchOsmPaths).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Old Rag', fresh: true })); // asks the servers again, not what was kept
       expect(utils.getByTestId('hike-path-picker')).toBeTruthy();
       expect(utils.queryByTestId('hike-paths-retry')).toBeNull();
     });

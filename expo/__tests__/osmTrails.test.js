@@ -1,6 +1,7 @@
 import {
-  OSM_PATH_PREFIX, OSM_RADIUS_M, MAX_OSM_PATHS, MIN_PATH_KM, JOIN_TOLERANCE_M,
-  osmPathId, isOsmPathId, buildOverpassQuery, chainPieces, parseOverpassPaths, splitPaths, trailPoint,
+  OSM_PATH_PREFIX, OSM_RADIUS_M, OSM_WIDE_RADIUS_M, OSM_EXTEND_RADIUS_M, MAX_OSM_PATHS, MIN_PATH_KM, JOIN_TOLERANCE_M,
+  osmPathId, isOsmPathId, buildOverpassQuery, buildExtensionQuery, mergeAnswers, nameWords, matchesTrailName,
+  chainPieces, parseOverpassPaths, splitPaths, trailPoint,
 } from '../lib/osmTrails';
 import { distanceM } from '../lib/gpsFilter';
 
@@ -54,6 +55,146 @@ describe('buildOverpassQuery', () => {
     expect(OSM_RADIUS_M).toBe(2000);
     expect(buildOverpassQuery(40, -75)).toContain('around:2000,');
     expect(buildOverpassQuery(40, -75, 1500.6)).toContain('around:1501,');
+  });
+});
+
+describe('the limits asked of the server', () => {
+  it('give each question 15 seconds and 16 MiB, well under what a busy public server accepts by default', () => {
+    const settings = '[out:json][timeout:15][maxsize:16777216];';
+    expect(buildOverpassQuery(40, -75).startsWith(settings)).toBe(true);
+    expect(buildExtensionQuery(40, -75, ['Blue Trail']).startsWith(settings)).toBe(true);
+  });
+
+  it('look 2 km around at first, then 6 km when nothing is near, and 10 km for the rest of a trail', () => {
+    expect(OSM_RADIUS_M).toBe(2000);
+    expect(OSM_WIDE_RADIUS_M).toBe(6000);
+    expect(OSM_EXTEND_RADIUS_M).toBe(10000);
+  });
+});
+
+describe('buildExtensionQuery', () => {
+  it('asks for each name around the point, with the same filters as the first question', () => {
+    const q = buildExtensionQuery(39.9876543, -75.0123456, ['Blue Trail', 'Red Loop']);
+    expect(q).toContain('way(around:10000,39.987654,-75.012346)["name"="Blue Trail"]');
+    expect(q).toContain('way(around:10000,39.987654,-75.012346)["name"="Red Loop"]');
+    expect(q).toContain('["highway"~"^(path|footway|track|bridleway)$"]');
+    expect(q).toContain('["access"!~"^(private|no)$"]');
+    expect(q).toContain('["foot"!~"^(no|private)$"]');
+    expect(q).toContain('["footway"!~"^(sidewalk|crossing|access_aisle)$"]');
+    expect(q).toMatch(/\);out tags geom 1600;$/);
+    expect(q).toContain(';(way('); // the names are one union
+  });
+
+  it('takes another radius, in whole metres', () => {
+    expect(buildExtensionQuery(40, -75, ['A Trail'], 7500.4)).toContain('around:7500,');
+  });
+
+  it('escapes the quote mark and the backslash in a name, so a name cannot change the question', () => {
+    const q = buildExtensionQuery(40, -75, ['Joe\'s "Loop" \\ East']);
+    expect(q).toContain('["name"="Joe\'s \\"Loop\\" \\\\ East"]');
+    expect(q).not.toContain('"Loop" ');
+  });
+
+  it('asks for each name once, trimmed, and skips blanks and anything that is not text', () => {
+    const q = buildExtensionQuery(40, -75, ['  Blue Trail ', 'Blue Trail', '', '   ', null, undefined, 42, {}]);
+    expect(q.match(/\["name"=/g)).toHaveLength(1);
+    expect(q).toContain('["name"="Blue Trail"]');
+  });
+
+  it('asks for at most as many names as there are paths offered', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `Trail ${i}`);
+    const q = buildExtensionQuery(40, -75, names);
+    expect(q.match(/\["name"=/g)).toHaveLength(MAX_OSM_PATHS);
+    expect(q).toContain(`"Trail ${MAX_OSM_PATHS - 1}"`);
+    expect(q).not.toContain(`"Trail ${MAX_OSM_PATHS}"`);
+  });
+
+  it.each([[[]], [['', ' ']], [null], [undefined], ['Blue Trail']])('asks nothing when there is no name to ask for (%j)', (names) => {
+    expect(buildExtensionQuery(40, -75, names)).toBeNull();
+  });
+});
+
+describe('mergeAnswers', () => {
+  it('puts the ways of several answers together, a way that is in both kept once', () => {
+    const a = answer(way(1, 'Blue Trail', line(40, -75, 3)), way(2, 'Blue Trail', line(40.002, -75, 3)));
+    const b = answer(way(2, 'Blue Trail', line(40.002, -75, 3)), way(3, 'Blue Trail', line(40.004, -75, 3)));
+    expect(mergeAnswers(a, b).elements.map((e) => e.id)).toEqual([1, 2, 3]);
+  });
+
+  it('tells a way from a node or relation that has the same number', () => {
+    const merged = mergeAnswers(
+      { elements: [{ type: 'way', id: 5 }] },
+      { elements: [{ type: 'node', id: 5 }, { type: 'relation', id: 5 }, { type: 'way', id: 5 }] },
+    );
+    expect(merged.elements.map((e) => e.type)).toEqual(['way', 'node', 'relation']);
+  });
+
+  it('copes with an answer that is missing, empty or not an answer', () => {
+    const a = answer(way(1, 'Blue Trail', line(40, -75, 3)));
+    expect(mergeAnswers(a, null, undefined, {}, { elements: 'x' }, { elements: [null] }).elements).toHaveLength(1);
+    expect(mergeAnswers()).toEqual({ elements: [] });
+  });
+
+  it('gives something parseOverpassPaths reads as one trail when the pieces come from two answers', () => {
+    const near = answer(way(11, 'Red Trail', line(40, -75, 4)));
+    const rest = answer(way(11, 'Red Trail', line(40, -75, 4)), way(12, 'Red Trail', line(40.003, -75, 4)));
+    const [path] = parseOverpassPaths(mergeAnswers(near, rest), { origin: ORIGIN });
+    expect(path.route.coordinates).toHaveLength(7);
+    expect(path.route.distanceKm).toBeCloseTo(0.67, 1);
+  });
+});
+
+describe('nameWords', () => {
+  it('keeps the words that tell one trail from another, in lower case', () => {
+    expect(nameWords('Old Rag Mountain')).toEqual(['old', 'rag', 'mountain']);
+  });
+
+  it('leaves out words that only say it is a path', () => {
+    expect(nameWords('Blue Ridge Loop Trail')).toEqual(['blue', 'ridge']);
+    expect(nameWords('Rancocas Nature Preserve Trailhead')).toEqual(['rancocas']);
+  });
+
+  it('ignores accents, punctuation and one-letter words', () => {
+    expect(nameWords('Café   du Parc-Nord, A')).toEqual(['cafe', 'du', 'parc', 'nord']);
+    expect(nameWords("Joe's Loop")).toEqual(['joe']);
+  });
+
+  it.each([[null], [undefined], [42], [{}], [''], ['   '], ['Loop Trail']])('is empty for %j', (name) => {
+    expect(nameWords(name)).toEqual([]);
+  });
+});
+
+describe('matchesTrailName', () => {
+  it('is true when the path shares two of the words that tell the trail from others', () => {
+    expect(matchesTrailName('Old Rag Ridge Trail', 'Old Rag Mountain')).toBe(true);
+    expect(matchesTrailName('old rag', 'Old Rag Loop')).toBe(true);
+  });
+
+  it('is false for a path that shares one word of a longer name, or none', () => {
+    expect(matchesTrailName('Old Mill Trail', 'Old Rag Mountain')).toBe(false);
+    expect(matchesTrailName('Honeysuckle Trail', 'Little Round Tree Park')).toBe(false);
+  });
+
+  it('is not fooled by the words every trail has', () => {
+    expect(matchesTrailName('Blue Trail', 'Red Trail')).toBe(false);
+    expect(matchesTrailName('Park Loop Trail', 'Rancocas Nature Preserve Loop Trail')).toBe(false);
+  });
+
+  it('needs the one word when the trail has only one', () => {
+    expect(matchesTrailName('Appalachian Trail Spur', 'Appalachian Trail')).toBe(true);
+    expect(matchesTrailName('Rancocas Woods Trail', 'Rancocas State Park')).toBe(true);
+    expect(matchesTrailName('Blue Trail', 'Appalachian Trail')).toBe(false);
+  });
+
+  it('is false when the trail has no name to go by', () => {
+    expect(matchesTrailName('Old Rag Ridge Trail', '')).toBe(false);
+    expect(matchesTrailName('Old Rag Ridge Trail', 'Loop Trail')).toBe(false);
+    expect(matchesTrailName('Old Rag Ridge Trail', null)).toBe(false);
+    expect(matchesTrailName(undefined, 'Old Rag Mountain')).toBe(false);
+  });
+
+  it('counts a repeated word once', () => {
+    expect(matchesTrailName('Rag Rag Rag', 'Old Rag Mountain')).toBe(false);
   });
 });
 
@@ -350,6 +491,95 @@ describe('parseOverpassPaths', () => {
     ));
     expect(paths.map((p) => p.name)).toEqual(['Longer', 'Shorter']);
     expect(paths.every((p) => p.nearestM === 0)).toBe(true);
+  });
+});
+
+describe('parseOverpassPaths: which paths come first', () => {
+  // A line going north from the origin's latitude, `east` thousandths of a degree of longitude from it (about 85 m each).
+  const north = (id, name, east, n) => way(id, name, line(40, -75 + east * 0.001, n));
+
+  it('puts paths named like the trail first, even when others are nearer', () => {
+    const paths = parseOverpassPaths(answer(
+      north(1, 'Blue Trail', 0, 4), // at the trailhead
+      north(2, 'Old Rag Ridge Trail', 12, 6), // about 1 km away
+    ), { origin: ORIGIN, trailName: 'Old Rag Mountain' });
+    expect(paths.map((p) => p.name)).toEqual(['Old Rag Ridge Trail', 'Blue Trail']);
+    expect(paths.map((p) => p.matched)).toEqual([true, false]);
+  });
+
+  it('puts the nearest first when no trail name is given', () => {
+    const paths = parseOverpassPaths(answer(
+      north(2, 'Far Trail', 20, 6),
+      north(1, 'Near Trail', 0, 4),
+    ), { origin: ORIGIN });
+    expect(paths.map((p) => p.name)).toEqual(['Near Trail', 'Far Trail']);
+    expect(paths.every((p) => p.matched === false)).toBe(true);
+  });
+
+  it('puts the longer first among paths about as near as each other, as a trail is longer than a spur', () => {
+    const paths = parseOverpassPaths(answer(
+      north(1, 'Short Spur', 0.5, 4), // 43 m away, 0.33 km
+      north(2, 'Long Loop', 1, 8), // 85 m away, 0.78 km
+    ), { origin: ORIGIN });
+    expect(paths.map((p) => p.name)).toEqual(['Long Loop', 'Short Spur']);
+  });
+
+  it('puts a path 150 m or more nearer first, however long the other is', () => {
+    const paths = parseOverpassPaths(answer(
+      north(1, 'Very Long Trail', 3, 12), // 256 m away
+      north(2, 'Spur', 0, 4), // at the trailhead
+    ), { origin: ORIGIN });
+    expect(paths.map((p) => p.name)).toEqual(['Spur', 'Very Long Trail']);
+  });
+
+  it('gives the same order whatever order Overpass listed the ways in', () => {
+    const ways = [north(1, 'A Trail', 0.5, 4), north(2, 'B Trail', 1, 8), north(3, 'C Trail', 3, 12), north(4, 'Old Rag Trail', 14, 5)];
+    const forward = parseOverpassPaths(answer(...ways), { origin: ORIGIN, trailName: 'Old Rag Mountain' });
+    const backward = parseOverpassPaths(answer(...ways.slice().reverse()), { origin: ORIGIN, trailName: 'Old Rag Mountain' });
+    expect(backward.map((p) => p.id)).toEqual(forward.map((p) => p.id));
+  });
+
+  it('keeps matched paths first when the list is cut to the most offered', () => {
+    const ways = Array.from({ length: 10 }, (_, i) => north(100 + i, `Spur ${i}`, 0, 4));
+    ways.push(north(1, 'Old Rag Ridge Trail', 20, 6));
+    const paths = parseOverpassPaths(answer(...ways), { origin: ORIGIN, trailName: 'Old Rag Mountain' });
+    expect(paths).toHaveLength(MAX_OSM_PATHS);
+    expect(paths[0].name).toBe('Old Rag Ridge Trail');
+  });
+});
+
+describe('parseOverpassPaths: how far from the trail a path may come', () => {
+  const north = (id, name, east, n) => way(id, name, line(40, -75 + east * 0.001, n));
+
+  it('drops a line that comes no nearer than candidateRadiusM to the trail point', () => {
+    const data = answer(north(1, 'Near Trail', 0, 4), north(2, 'Same Name Elsewhere', 100, 6), north(3, 'Edge Trail', 20, 4));
+    const names = (radius) => parseOverpassPaths(data, { origin: ORIGIN, candidateRadiusM: radius }).map((p) => p.name).sort();
+    expect(names(2000)).toEqual(['Edge Trail', 'Near Trail']); // 100 thousandths is about 8.5 km away; 20 is 1.7 km
+    expect(names(1000)).toEqual(['Near Trail']);
+    expect(names(Infinity)).toEqual(['Edge Trail', 'Near Trail', 'Same Name Elsewhere']);
+  });
+
+  it('keeps every line by default', () => {
+    const data = answer(north(1, 'Near Trail', 0, 4), north(2, 'Far Trail', 100, 6));
+    expect(parseOverpassPaths(data, { origin: ORIGIN })).toHaveLength(2);
+  });
+
+  it('keeps a trail whose line passes within the radius even if it runs on for kilometres', () => {
+    const data = answer(way(1, 'Long Ridge Trail', line(40, -75, 60))); // 6.5 km north from the trail point
+    const [path] = parseOverpassPaths(data, { origin: ORIGIN, candidateRadiusM: 2000 });
+    expect(path.route.distanceKm).toBeGreaterThan(6);
+    expect(path.nearestM).toBe(0);
+  });
+});
+
+describe('parseOverpassPaths: names', () => {
+  it('keeps the OpenStreetMap name of each path, also when a second part of the trail is numbered', () => {
+    const paths = parseOverpassPaths(answer(
+      way(1, 'Red Trail', line(40, -75, 4)),
+      way(2, 'Red Trail', line(40.01, -75, 4)), // a separate part, 1 km on
+    ), { origin: ORIGIN });
+    expect(paths.map((p) => p.name)).toEqual(['Red Trail', 'Red Trail 2']);
+    expect(paths.map((p) => p.osmName)).toEqual(['Red Trail', 'Red Trail']);
   });
 });
 
