@@ -52,6 +52,24 @@ async function getGridPoint(latitude, longitude) {
   return data?.properties || null;
 }
 
+// The time zone of a place ('America/Denver'), for showing sunrise and sunset on the clock of the place the
+// trail is in and not the phone's. The same NWS lookup the forecast starts from; kept per kilometre square,
+// since a place's time zone does not change. Null outside the US or when the lookup fails; never throws.
+const zoneCache = new Map();
+export async function getTimeZone(latitude, longitude) {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const key = `${Math.round(latitude * 100) / 100},${Math.round(longitude * 100) / 100}`;
+  if (zoneCache.has(key)) return zoneCache.get(key);
+  try {
+    const point = await getGridPoint(latitude, longitude);
+    const zone = point && typeof point.timeZone === 'string' && point.timeZone ? point.timeZone : null;
+    if (zone) zoneCache.set(key, zone);
+    return zone;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Real current/near-term forecast for a location — temperature, short
  * forecast text, wind, precipitation chance, for the next several 12-hour

@@ -46,6 +46,7 @@ jest.mock('@/components/PrimaryButton', () => {
 });
 jest.mock('@/components/ElevationProfileChart', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/TrailWeather', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/services/weatherService', () => ({ getTimeZone: jest.fn(async () => null) }));
 jest.mock('@/components/MuscleHeatmapCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/lib/muscleFatigue', () => ({
   getTargetMuscles: () => [],
@@ -145,6 +146,29 @@ describe('TrailPreviewScreen', () => {
     expect(allText(utils)).not.toMatch(DEBUG_TEXT);
     expect(allText(utils)).not.toMatch(/FEF3C7|78350F/i);
     expect(Service.getTrailMaps).toHaveBeenCalledWith('77');
+  });
+
+  describe('the time and the daylight', () => {
+    const shown = (utils, id) => String(utils.getByTestId(id).props.children).replace(/\s/g, ' ');
+
+    it('says how long the chosen path takes and what is left of the daylight, worked out on the phone', async () => {
+      const utils = await open();
+      expect(utils.getByTestId('trail-daylight')).toBeTruthy();
+      expect(shown(utils, 'trail-daylight-time')).toBe('Walking time about 1 h'); // 4.2 km and 120 m of climb
+      expect(shown(utils, 'trail-daylight-basis')).toContain('from the distance and the total climb');
+      expect(utils.getByTestId('trail-daylight-photo')).toBeTruthy();
+    });
+
+    it('uses the length of the trail while it has no path to go on', async () => {
+      const utils = await open(trail({ lengthMiles: 6.2 }), { maps: [], route: null });
+      expect(shown(utils, 'trail-daylight-time')).toBe('Walking time about 2 h'); // 10 km at 12 minutes a kilometre
+      expect(shown(utils, 'trail-daylight-basis')).toContain('with the climb not counted');
+    });
+
+    it('leaves the card out when the trail has no position', async () => {
+      const utils = await open(trail({ latitude: undefined, longitude: undefined }));
+      expect(utils.queryByTestId('trail-daylight')).toBeNull();
+    });
   });
 
   describe('the photo at the top', () => {

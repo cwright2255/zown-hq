@@ -3421,3 +3421,42 @@ Close and open the app twice.
 - **The Android style is unchecked on a real Android phone.** It is a standard Google Maps style, but I could not run it here.
 - **The Trail picture (no signal) is unchanged.** It is still the dark drawing with no map behind it. It already uses black, white and grey, but it has no labels on its dots and lines; that is a separate change if you want it.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Walking time, daylight and photo light (16 December 2026)
+
+**What it does**
+
+- **Trail page:** a new card under the weather, "Time and daylight". It says how long the chosen path takes to walk, what that was worked out from, and, for today, when you would finish and how long before sunset. It also lists sunrise and sunset with the direction of the sun, the golden hours and the twilight, for photographs.
+- **How the time is worked out:** Naismith's rule (5 km an hour, plus 10 minutes for every 100 m climbed), with the usual corrections for going down (gentle slopes a little faster, steep ones slower). When the trail has a height profile it is read stretch by stretch; with only a distance and a total climb it uses those; with only a distance it says the climb is not counted. Rests are not included, and it says so.
+- **The daylight line:** "Start now and you finish about 4:05 PM, 30 min before sunset (4:35 PM)", a warning with "Take a light" when less than half an hour is left, "Too late to start now" with the start time that would work, or "This is longer than a day's light" for a very long path. Before sunrise and after sunset it says when the sun comes up. In the polar summer or winter it says the sun does not set or rise, and leaves the photo times out.
+- **Whose clock:** the trail's own clock when its time zone is known (the National Weather Service gives it, US only), and it says so; otherwise the phone's clock, and it says that. Sun times are worked out on the phone from the date and the position, so they need no signal. The card updates once a minute.
+- **Live hike:** one line under the time hiked, "Sunset 4:35 PM, 1 h 5 min of daylight left" (bold at half an hour or less), "Sunrise at …" before dawn, or "The sun set at …". The voice says "About 59 minutes of daylight left" once at an hour, at half an hour and at a quarter of an hour (a hike that starts late hears one), and "The sun has set. Use your light and take your time." once. It follows the speaker button at the top, so it is silent when that is muted. It uses the phone's clock, which is where the hiker is.
+- **Tests:** sun times are checked against an independent astronomy library at eleven places (both hemispheres, the equator, the Arctic circle, mid-winter and mid-summer), to within two and a half minutes; the walking time, the warnings, the card and the live line each have their own tests.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Walking time, daylight and photo light"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail and scroll below the weather: "Time and daylight" with a walking time that looks sensible for the path (about 12 minutes a kilometre on the level, more with climbing).
+- [ ] Pick a different path on the same trail: the time changes with it.
+- [ ] Compare the sunrise and sunset to your phone's weather app for the same town: they should be within a minute or two.
+- [ ] Open a trail in another time zone (a Colorado or California trail): the card says "Times are on the trail's clock" and the times are that place's, not yours.
+- [ ] Open a trail outside the US: the card says "Times are on your phone's clock".
+- [ ] Late in the afternoon, pick a long path: the line says it is too late to start now, with a start time.
+- [ ] Start a hike: a sun line under "Hiking for …". Late in the day, with the sound on, hear the daylight warnings once each.
+
+**Things this does not do**
+
+- **It has not been looked at or heard on a phone.** The tests check the numbers, the wording and when it speaks. Whether the card sits well on your screen, and how the voice sounds, is the check above.
+- **The walking time is an estimate, not a promise.** It is a hillwalking rule of thumb. It does not know about rough ground, snow, heavy packs, rests or how fast you are. Fit hikers will often beat it and families with children will not meet it.
+- **Sun times ignore hills.** They are for a flat horizon. In a valley or under a ridge the sun will go earlier than the time shown, and the card does not know that.
+- **The trail's clock is US only.** Elsewhere it uses the phone's, which is right if you are there and wrong if you are looking at a trail in another country.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

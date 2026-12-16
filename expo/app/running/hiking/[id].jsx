@@ -42,6 +42,7 @@ import { shareGpx, gpxShareErrorText } from '@/services/gpxShare';
 import { promptDirections } from '@/lib/openDirections';
 import ElevationProfileChart from '@/components/ElevationProfileChart';
 import TrailWeather from '@/components/TrailWeather';
+import TrailDaylight from '@/components/TrailDaylight';
 import MuscleHeatmapCard from '@/components/MuscleHeatmapCard';
 import { useBodyCompositionStore } from '@/store/bodyCompositionStore';
 import { getTargetMuscles, getTargetMuscleIntensities } from '@/lib/muscleFatigue';
@@ -497,6 +498,12 @@ export default function TrailPreviewScreen() {
           )}
 
           <TrailWeather latitude={trail.latitude} longitude={trail.longitude} />
+          <TrailDaylight
+            latitude={trail.latitude}
+            longitude={trail.longitude}
+            route={route}
+            trailLengthKm={trail.lengthMiles ? milesToKm(trail.lengthMiles) : null}
+          />
 
           <View style={{ marginTop: spacing.md }}>
             <MuscleHeatmapCard

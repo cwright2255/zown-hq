@@ -97,6 +97,8 @@ import { useRunTrackerStore } from '../store/runTrackerStore';
 import { trackedMs } from '../lib/runTracker';
 import { distanceM } from '../lib/gpsFilter';
 import { useSettingsStore } from '../store/settingsStore';
+import { sunTimes } from '../lib/sunTimes';
+import { formatClock, formatDuration } from '../lib/hikeTime';
 
 beforeEach(() => { useSettingsStore.setState({ units: 'metric' }); });
 
@@ -354,6 +356,88 @@ describe('HikeMonitorScreen', () => {
       await settle();
       expect(getWeatherSnapshot).toHaveBeenCalledTimes(2);
       expect(Speech.speak).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the daylight', () => {
+    const MIN = 60 * 1000;
+    // Sunset where the test hike is (New York, on 8 October), to the nearest minute.
+    const SUNSET = Math.round(sunTimes(new Date(T0), 40.7, -74).sunset.valueOf() / MIN) * MIN;
+    // the weather is looked at again every 15 minutes, and its answer arrives after the clock has moved on
+    const tickAsync = (seconds) => act(async () => { jest.advanceTimersByTime(seconds * 1000); });
+    const spoken = () => Speech.speak.mock.calls.map((c) => c[0]).filter((m) => /daylight|sun has set/.test(m));
+    const row = (utils) => utils.getByTestId('hike-daylight');
+    const rowText = (utils) => String(row(utils).findAllByType('Text')[0].props.children.filter(Boolean).join('')).replace(/\s/g, ' ');
+
+    it('shows when the sun sets and how long is left, from the phone, with no signal needed', async () => {
+      const utils = await mount();
+      expect(rowText(utils)).toBe(`Sunset ${formatClock(new Date(SUNSET)).replace(/\s/g, ' ')}, ${formatDuration(Math.round((SUNSET - T0) / MIN))} of daylight left`);
+      expect(spoken()).toEqual([]);
+    });
+
+    it('speaks once at an hour, once at half an hour and once at a quarter of an hour', async () => {
+      jest.setSystemTime(SUNSET - 61 * MIN);
+      const utils = await mount();
+      expect(spoken()).toEqual([]);
+      await tickAsync(2 * 60);
+      expect(spoken()).toEqual(['About 59 minutes of daylight left.']);
+      await tickAsync(10 * 60);
+      expect(spoken()).toHaveLength(1);
+      await tickAsync(20 * 60); // 29 left
+      expect(spoken()).toEqual(['About 59 minutes of daylight left.', 'About 29 minutes of daylight left.']);
+      await tickAsync(14 * 60); // 15 left
+      expect(spoken()[2]).toBe('About 15 minutes of daylight left.');
+      await tickAsync(10 * 60);
+      expect(spoken()).toHaveLength(3);
+      expect(rowText(utils)).toContain('5 min of daylight left');
+    });
+
+    it('gives one warning, not three, to a hike that starts with 20 minutes left', async () => {
+      jest.setSystemTime(SUNSET - 20 * MIN);
+      await mount();
+      expect(spoken()).toEqual(['About 20 minutes of daylight left.']);
+      await tick(4 * 60); // 16 left
+      expect(spoken()).toHaveLength(1);
+      await tick(2 * 60); // 14 left: the quarter hour is still to come
+      expect(spoken()).toEqual(['About 20 minutes of daylight left.', 'About 14 minutes of daylight left.']);
+    });
+
+    it('says once that the sun has set, and shows when it did', async () => {
+      jest.setSystemTime(SUNSET - 2 * MIN);
+      const utils = await mount();
+      Speech.speak.mockClear();
+      await tick(4 * 60);
+      expect(rowText(utils)).toBe(`The sun set at ${formatClock(new Date(SUNSET)).replace(/\s/g, ' ')}`);
+      expect(spoken()).toEqual(['The sun has set. Use your light and take your time.']);
+      await tick(10 * 60);
+      expect(spoken()).toHaveLength(1);
+    });
+
+    it('says when the sun comes up, and speaks nothing, before sunrise', async () => {
+      jest.setSystemTime(T0 - 6 * 60 * MIN); // 2 AM in New York
+      const utils = await mount();
+      expect(rowText(utils)).toMatch(/^Sunrise at \d{1,2}:\d{2} [AP]M$/);
+      await tick(5 * 60);
+      expect(spoken()).toEqual([]);
+    });
+
+    it('stays quiet when the sound is switched off, but still shows the time left', async () => {
+      jest.setSystemTime(SUNSET - 61 * MIN);
+      const utils = await mount();
+      fireEvent.press(utils.UNSAFE_getByProps({ name: 'volume-high' }));
+      await tick(3 * 60);
+      expect(spoken()).toEqual([]);
+      expect(rowText(utils)).toContain('of daylight left');
+    });
+
+    it('is bold when half an hour or less is left, and plain when there is more', async () => {
+      const bold = (utils) => StyleSheet.flatten(row(utils).findAllByType('Text')[0].props.style).fontWeight;
+      const plain = await mount();
+      expect(bold(plain)).not.toBe('700');
+      plain.unmount();
+      jest.setSystemTime(SUNSET - 30 * MIN);
+      const low = await mount();
+      expect(bold(low)).toBe('700');
     });
   });
 

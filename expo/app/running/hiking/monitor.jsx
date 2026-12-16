@@ -62,6 +62,8 @@ import { watchOffRoute } from '@/services/offRouteWatch';
 import { distanceLabel } from '@/lib/offRoute';
 import { distanceUnitLabel, formatDistance, formatDistanceValue } from '@/lib/distanceUnits';
 import { localDateKey } from '@/lib/localDate';
+import { sunTimes } from '@/lib/sunTimes';
+import { daylightLeft, daylightAlert, formatDuration, formatClock } from '@/lib/hikeTime';
 
 // Same safe/conditional import pattern already established in
 // app/running/hiking/[id].jsx - react-native-maps needs a native
@@ -175,6 +177,25 @@ export default function HikeWeatherMonitorScreen() {
 
   const currentLocation = tracker.current || startPoint;
   const elapsed = Math.floor(trackedMs(tracker, now) / 1000);
+  // Daylight left where the hiker is, worked out on the phone (no signal needed). Looked at once a minute, and
+  // for a place to the nearest hundredth of a degree (about a kilometre), not on every GPS reading.
+  const sunMinute = Math.floor(now / 60000);
+  const sunLat = currentLocation ? Math.round(currentLocation.latitude * 100) / 100 : null;
+  const sunLon = currentLocation ? Math.round(currentLocation.longitude * 100) / 100 : null;
+  const daylight = useMemo(() => {
+    if (sunLat === null || sunLon === null) return null;
+    const at = new Date(sunMinute * 60000);
+    const t = sunTimes(at, sunLat, sunLon);
+    if (!t || t.polar || !t.sunrise || !t.sunset) return null;
+    return { ...daylightLeft(at, t.sunrise, t.sunset), sunrise: t.sunrise, sunset: t.sunset };
+  }, [sunMinute, sunLat, sunLon]);
+  const daylightSpokenRef = useRef([]);
+  useEffect(() => {
+    const alert = daylightAlert(daylight, daylightSpokenRef.current);
+    if (!alert) return;
+    daylightSpokenRef.current = Array.from(new Set([...daylightSpokenRef.current, ...alert.spoken]));
+    if (audioEnabledRef.current) Speech.speak(alert.message, { rate: 0.95 });
+  }, [daylight && daylight.status, daylight && daylight.minutes]);
   const distanceKm = tracker.distanceM / 1000;
   const elevationGainM = elevationGain(tracker);
   const walkedPath = tracker.route;
@@ -734,6 +755,16 @@ export default function HikeWeatherMonitorScreen() {
             {isPaused ? `Paused at ${formatElapsed(elapsed)}` : `Hiking for ${formatElapsed(elapsed)}`}
           </Text>
         </View>
+        {daylight && daylight.status !== 'unknown' && (
+          <View style={styles.daylightRow} testID="hike-daylight">
+            <Ionicons name="sunny-outline" size={14} color={colors.textSecondary} />
+            <Text style={[styles.daylightText, (daylight.status === 'after-sunset' || (daylight.status === 'daylight' && daylight.minutes <= 30)) && styles.daylightLow]}>
+              {daylight.status === 'daylight' && `Sunset ${formatClock(daylight.sunset)}, ${formatDuration(daylight.minutes)} of daylight left`}
+              {daylight.status === 'before-sunrise' && `Sunrise at ${formatClock(daylight.sunrise)}`}
+              {daylight.status === 'after-sunset' && `The sun set at ${formatClock(daylight.sunset)}`}
+            </Text>
+          </View>
+        )}
         {routeLine && routeLine.length > 1 && (
           <Text style={styles.offRouteNote} testID="hike-off-route-status">
             {offMuted ? 'Off-trail warnings are muted for this hike.' : 'Off-trail warnings are on for the path you chose.'}
@@ -905,6 +936,9 @@ const styles = StyleSheet.create({
   bannerOff: { backgroundColor: 'rgba(185,28,28,0.95)' },
   bannerText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
   bannerAction: { color: '#FFF', fontSize: 12, fontWeight: '800', textDecorationLine: 'underline', marginLeft: 6 },
+  daylightRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: -spacing.sm, marginBottom: spacing.md },
+  daylightText: { ...typography.caption, color: colors.textSecondary },
+  daylightLow: { color: colors.text, fontWeight: '700' },
   offRouteNote: { ...typography.caption, color: colors.textSecondary, marginTop: -spacing.sm, marginBottom: spacing.md },
   statsRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
   statBox: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: spacing.sm, alignItems: 'center' },
