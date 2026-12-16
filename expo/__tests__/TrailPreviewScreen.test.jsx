@@ -76,7 +76,10 @@ import TrailPreviewScreen from '../app/running/hiking/[id]';
 import { useSettingsStore } from '../store/settingsStore';
 import { routeRegion } from '../lib/runDetail';
 
-beforeEach(() => { useSettingsStore.setState({ units: 'metric' }); });
+beforeEach(() => {
+  useSettingsStore.setState({ units: 'metric' });
+  require('../services/hikeMapLayer').setHikeMapLayer('map'); // the grey map, as when nothing was chosen
+});
 
 const Maps = require('react-native-maps');
 const Service = require('@/services/hikingService');
@@ -1032,6 +1035,122 @@ describe('paths from OpenStreetMap, kept and swapped', () => {
     await act(async () => { resolveA(OSM); });
     expect(utils.queryByText('Blue Trail')).toBeNull();
     expect(utils.getByText('1.5 km route')).toBeTruthy();
+  });
+});
+
+describe('the satellite picture on the route map', () => {
+  let warn;
+  beforeEach(() => { warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => warn.mockRestore());
+
+  const layerService = () => require('../services/hikeMapLayer');
+  const runMap = () => require('@/constants/runMap');
+  const press = async (utils) => { await act(async () => { fireEvent.press(utils.getByTestId('trail-map-layer')); }); };
+
+  it('starts on the grey map, with a button that offers the satellite picture', async () => {
+    const utils = await open();
+    await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+    expect(global.__previewMapProps.mapType).toBe('mutedStandard');
+    expect(global.__previewMapProps.customMapStyle).toBe(runMap().MAP_STYLE);
+    expect(within(utils.getByTestId('trail-map-layer')).getByText('Satellite')).toBeTruthy();
+  });
+
+  it('switches the map to the satellite picture and back, keeping the route, the markers and the view', async () => {
+    const utils = await open();
+    await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+    expect(global.__mapMounts).toBe(1);
+    await press(utils);
+    const { SATELLITE_LOOK, MAP_LOOK } = runMap();
+    Object.keys(SATELLITE_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === SATELLITE_LOOK[key]}`).toBe(`${key} true`));
+    expect(global.__previewMapProps.mapType).toBe('hybrid');
+    expect(within(utils.getByTestId('trail-map-layer')).getByText('Map')).toBeTruthy();
+    expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(2); // the glow and the white line
+    expect(utils.getByTestId('trail-route-start')).toBeTruthy();
+    expect(utils.getByTestId('trail-route-finish')).toBeTruthy();
+    expect(global.__mapMounts).toBe(1); // the same map, not a new one framed again
+    await press(utils);
+    Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
+    expect(within(utils.getByTestId('trail-map-layer')).getByText('Satellite')).toBeTruthy();
+    expect(global.__mapMounts).toBe(1);
+  });
+
+  it('keeps the choice on the phone', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.setItem.mockClear();
+    const utils = await open();
+    await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+    await press(utils);
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('zown:hikeMap:layer:v1', 'satellite');
+    await press(utils);
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('zown:hikeMap:layer:v1');
+  });
+
+  it('opens on the satellite picture when that was the last choice, which the phone had kept', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.getItem.mockImplementation(async (key) => (key === 'zown:hikeMap:layer:v1' ? 'satellite' : null));
+    try {
+      const utils = await open();
+      await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+      expect(global.__previewMapProps.mapType).toBe('hybrid');
+      expect(within(utils.getByTestId('trail-map-layer')).getByText('Map')).toBeTruthy();
+    } finally {
+      AsyncStorage.getItem.mockImplementation(async () => null);
+    }
+  });
+
+  it('opens on the satellite picture at once, with no grey first, when the choice is already known', async () => {
+    await layerService().setHikeMapLayer('satellite');
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.getItem.mockImplementation(async (key) => (key === 'zown:hikeMap:layer:v1' ? 'satellite' : null));
+    try {
+      const utils = await open();
+      await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+      expect(global.__previewMapProps.mapType).toBe('hybrid');
+    } finally {
+      AsyncStorage.getItem.mockImplementation(async () => null);
+    }
+  });
+
+  it('follows a choice made on the hike screen while this page is still open under it', async () => {
+    const utils = await open();
+    await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+    await act(async () => { await layerService().setHikeMapLayer('satellite'); });
+    expect(global.__previewMapProps.mapType).toBe('hybrid');
+  });
+
+  it('draws the other paths a little brighter on the satellite picture, and fainter on the grey map', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    const { OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } = runMap();
+    const others = () => polylines(utils).slice(0, 2).map((l) => l.props.strokeColor);
+    expect(others()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
+    await press(utils);
+    expect(others()).toEqual([OTHER_PATH_COLOR_SATELLITE, OTHER_PATH_COLOR_SATELLITE]);
+    const lines = polylines(utils);
+    expect(lines[lines.length - 1].props.strokeColor).toBe(runMap().ROUTE_COLOR); // the chosen path stays white
+    await press(utils);
+    expect(others()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
+  });
+
+  it('has no button when the route is the saved picture, which is not a map', async () => {
+    const record = kept();
+    const utils = await open(trail(), { record, inSearch: false, maps: new Error('no signal'), route: null, osm: new Error('no signal') });
+    expect(utils.getByTestId('trail-route-sketch')).toBeTruthy();
+    expect(utils.queryByTestId('trail-map-layer')).toBeNull();
+  });
+
+  it('has no button while there is no route to show', async () => {
+    const utils = await open(placesTrail());
+    expect(utils.queryByText('Trail Route')).toBeNull();
+    expect(utils.queryByTestId('trail-map-layer')).toBeNull();
+  });
+
+  it('keeps the other paths one tap away: a button over the map does not stop a line being chosen', async () => {
+    const utils = await open(placesTrail(), { osm: OSM });
+    await press(utils);
+    const grey = polylines(utils).find((l) => l.props.coordinates === OSM.routes[RED].coordinates);
+    await act(async () => { grey.props.onPress(); });
+    expect(utils.getByText('2.3 km route')).toBeTruthy();
+    expect(global.__previewMapProps.mapType).toBe('hybrid'); // and the picture stays satellite for the next path
   });
 });
 

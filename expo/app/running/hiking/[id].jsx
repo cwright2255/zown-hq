@@ -25,8 +25,10 @@ import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
 import TrailSketchMap from '@/components/TrailSketchMap';
+import MapLayerButton from '@/components/MapLayerButton';
+import { useHikeMapLayer } from '@/hooks/useHikeMapLayer';
 import { StartMarker, FinishMarker } from '@/components/RunMapMarkers';
-import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, OTHER_PATH_COLOR } from '@/constants/runMap';
+import { mapLook, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { useUserStore } from '@/store/userStore';
@@ -116,6 +118,7 @@ export default function TrailPreviewScreen() {
   const [osm, setOsm] = useState(() => ({ status: hasPoint ? 'loading' : 'done', maps: NO_MAPS, routes: NO_ROUTES, widened: false }));
   const [osmWaited, setOsmWaited] = useState(false); // OpenStreetMap has been waited for long enough to show the saved line
   const [osmTry, setOsmTry] = useState(0); // bumped by "Try again"
+  const [mapLayer, setMapLayer] = useHikeMapLayer(); // 'map' (grey) or 'satellite': one choice for the hiking maps, kept on the phone
   const [exporting, setExporting] = useState(false); // the route is being written out as a GPX file
   const [exportError, setExportError] = useState('');
 
@@ -447,7 +450,7 @@ export default function TrailPreviewScreen() {
                     key={selectedKey}
                     style={styles.routeMap}
                     provider={PROVIDER_DEFAULT}
-                    {...MAP_LOOK}
+                    {...mapLook(mapLayer)}
                     initialRegion={routeRegion(route.coordinates, { padding: 1.5 }) || undefined}
                     scrollEnabled={false}
                     zoomEnabled={false}
@@ -458,7 +461,7 @@ export default function TrailPreviewScreen() {
                       <Polyline
                         key={line.id}
                         coordinates={line.coordinates}
-                        strokeColor={OTHER_PATH_COLOR}
+                        strokeColor={mapLayer === 'satellite' ? OTHER_PATH_COLOR_SATELLITE : OTHER_PATH_COLOR}
                         strokeWidth={3}
                         tappable
                         onPress={() => setChosenMapId(line.id)}
@@ -473,6 +476,9 @@ export default function TrailPreviewScreen() {
                       <FinishMarker testID="trail-route-finish" />
                     </Marker>
                   </MapView>
+                )}
+                {!routeFromCache && !!MapView && (
+                  <MapLayerButton layer={mapLayer} onChange={setMapLayer} style={styles.mapLayerButton} testID="trail-map-layer" />
                 )}
               </View>
               {routeFromCache && (
@@ -605,6 +611,7 @@ const styles = StyleSheet.create({
   directionsText: { ...typography.bodySmall, color: colors.text, lineHeight: 20 },
   routeMapWrap: { borderRadius: radius.lg, overflow: 'hidden', height: 220 },
   routeMap: { flex: 1 },
+  mapLayerButton: { position: 'absolute', top: spacing.sm, right: spacing.sm },
   savedNote: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm },
   routeStatsRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
   routeStatText: { ...typography.caption, color: colors.textSecondary },

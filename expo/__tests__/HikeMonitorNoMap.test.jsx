@@ -104,6 +104,7 @@ describe('HikeMonitorScreen on a phone build without native maps', () => {
     expect(utils.getByTestId('hike-trail-view')).toBeTruthy();
     expect(utils.queryByTestId('hike-view-map')).toBeNull();
     expect(utils.queryByTestId('hike-view-trail')).toBeNull();
+    expect(utils.queryByTestId('hike-map-layer')).toBeNull(); // nothing to switch: there is no map
     const lines = utils.UNSAFE_getAllByType(SvgPolyline);
     expect(lines).toHaveLength(1);
     expect(lines[0].props.strokeDasharray).toBeTruthy();

@@ -1,7 +1,9 @@
 // Every map in the app is black, white and grey, and they all get that from one place.
 const fs = require('fs');
 const path = require('path');
-const { MAP_LOOK, MAP_STYLE, MAP_BG, ROUTE_COLOR, ROUTE_GLOW, MARKER_HALO, PATH_COLOR, OTHER_PATH_COLOR } = require('../constants/runMap');
+const {
+  MAP_LOOK, SATELLITE_LOOK, mapLook, MAP_STYLE, MAP_BG, ROUTE_COLOR, ROUTE_GLOW, MARKER_HALO, PATH_COLOR, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE,
+} = require('../constants/runMap');
 
 const ROOT = path.join(__dirname, '..');
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -32,6 +34,27 @@ describe('the look of the maps', () => {
     expect(MAP_LOOK.customMapStyle).toBe(MAP_STYLE);
   });
 
+  it('has a satellite picture that is the same look with imagery and place names under the line', () => {
+    expect(SATELLITE_LOOK.mapType).toBe('hybrid');
+    expect({ ...SATELLITE_LOOK, mapType: MAP_LOOK.mapType }).toEqual(MAP_LOOK);
+    expect(SATELLITE_LOOK.showsPointsOfInterest).toBe(false);
+    expect(SATELLITE_LOOK.showsBuildings).toBe(false);
+    expect(SATELLITE_LOOK.showsCompass).toBe(false);
+    expect(MAP_LOOK.mapType).toBe('mutedStandard'); // the grey map is not touched
+  });
+
+  it('gives the look for the layer chosen, and the grey map for anything it does not know', () => {
+    expect(mapLook('satellite')).toBe(SATELLITE_LOOK);
+    expect(mapLook('map')).toBe(MAP_LOOK);
+    [undefined, null, '', 'terrain', 'hybrid', 1, {}].forEach((v) => expect(mapLook(v)).toBe(MAP_LOOK));
+  });
+
+  it('draws the other paths brighter on the satellite picture, in the same grey-white', () => {
+    const alpha = (c) => Number(c.match(/[\d.]+/g)[3]);
+    expect(alpha(OTHER_PATH_COLOR_SATELLITE)).toBeGreaterThan(alpha(OTHER_PATH_COLOR));
+    expect(alpha(OTHER_PATH_COLOR_SATELLITE)).toBeLessThan(alpha(PATH_COLOR));
+  });
+
   it('uses only black, white and grey for the Android map style (every colour has equal red, green and blue)', () => {
     const colorsUsed = MAP_STYLE.flatMap((rule) => rule.stylers.map((s) => s.color).filter(Boolean));
     expect(colorsUsed.length).toBeGreaterThan(5);
@@ -39,7 +62,7 @@ describe('the look of the maps', () => {
   });
 
   it('uses only black, white and grey for the route, the markers and the paths', () => {
-    [ROUTE_COLOR, ROUTE_GLOW, MARKER_HALO, PATH_COLOR, OTHER_PATH_COLOR].forEach((c) => {
+    [ROUTE_COLOR, ROUTE_GLOW, MARKER_HALO, PATH_COLOR, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE].forEach((c) => {
       expect(`${c} ${isGrey(c)}`).toBe(`${c} true`);
     });
   });
@@ -61,9 +84,23 @@ describe('the look of the maps', () => {
       'components/RunRouteMap.jsx',
       'components/RunningMap.jsx',
     ]);
+    // the two hiking maps can switch to the satellite picture, so they take the look for the layer chosen; the run maps are always grey
+    const hiking = ['app/running/hiking/[id].jsx', 'app/running/hiking/monitor.jsx'];
     withMap.forEach((f) => {
       const src = fs.readFileSync(f, 'utf8');
-      expect(`${path.relative(ROOT, f)} ${src.includes('{...MAP_LOOK}')}`).toBe(`${path.relative(ROOT, f)} true`);
+      const rel = path.relative(ROOT, f).split(path.sep).join('/');
+      const spread = hiking.includes(rel) ? '{...mapLook(mapLayer)}' : '{...MAP_LOOK}';
+      expect(`${rel} ${src.includes(spread)}`).toBe(`${rel} true`);
+    });
+  });
+
+  it('can show the satellite picture on the hiking maps only, the run maps staying grey', () => {
+    const uses = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+    ['app/running/hiking/[id].jsx', 'app/running/hiking/monitor.jsx'].forEach((f) => {
+      expect(`${f} ${/<MapLayerButton/.test(uses(f))}`).toBe(`${f} true`);
+    });
+    ['components/RunRouteMap.jsx', 'components/RunningMap.jsx'].forEach((f) => {
+      expect(`${f} ${/MapLayerButton|mapLook\(/.test(uses(f))}`).toBe(`${f} false`);
     });
   });
 

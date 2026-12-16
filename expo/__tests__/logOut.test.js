@@ -201,6 +201,7 @@ const EVERY_KEY_THE_APP_SAVES = [
   'zown:workout:voiceCues',
   'zown:exerciseThumbs:v1',
   'zown:emergencyContact:v1',
+  'zown:hikeMap:layer:v1',
 ];
 
 describe('logging out: every saved key', () => {
@@ -624,6 +625,7 @@ describe('nothing the app saves is missing from the log-out list', () => {
     'services/spotifyService.js': 'the eight spotify_ keys',
     'services/voiceGuidanceService.js': 'zown:bodyScan:voiceGuidanceEnabled',
     'services/emergencyContact.js': 'zown:emergencyContact:v1',
+    'services/hikeMapLayer.js': 'zown:hikeMap:layer:v1',
     'services/exerciseThumbs.js': 'zown:exerciseThumbs:v1',
     'services/workoutCueService.js': 'zown:workout:voiceCues',
     'src/config/firebase.js': "Firebase's own sign-in record: signing out removes it",

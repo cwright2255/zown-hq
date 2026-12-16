@@ -43,8 +43,16 @@ export const MAP_LOOK = {
   showsCompass: false,
 };
 
+// The satellite picture, for the hiking maps (a button on the map switches to it): the same map with real imagery and place names
+// under the line. Google's map styles (the greys above) are not applied to imagery, so the two looks differ only in mapType.
+export const SATELLITE_LOOK = { ...MAP_LOOK, mapType: 'hybrid' };
+/** The map's look for the layer chosen: 'satellite' for the picture, anything else for the grey map. */
+export const mapLook = (layer) => (layer === 'satellite' ? SATELLITE_LOOK : MAP_LOOK);
+
 // A path to choose on a map: the one picked is a bright dashed line (or, in the
 // trail preview, a white line with a glow like a run's route), the others are
 // faint grey-white lines under it.
 export const PATH_COLOR = 'rgba(255, 255, 255, 0.9)';
 export const OTHER_PATH_COLOR = 'rgba(255, 255, 255, 0.4)';
+// On the satellite picture the other paths need to be a little brighter to be seen against trees and ground.
+export const OTHER_PATH_COLOR_SATELLITE = 'rgba(255, 255, 255, 0.75)';

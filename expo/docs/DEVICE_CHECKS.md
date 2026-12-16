@@ -3542,3 +3542,44 @@ Close and open the app twice.
 - **Trails kept for offline use before this update keep their old lines** (cut at 2 km, where they were). Open the trail with signal and save it for offline again to replace the line.
 - **Only the paths OpenStreetMap has named are found.** A trail nobody has drawn and named on the map is not there to find. That is the data, not the app.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.
+
+## Satellite picture on the hiking maps (16 December 2026)
+
+The two hiking maps, the route on the trail page and the live map on a hike, can now switch from the grey map to a satellite picture (real imagery with place names). The run maps are not changed.
+
+**What it does**
+
+- **The button:** a small "Satellite" button in the top corner of the map. On the trail page it is top right; on the hike screen it is top left, so it does not sit over the Map / Trail choice. Pressing it switches to the satellite picture, and the button then says "Map" to go back.
+- **Grey stays the default.** Nothing changes until the button is pressed.
+- **One choice for both maps.** The choice is kept on this phone, so a hike starts on the picture the trail page was showing, and it is still there next time. It is not sent to Zown or anyone, and is removed when you log out.
+- **The line is the same:** the route, the start and finish, the walked path and your dot are drawn as before over the picture. The other paths are drawn a little brighter on the satellite picture so they can be seen against trees and ground.
+- **Only on a real map.** The button is not shown on the saved picture of a route (the sketch shown when there is no signal), or on the hike screen's Trail picture, since neither is a map.
+- **The map does not move.** Switching changes only the picture: the view, the zoom and the line stay where they were.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Satellite view on hiking maps"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail with a route: the map is grey with a "Satellite" button in the top right. Press it: the map becomes the satellite picture with the white route over it, and the button says "Map". Press it: grey again.
+- [ ] Pick a trail with several paths: the faint paths are visible on the satellite picture, and tapping one still chooses it.
+- [ ] Start a hike: it opens on the picture you left on. The button is top left. Switch, then press Trail and back to Map: the picture is the one you chose.
+- [ ] Walk a little: the white line and your dot are clear over the imagery.
+- [ ] Close the app and open it again: the picture is the one you left on.
+- [ ] Look at a run's map (Running): still grey, no button.
+- [ ] In Airplane mode on the hike screen: the screen shows the Trail picture by itself (as before), with no button.
+
+**Things this does not do**
+
+- **It has not been tried on a phone.** The tests check which picture each screen asks the map for and that the button and the line behave. How the imagery looks on your phone, how clear the line is over it, and whether the button sits well on the map, is the check above. If the line is hard to see over some terrain, say where and I will change the line.
+- **The satellite picture needs signal.** Imagery is loaded as the map is looked at. Offline, the map under the line stays blank (the line is still drawn), and the hike screen already switches to the Trail picture by itself when there is no signal. The saved copy of a trail for offline use is the line only; it does not include imagery. Saved satellite pictures for offline use are a separate piece of work.
+- **It is the map service's picture, not a new service.** On iPhone it is Apple Maps' satellite view, on Android Google's. Nothing was added to the app's keys or settings.
+- **No terrain or 3D view yet.** That is a separate piece of work.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched. The kept choice is one small value on the phone and does no harm if it stays.

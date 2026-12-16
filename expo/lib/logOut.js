@@ -180,6 +180,8 @@ export const LOG_OUT_KEYS = [
   'zown:exerciseThumbs:v1',
   // The person to text from the emergency panel on a hike (services/emergencyContact.js)
   'zown:emergencyContact:v1',
+  // Which picture the hiking maps show, grey or satellite (services/hikeMapLayer.js)
+  'zown:hikeMap:layer:v1',
 ];
 
 /** Keys that are one per account, so the key itself ends with the account's id: all of them are removed. */

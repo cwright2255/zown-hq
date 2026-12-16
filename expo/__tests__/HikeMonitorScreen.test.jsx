@@ -146,6 +146,7 @@ describe('HikeMonitorScreen', () => {
     warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     global.__router = { replace: jest.fn(), back: jest.fn() };
     global.__params = { id: 'trailapi-7', mapId: '55', pathName: 'Ridge Trail' };
+    require('@/services/hikeMapLayer').setHikeMapLayer('map'); // the grey map, as when nothing was chosen
     global.__polylines = [];
     global.__markers = [];
     global.__mapProps = null;
@@ -876,6 +877,97 @@ describe('HikeMonitorScreen', () => {
     });
   });
 
+  describe('the satellite picture', () => {
+    const layerService = () => require('@/services/hikeMapLayer');
+    const runMap = () => require('@/constants/runMap');
+    const layerButton = (utils) => utils.getByTestId('hike-map-layer');
+
+    it('starts on the grey map, with a button that offers the satellite picture', async () => {
+      const utils = await mount();
+      expect(global.__mapProps.mapType).toBe('mutedStandard');
+      expect(global.__mapProps.customMapStyle).toBe(runMap().MAP_STYLE);
+      expect(within(layerButton(utils)).getByText('Satellite')).toBeTruthy();
+    });
+
+    it('switches the map to the satellite picture and back, with the line, the markers and the view as they were', async () => {
+      const utils = await mount();
+      act(() => { store().ingest(walk(60)); });
+      await tick(60);
+      const regionBefore = global.__mapProps.region;
+      const linesBefore = global.__polylines.length;
+      fireEvent.press(layerButton(utils));
+      const { SATELLITE_LOOK, MAP_LOOK } = runMap();
+      Object.keys(SATELLITE_LOOK).forEach((key) => expect(`${key} ${global.__mapProps[key] === SATELLITE_LOOK[key]}`).toBe(`${key} true`));
+      expect(global.__mapProps.mapType).toBe('hybrid');
+      expect(global.__mapProps.region).toEqual(regionBefore); // the map is not moved
+      expect(within(layerButton(utils)).getByText('Map')).toBeTruthy();
+      expect(utils.getByTestId('hike-map-here')).toBeTruthy();
+      expect(global.__polylines.length).toBeGreaterThan(linesBefore); // drawn again over the picture
+      fireEvent.press(layerButton(utils));
+      Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__mapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
+      expect(within(layerButton(utils)).getByText('Satellite')).toBeTruthy();
+    });
+
+    it('keeps the choice on the phone', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+      AsyncStorage.setItem.mockClear();
+      AsyncStorage.removeItem.mockClear();
+      const utils = await mount();
+      fireEvent.press(layerButton(utils));
+      expect(AsyncStorage.setItem).toHaveBeenCalledWith('zown:hikeMap:layer:v1', 'satellite');
+      fireEvent.press(layerButton(utils));
+      expect(AsyncStorage.removeItem).toHaveBeenCalledWith('zown:hikeMap:layer:v1');
+    });
+
+    it('opens on the satellite picture when that was the last choice, which the phone had kept', async () => {
+      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+      AsyncStorage.getItem.mockImplementation(async (key) => (key === 'zown:hikeMap:layer:v1' ? 'satellite' : null));
+      try {
+        const utils = await mount();
+        expect(global.__mapProps.mapType).toBe('hybrid');
+        expect(within(layerButton(utils)).getByText('Map')).toBeTruthy();
+      } finally {
+        AsyncStorage.getItem.mockImplementation(async () => null);
+      }
+    });
+
+    it('is on the map only: the trail picture, which is not a map, has no button, and the map brings it back', async () => {
+      const utils = await mount();
+      fireEvent.press(utils.getByTestId('hike-view-trail'));
+      expect(utils.queryByTestId('hike-map-layer')).toBeNull();
+      fireEvent.press(utils.getByTestId('hike-view-map'));
+      expect(utils.getByTestId('hike-map-layer')).toBeTruthy();
+    });
+
+    it('stays on the satellite picture through the trail picture and back', async () => {
+      const utils = await mount();
+      fireEvent.press(layerButton(utils));
+      fireEvent.press(utils.getByTestId('hike-view-trail'));
+      fireEvent.press(utils.getByTestId('hike-view-map'));
+      expect(global.__mapProps.mapType).toBe('hybrid');
+    });
+
+    it('does not touch the hike: nothing is recorded, paused or saved by switching', async () => {
+      const utils = await mount();
+      act(() => { store().ingest(walk(60)); });
+      await tick(60);
+      const before = store().tracker;
+      fireEvent.press(layerButton(utils));
+      fireEvent.press(layerButton(utils));
+      expect(store().tracker.status).toBe(before.status);
+      expect(store().tracker.distanceM).toBe(before.distanceM);
+      expect(global.__hiking.addCompletedHike).not.toHaveBeenCalled();
+    });
+
+    it('is not in the way of the Map and Trail choice: it is on the other side of the map', async () => {
+      const utils = await mount();
+      const style = JSON.stringify(layerButton(utils).props.style);
+      expect(style).toContain('"left"');
+      expect(style).not.toContain('"right"');
+      expect(utils.getByTestId('hike-view-map')).toBeTruthy();
+    });
+  });
+
   describe('the map, or the trail alone', () => {
     const selected = (utils, mode) => utils.getByTestId(`hike-view-${mode}`).props.accessibilityState.selected;
 
@@ -1345,6 +1437,17 @@ describe('HikeMonitorScreen', () => {
       expect(tappable[0].strokeWidth).toBe(4);
       // nothing is dashed yet: no path is being followed
       expect(global.__polylines.filter((p) => p.lineDashPattern)).toHaveLength(0);
+    });
+
+    it('draws the faint paths a little brighter on the satellite picture', async () => {
+      const { OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } = require('@/constants/runMap');
+      const utils = await mount();
+      const faint = () => global.__polylines.filter((p) => p.tappable).slice(-2).map((p) => p.strokeColor);
+      expect(faint()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
+      fireEvent.press(utils.getByTestId('hike-map-layer'));
+      expect(faint()).toEqual([OTHER_PATH_COLOR_SATELLITE, OTHER_PATH_COLOR_SATELLITE]);
+      fireEvent.press(utils.getByTestId('hike-map-layer'));
+      expect(faint()).toEqual([OTHER_PATH_COLOR, OTHER_PATH_COLOR]);
     });
 
     it('follows a path tapped on the map: it is watched, drawn dashed in white, and left out of the faint ones', async () => {

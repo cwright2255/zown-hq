@@ -40,8 +40,10 @@ import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
 import TrailSketchMap from '@/components/TrailSketchMap';
 import HikeSos from '@/components/HikeSos';
+import MapLayerButton from '@/components/MapLayerButton';
+import { useHikeMapLayer } from '@/hooks/useHikeMapLayer';
 import { StartMarker, FinishMarker, HereMarker } from '@/components/RunMapMarkers';
-import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, PATH_COLOR, OTHER_PATH_COLOR } from '@/constants/runMap';
+import { mapLook, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, PATH_COLOR, OTHER_PATH_COLOR, OTHER_PATH_COLOR_SATELLITE } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { useUserStore } from '@/store/userStore';
@@ -138,6 +140,7 @@ export default function HikeWeatherMonitorScreen() {
   const [snapshot, setSnapshot] = useState(null);
   const [weatherFailed, setWeatherFailed] = useState(false); // the last weather check could not reach the network
   const [viewChoice, setViewChoice] = useState(null); // null: automatic, else 'map' or 'trail'
+  const [mapLayer, setMapLayer] = useHikeMapLayer(); // 'map' (grey) or 'satellite': one choice for the hiking maps, kept on the phone
   const [offTrail, setOffTrail] = useState(null); // null, or { distanceM } while strayed from the chosen path
   const [offMuted, setOffMuted] = useState(false); // off-trail warnings switched off for this hike
   const [isChecking, setIsChecking] = useState(true);
@@ -655,7 +658,7 @@ export default function HikeWeatherMonitorScreen() {
               <MapView
                 style={styles.map}
                 provider={PROVIDER_DEFAULT}
-                {...MAP_LOOK}
+                {...mapLook(mapLayer)}
                 region={trailRegion || {
                   latitude: (mapCenter || currentLocation).latitude,
                   longitude: (mapCenter || currentLocation).longitude,
@@ -667,7 +670,7 @@ export default function HikeWeatherMonitorScreen() {
                   <Polyline
                     key={p.id}
                     coordinates={p.coordinates}
-                    strokeColor={OTHER_PATH_COLOR}
+                    strokeColor={mapLayer === 'satellite' ? OTHER_PATH_COLOR_SATELLITE : OTHER_PATH_COLOR}
                     strokeWidth={4}
                     tappable
                     onPress={() => setFollowId(p.id)}
@@ -696,6 +699,9 @@ export default function HikeWeatherMonitorScreen() {
                   <HereMarker testID="hike-map-here" />
                 </Marker>
               </MapView>
+            )}
+            {MapView && view === 'map' && (
+              <MapLayerButton layer={mapLayer} onChange={setMapLayer} style={styles.mapLayerButton} testID="hike-map-layer" />
             )}
             {MapView && (
               <View style={styles.viewToggle}>
@@ -940,6 +946,7 @@ const styles = StyleSheet.create({
     position: 'absolute', top: spacing.sm, right: spacing.sm, flexDirection: 'row',
     backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: radius.pill, padding: 2,
   },
+  mapLayerButton: { position: 'absolute', top: spacing.sm, left: spacing.sm },
   viewPill: { paddingVertical: 4, paddingHorizontal: 12, borderRadius: radius.pill },
   viewPillActive: { backgroundColor: '#FFFFFF' },
   viewPillText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
