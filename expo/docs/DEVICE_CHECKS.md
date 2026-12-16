@@ -3656,3 +3656,39 @@ Close and open the app twice.
 - **Free public servers are still not promised.** Two free servers are better than one, and a North America copy answers faster, but they can still be slow or down. The lasting fix is still our own function in front of the data that keeps answers for everyone (or a paid Overpass service), as described above. That is a separate piece of work.
 - **The edges of "near North America" are a rectangle, not a border.** A place just outside the real edges (the north of Canada, the south of Texas, Mexico) is asked of the world-wide server only, which is slower but correct. A place just inside never gets a wrong empty answer.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored on a server and no function is touched.
+
+## Back and save buttons on the trail page (16 December 2026)
+
+On a trail's page the back and save buttons were drawn in the wrong places. The save button sat too high, half off the right edge of the screen (its own row was shared with the whole header, which includes the notch area, and the header took the width), and the back button scrolled up with the photo until it landed on top of the clock.
+
+**What it does**
+
+- **Both buttons are in one bar at the top of the screen, and stay there when the page scrolls.** Back at the left, save at the right, level with each other, the same size, with the same side gutter as the rest of the page, below the clock and the notch.
+- **Both are on dark circles** (the same dark, see-through circle), so each can be seen over the photo and over the white page as you scroll.
+- **Back:** goes back to where you came from; if the trail page was opened directly and there is nowhere to go back to, it goes to Home.
+- **Save:** works as before (saving the trail keeps it on the phone for offline use).
+- **Nothing else on the page changes.** The photo, the facts, the paths and the map are as before.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Fix the back and save buttons on trail pages"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail: the back button is at the top left and the save button at the top right, both on dark circles, level with each other and below the clock.
+- [ ] Scroll down the page and back: both buttons stay where they are, over the photo and then over the page. Nothing slides under the clock.
+- [ ] Press the save button: the bookmark fills in; press it again: it clears.
+- [ ] Press the back button: you go back to the list you came from.
+- [ ] On a smaller or older phone (no notch), or with a larger text size: the buttons are still below the clock and not cut off.
+
+**Things this does not do**
+
+- **It has not been looked at on a phone.** The tests check where the buttons are placed (below the notch, one row, both on screen, not inside the scrolling part), not how they look. If the circles look heavy over a bright photo, say so and I will change the shade.
+- **The "Start Hike" and "Get Directions" bar at the bottom of the page still overlaps the last card.** That is a separate issue.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

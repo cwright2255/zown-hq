@@ -17,7 +17,10 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => {
   const mockReact = require('react');
   const mockRn = require('react-native');
-  return { SafeAreaView: (props) => mockReact.createElement(mockRn.View, null, props.children) };
+  return {
+    SafeAreaView: (props) => mockReact.createElement(mockRn.View, null, props.children),
+    useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+  };
 }, { virtual: true });
 jest.mock('react-native-maps', () => {
   const mockReact = require('react');
@@ -297,6 +300,25 @@ describe('keeping a trail for when there is no signal', () => {
 
   const PATHS = [{ id: 11, name: 'Main loop' }, { id: 12, name: 'Short cut' }];
   const ROUTE_12 = { ...ROUTE, distanceKm: 6.6 };
+
+  it('goes back when the back button is pressed', async () => {
+    const utils = await open(trail(), { maps: PATHS });
+    fireEvent.press(utils.getByTestId('trail-back-button'));
+    expect(global.__router.back).toHaveBeenCalledTimes(1);
+    expect(utils.getByTestId('trail-back-button').props.accessibilityLabel).toBe('Go back');
+  });
+
+  it('goes to home when there is nowhere to go back to (the page was opened directly)', async () => {
+    const utils = await open(trail(), { maps: PATHS });
+    global.__router.canGoBack = () => false;
+    global.__router.replace = jest.fn();
+    fireEvent.press(utils.getByTestId('trail-back-button'));
+    expect(global.__router.replace).toHaveBeenCalledWith('/hq');
+    expect(global.__router.back).not.toHaveBeenCalled();
+    global.__router.canGoBack = () => true;
+    fireEvent.press(utils.getByTestId('trail-back-button'));
+    expect(global.__router.back).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps the trail, and downloads its other paths, when it is saved', async () => {
     const utils = await open(trail(), { maps: PATHS });

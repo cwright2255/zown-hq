@@ -18,7 +18,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, Pressable, Linking, Platform, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '@/components/ScreenHeader';
@@ -78,6 +78,7 @@ const SAVED_ROUTE_WAIT_MS = 4000;
 export default function TrailPreviewScreen() {
   const params = useLocalSearchParams();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const units = useSettingsStore((s) => s.units); // Settings > Distance Units: miles or km
   const trailId = typeof params.id === 'string' ? params.id : '';
   const { getTrailById, savedTrailIds, toggleSaveTrail, userLocation } = useHikingStore();
@@ -286,6 +287,12 @@ export default function TrailPreviewScreen() {
     if (!result.ok) setExportError(gpxShareErrorText(result.reason));
   };
 
+  // Back to where the person came from; if there is nowhere to go back to (the page was opened directly), to home.
+  const goBack = () => {
+    if (typeof router.canGoBack === 'function' && !router.canGoBack()) router.replace('/hq');
+    else router.back();
+  };
+
   if (!trail) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom', 'left', 'right']}>
@@ -337,18 +344,6 @@ export default function TrailPreviewScreen() {
               <Ionicons name="image-outline" size={40} color={colors.textSecondary} />
             </View>
           )}
-          <View style={styles.heroHeader}>
-            <ScreenHeader showBack transparent />
-            <Pressable
-              style={styles.saveBtn}
-              onPress={handleToggleSave}
-              testID="trail-save-button"
-              accessibilityRole="button"
-              accessibilityLabel={saved ? 'Remove from saved trails' : 'Save trail'}
-            >
-              <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color="#FFF" />
-            </Pressable>
-          </View>
         </View>
 
         <View style={styles.body}>
@@ -552,6 +547,29 @@ export default function TrailPreviewScreen() {
         </View>
       </ScrollView>
 
+      {/* The back and save buttons stay where they are as the page scrolls: level with each other, below the status bar, on dark
+          circles so they can be seen over the photo and over the page. */}
+      <View style={[styles.topBar, { top: insets.top + spacing.sm }]} pointerEvents="box-none" testID="trail-top-bar">
+        <Pressable
+          style={styles.topBtn}
+          onPress={goBack}
+          testID="trail-back-button"
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color="#FFF" />
+        </Pressable>
+        <Pressable
+          style={styles.topBtn}
+          onPress={handleToggleSave}
+          testID="trail-save-button"
+          accessibilityRole="button"
+          accessibilityLabel={saved ? 'Remove from saved trails' : 'Save trail'}
+        >
+          <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color="#FFF" />
+        </Pressable>
+      </View>
+
       <View style={styles.bottomBar}>
         <PrimaryButton
           title="Start Hike"
@@ -585,12 +603,12 @@ const styles = StyleSheet.create({
   heroWrap: { position: 'relative' },
   hero: { width: '100%', height: 260 },
   heroFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
-  heroHeader: {
-    position: 'absolute', top: 0, left: 0, right: 0,
+  topBar: {
+    position: 'absolute', left: 0, right: 0,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.base,
   },
-  saveBtn: {
-    width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)',
+  topBtn: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center', justifyContent: 'center',
   },
   body: { padding: spacing.base },
