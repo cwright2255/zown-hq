@@ -3286,9 +3286,9 @@ An app updated before the functions are deployed shows the coin tags and the Zow
 
 ## Video box: the whole clip, centered (15 December 2026)
 
-What it is: the demonstration clip in the video box of the workout screen is shown whole and centered, as it was before the box was made to fill, so a tall or square clip is no longer cropped (the head cut off in a Burpee or Jump Squat). The space beside the clip is no longer dark: it is a copy of the clip's own picture, blurred and stretched over the whole box, over studio grey, so the clip seems to fill the box. The full-screen view is unchanged (it already showed the whole clip).
+What it is: the demonstration clip in the video box of the workout screen is shown whole and centered, as it was before the box was made to fill, so a tall or square clip is no longer cropped (the head cut off in a Burpee or Jump Squat). The space beside the clip is no longer dark: it carries on the clip's own studio, so the clip seems to fill the box (the way it does this is described in "Video box: the studio carried on beside the clip", below). The full-screen view is unchanged (it already showed the whole clip).
 
-- **Where:** `app/workout/active.jsx` (`fit="contain"` for the clip on screen and the one held ready behind it), `components/DemoBackdrop.jsx`, and the grey and the blur in `lib/demoBackdrop.js`. The picture is the one the app already gets with the clip from `getYmoveExercise` (`imageUrl`), so **no function change and no deploy is needed.**
+- **Where:** `app/workout/active.jsx` (`fit="contain"` for the clip on screen and the one held ready behind it), `components/DemoBackdrop.jsx`, and the grey in `lib/demoBackdrop.js`. The picture is the one the app already gets with the clip from `getYmoveExercise` (`imageUrl`), so **no function change and no deploy is needed.**
 - **Also changed, so they still show on the light studio:** the full-screen button is a dark translucent circle (it was white at 20%, which vanished on white), the progress bar has a dark track under its white fill, and the loading spinner is dark grey. The dark pills for the rep and the clock are as before.
 
 **Publishing it**
@@ -3315,5 +3315,39 @@ Close and open the app twice.
 **Things this does not do**
 
 - **It has not been looked at on a phone.** I measured your recording (the clips' studio is near white at the top and a little darker toward the bottom, and a little pink in the grey, with the white clip pure white) and the tests check the fit, the backdrop and the buttons. How well the blurred picture matches the sides of each clip is exactly what the phone check above is for.
-- **The match is close, not exact.** The sides show the picture's colours stretched sideways, not the clip's own pixels, so on a clip with a strong shadow or a person near the edge the two can differ a little. If a clip looks wrong, tell me which one and I will look at that clip.
+- **How the sides are made changed afterwards**, to carry on from the clip's own edge (below).
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Video box: the studio carried on beside the clip (16 December 2026)
+
+What it is: the clip in the video box stays whole and centered, not zoomed and not cropped, and the space beside it now carries on the clip's own studio the way a background is extended in a photo editor. The thin strip of the clip's picture along its edge is stretched out to the edge of the box, so the colour and the shading of the studio run straight on from the clip, with no join. This replaces the blurred copy of the whole picture that was drawn there before, which looked like a separate block beside the clip. A clip that is wider than the box gets the same above and below.
+
+- **Where:** `lib/demoBackdrop.js` (where the clip sits, and the pieces that are stretched), `components/DemoBackdrop.jsx` (draws them), `components/ExerciseDemo.jsx` (tells the box how big the clip is once it is ready), `app/workout/active.jsx` (keeps the size of each exercise's clip, also for the clip held ready behind). It uses the picture the app already gets with the clip (`imageUrl`), so **no function change and no deploy is needed.**
+- **What is not changed:** the clip, its fit (`contain`), the full-screen view, the buttons over the box, and the grey that shows until the clip is ready or when an exercise has no picture.
+
+**Publishing it**
+
+From `expo/`:
+
+```
+eas update --branch main --environment production --message "Extend the clip's studio beside the clip"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Start a workout with Burpee or Jump Squat. The model is whole, head to feet, exactly as big as before: nothing is zoomed in.
+- [ ] Beside the clip the studio carries on to the sides of the box: no hard edge, no block of a different colour, no line where the clip ends. The shading toward the sides of the studio goes on the same way.
+- [ ] Open a clip where the person or the mat touches the left or the right edge of the clip. A dark band that runs out sideways from it is expected there (the mat or the leg carried on); tell me which exercise if it looks wrong.
+- [ ] Go to the next exercise and back: the sides are there at once, not grey for a moment first (a brief grey while a clip loads is fine).
+- [ ] A clip that is wider than the box has the studio above and below it, not at the sides.
+- [ ] The full-screen button, the progress bar and the clock are readable over the sides.
+- [ ] With the YMove Pro plan on, there is no "TRIAL" mark on the clips, so none smears out sideways.
+
+**Things this does not do**
+
+- **It has not been looked at on a phone.** I tested the idea on frames from your recordings (the sides carried on cleanly where the studio was clean, with a faint smear where a "TRIAL" letter touched the edge, which the Pro plan removes), and the tests check the maths of where each piece goes. How it looks on each real clip is the phone check above.
+- **It assumes the clip's picture is the same shot as the clip.** If a picture is framed differently from its clip, the sides can differ a little in tone from the clip's edge.
+- **The blur is a setting I chose** (`DEMO_EDGE_BLUR`, 8). iPhone and Android do not blur by exactly the same amount, so one may look a touch softer than the other.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

@@ -426,6 +426,9 @@ export default function ActiveWorkoutScreen() {
   // What the lookup found for each exercise: { videoUrl, imageUrl } (a real video of the movement when there is one, otherwise the GIF or picture).
   const [demoMedia, setDemoMedia] = useState({});
   const [demoLoading, setDemoLoading] = useState({});
+  // The size each exercise's clip says it is, {width, height}, by exercise id: the video box extends the clip's studio into the space beside it from it.
+  const [clipSizes, setClipSizes] = useState({});
+  const rememberClipSize = (id, size) => setClipSizes((was) => (was[id]?.width === size.width && was[id]?.height === size.height ? was : { ...was, [id]: size }));
   const [showFullscreenVideo, setShowFullscreenVideo] = useState(false);
   const checkedVideoIdsRef = useRef(new Set());
 
@@ -1074,12 +1077,12 @@ export default function ActiveWorkoutScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Video / demo area: about a third of the screen, so the set to log is in view without scrolling. The whole clip shows, centered (nothing
-            is cropped), and the space beside it is the clip's own picture blurred over studio grey (components/DemoBackdrop.jsx), so the clip
-            seems to fill the box. The full-screen button shows it larger. */}
+            is cropped or zoomed), and the space beside it is the clip's own studio carried on outward from the clip's edge (components/DemoBackdrop.jsx),
+            so the clip seems to fill the box. The full-screen button shows it larger. */}
         <View style={[styles.videoArea, { height: demoHeight(windowHeight) }]} testID="video-area">
           {hasDemo ? (
             [
-              <DemoBackdrop key={`backdrop-${currentExercise.id}`} imageUrl={currentMedia.imageUrl} />,
+              <DemoBackdrop key={`backdrop-${currentExercise.id}`} imageUrl={currentMedia.imageUrl} clipSize={clipSizes[currentExercise.id]} />,
               <ExerciseDemo
                 key={currentExercise.id}
                 videoUrl={currentMedia.videoUrl}
@@ -1087,6 +1090,7 @@ export default function ActiveWorkoutScreen() {
                 style={StyleSheet.absoluteFillObject}
                 fit="contain"
                 playing={isPlaying && !isResting}
+                onSize={(size) => rememberClipSize(currentExercise.id, size)}
                 onError={(e) => console.warn('[ActiveWorkout] exercise demo failed to load:', e)}
               />,
               // The video of the exercise that comes next is loaded behind this one, held on its first frame and hidden (the same video, kept by the
@@ -1099,6 +1103,7 @@ export default function ActiveWorkoutScreen() {
                   style={[StyleSheet.absoluteFillObject, styles.demoPreload]}
                   fit="contain"
                   playing={false}
+                  onSize={(size) => rememberClipSize(preloadNext.id, size)}
                 />
               ),
             ]
