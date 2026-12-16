@@ -39,6 +39,8 @@ import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
 import TrailSketchMap from '@/components/TrailSketchMap';
+import { StartMarker, FinishMarker, HereMarker } from '@/components/RunMapMarkers';
+import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, PATH_COLOR, OTHER_PATH_COLOR } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { useUserStore } from '@/store/userStore';
@@ -613,6 +615,7 @@ export default function HikeWeatherMonitorScreen() {
               <MapView
                 style={styles.map}
                 provider={PROVIDER_DEFAULT}
+                {...MAP_LOOK}
                 region={trailRegion || {
                   latitude: (mapCenter || currentLocation).latitude,
                   longitude: (mapCenter || currentLocation).longitude,
@@ -624,19 +627,34 @@ export default function HikeWeatherMonitorScreen() {
                   <Polyline
                     key={p.id}
                     coordinates={p.coordinates}
-                    strokeColor={colors.textSecondary}
+                    strokeColor={OTHER_PATH_COLOR}
                     strokeWidth={4}
                     tappable
                     onPress={() => setFollowId(p.id)}
                   />
                 ))}
                 {routeLine && (
-                  <Polyline coordinates={routeLine} strokeColor={colors.blue} strokeWidth={5} lineDashPattern={[8, 6]} />
+                  <Polyline coordinates={routeLine} strokeColor={PATH_COLOR} strokeWidth={5} lineDashPattern={[8, 6]} zIndex={1} />
                 )}
                 {walkedPath.length > 1 && (
-                  <Polyline coordinates={walkedPath} strokeColor={colors.green} strokeWidth={4} />
+                  <Polyline coordinates={walkedPath} strokeColor={ROUTE_GLOW} strokeWidth={ROUTE_GLOW_WIDTH} lineCap="round" lineJoin="round" zIndex={2} />
                 )}
-                <Marker coordinate={currentLocation} pinColor="green" />
+                {walkedPath.length > 1 && (
+                  <Polyline coordinates={walkedPath} strokeColor={ROUTE_COLOR} strokeWidth={ROUTE_WIDTH} lineCap="round" lineJoin="round" zIndex={3} />
+                )}
+                {routeLine && routeLine.length > 1 && (
+                  <Marker coordinate={routeLine[0]} anchor={{ x: 0.5, y: 0.5 }} zIndex={4} tracksViewChanges={false}>
+                    <StartMarker testID="hike-map-start" />
+                  </Marker>
+                )}
+                {routeLine && routeLine.length > 1 && (
+                  <Marker coordinate={routeLine[routeLine.length - 1]} anchor={{ x: 0.5, y: 0.5 }} zIndex={5} tracksViewChanges={false}>
+                    <FinishMarker testID="hike-map-finish" />
+                  </Marker>
+                )}
+                <Marker coordinate={currentLocation} anchor={{ x: 0.5, y: 0.5 }} zIndex={6}>
+                  <HereMarker testID="hike-map-here" />
+                </Marker>
               </MapView>
             )}
             {MapView && (

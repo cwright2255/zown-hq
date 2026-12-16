@@ -10,7 +10,7 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Polyline as SvgPolyline, Circle } from 'react-native-svg';
 import { routeRegion, routeSketch } from '../lib/runDetail';
-import { MAP_BG, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, MARKER_HALO } from '../constants/runMap';
+import { MAP_LOOK, MAP_BG, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, MARKER_HALO } from '../constants/runMap';
 import { StartMarker, FinishMarker } from './RunMapMarkers';
 
 let MapView = null;
@@ -74,8 +74,7 @@ export default function RunRouteMap({
           ref={mapRef}
           style={StyleSheet.absoluteFillObject}
           provider={PROVIDER_DEFAULT}
-          mapType="mutedStandard"
-          userInterfaceStyle="dark"
+          {...MAP_LOOK}
           initialRegion={region}
           onMapReady={fit}
           scrollEnabled={false}
@@ -83,9 +82,6 @@ export default function RunRouteMap({
           rotateEnabled={false}
           pitchEnabled={false}
           toolbarEnabled={false}
-          showsCompass={false}
-          showsPointsOfInterest={false}
-          showsBuildings={false}
         >
           <Polyline coordinates={points} strokeColor={ROUTE_GLOW} strokeWidth={ROUTE_GLOW_WIDTH} lineCap="round" lineJoin="round" zIndex={1} />
           <Polyline coordinates={points} strokeColor={ROUTE_COLOR} strokeWidth={ROUTE_WIDTH} lineCap="round" lineJoin="round" zIndex={2} />

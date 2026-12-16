@@ -11,3 +11,40 @@ export const ROUTE_GLOW = 'rgba(255, 255, 255, 0.28)';
 export const ROUTE_WIDTH = 5;
 export const ROUTE_GLOW_WIDTH = 11;
 export const MARKER_HALO = 'rgba(255, 255, 255, 0.2)';
+
+// The base map under every map in the app (the live run, a saved run or hike, the
+// trail preview and the live hike), so they all look the same: black, white and
+// grey, with no coloured parks, no shop pins and no coloured route. Each map
+// spreads this in, so a change here changes all of them.
+//   mapType / userInterfaceStyle: the muted dark map on iPhone (Apple Maps)
+//   customMapStyle: the same greys on Android (Google Maps); iPhone ignores it
+export const MAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#1c1c1c' }] },
+  { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#8e8e8e' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#1c1c1c' }] },
+  { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#3a3a3a' }] },
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ visibility: 'on' }, { color: '#2a2a2a' }] },
+  { featureType: 'poi.park', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#212121' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#383838' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1c1c1c' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#484848' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0d0d0d' }] },
+];
+export const MAP_LOOK = {
+  mapType: 'mutedStandard',
+  userInterfaceStyle: 'dark',
+  customMapStyle: MAP_STYLE,
+  showsPointsOfInterest: false,
+  showsBuildings: false,
+  showsCompass: false,
+};
+
+// A path to choose on a map: the one picked is a bright dashed line (or, in the
+// trail preview, a white line with a glow like a run's route), the others are
+// faint grey-white lines under it.
+export const PATH_COLOR = 'rgba(255, 255, 255, 0.9)';
+export const OTHER_PATH_COLOR = 'rgba(255, 255, 255, 0.4)';

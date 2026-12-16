@@ -23,11 +23,12 @@ jest.mock('react-native-maps', () => {
   const mockReact = require('react');
   const mockRn = require('react-native');
   const MapView = (props) => {
+    global.__previewMapProps = props;
     mockReact.useEffect(() => { global.__mapMounts = (global.__mapMounts || 0) + 1; }, []);
     return mockReact.createElement(mockRn.View, { testID: 'trail-route-map' }, props.children);
   };
   const Polyline = () => null;
-  const Marker = () => null;
+  const Marker = (props) => mockReact.createElement(mockRn.View, { testID: 'marker' }, props.children);
   return { __esModule: true, default: MapView, MapView, Polyline, Marker, PROVIDER_DEFAULT: null };
 });
 jest.mock('@/components/ScreenHeader', () => ({ __esModule: true, default: () => null }));
@@ -203,9 +204,20 @@ describe('TrailPreviewScreen', () => {
     expect(Service.fetchRouteForMap).toHaveBeenCalledWith(11);
     await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
     expect(utils.getByTestId('trail-route-map')).toBeTruthy();
-    expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(1);
+    // the route is a glow under a white line, like a run's
+    expect(utils.UNSAFE_queryAllByType(Maps.Polyline)).toHaveLength(2);
     expect(utils.getByText('4.2 km route')).toBeTruthy();
     expect(utils.getByText('120 m elevation gain')).toBeTruthy();
+  });
+
+  it('shows the route on the same black, white and grey map as the run maps, with a start and a finish', async () => {
+    const utils = await open();
+    await waitFor(() => expect(utils.getByText('Trail Route')).toBeTruthy());
+    const { MAP_LOOK } = require('@/constants/runMap');
+    Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__previewMapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
+    expect(global.__previewMapProps.mapType).not.toBe('terrain');
+    expect(utils.getByTestId('trail-route-start')).toBeTruthy();
+    expect(utils.getByTestId('trail-route-finish')).toBeTruthy();
   });
 
   it('gives the trail length, how far it is and the route in kilometres when Settings are in km', async () => {
@@ -639,18 +651,23 @@ describe('paths from OpenStreetMap', () => {
     expect(utils.queryByText(/ km/)).toBeNull();
   });
 
-  it('draws every path on the map, grey, with the chosen one on top in green', async () => {
+  it('draws every path on the map, faint, with the chosen one on top as a white line with a glow', async () => {
     const utils = await open(placesTrail(), { osm: OSM });
     const lines = polylines(utils);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
+    const { ROUTE_COLOR, ROUTE_GLOW, OTHER_PATH_COLOR } = require('@/constants/runMap');
     const chosen = lines[lines.length - 1].props;
-    expect(chosen.strokeColor).toBe(require('@/constants/theme').colors.green);
+    const glow = lines[lines.length - 2].props;
+    expect(chosen.strokeColor).toBe(ROUTE_COLOR);
     expect(chosen.coordinates).toEqual(OSM.routes[BLUE].coordinates);
     expect(chosen.strokeWidth).toBe(5);
+    expect(glow.strokeColor).toBe(ROUTE_GLOW);
+    expect(glow.coordinates).toEqual(chosen.coordinates);
+    expect(glow.strokeWidth).toBeGreaterThan(chosen.strokeWidth);
     const others = lines.slice(0, 2).map((l) => l.props);
     others.forEach((o) => {
       expect(o.strokeWidth).toBe(3);
-      expect(o.strokeColor).not.toBe(chosen.strokeColor);
+      expect(o.strokeColor).toBe(OTHER_PATH_COLOR);
       expect(o.tappable).toBe(true);
     });
     expect(others.map((o) => o.coordinates)).toEqual([OSM.routes[RED].coordinates, OSM.routes[GREEN].coordinates]);
@@ -664,7 +681,7 @@ describe('paths from OpenStreetMap', () => {
     expect(utils.getByTestId('trail-path-' + RED).props.accessibilityState).toEqual({ selected: true });
     const lines = polylines(utils);
     expect(lines[lines.length - 1].props.coordinates).toEqual(OSM.routes[RED].coordinates);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4); // two faint paths, then the glow and the line of the chosen one
   });
 
   it('chooses a path from its button, with a new map framed on that path', async () => {
@@ -776,12 +793,12 @@ describe('paths from OpenStreetMap', () => {
 
   it('draws a line of the trail service in grey too, once it has been seen', async () => {
     const utils = await open(trail(), { maps: [{ id: 11, name: 'Main loop' }], osm: OSM });
-    // the trail service line (11) is on; the three from OpenStreetMap are under it in grey
+    // the trail service line (11) is on, as a glow and a line; the three from OpenStreetMap are under it in grey
     const lines = polylines(utils);
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
     await act(async () => { fireEvent.press(utils.getByText('Red Trail')); });
     const after = polylines(utils);
-    expect(after).toHaveLength(4);
+    expect(after).toHaveLength(5);
     expect(after.some((l) => l.props.coordinates === ROUTE.coordinates && l.props.tappable === true)).toBe(true);
   });
 

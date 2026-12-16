@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Platform, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { tokens } from '../../theme/tokens';
 import Colors from '@/constants/colors';
-import { ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH } from '../constants/runMap';
+import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH } from '../constants/runMap';
 import { StartMarker } from './RunMapMarkers';
 
 let MapView, Polyline, Marker, PROVIDER_DEFAULT;
@@ -216,13 +216,9 @@ export default function RunningMap({
             ref={mapRef}
             style={StyleSheet.absoluteFillObject}
             provider={PROVIDER_DEFAULT}
-            mapType="mutedStandard"
-            userInterfaceStyle="dark"
+            {...MAP_LOOK}
             showsUserLocation={true}
             showsMyLocationButton={false}
-            showsCompass={false}
-            showsPointsOfInterest={false}
-            showsBuildings={false}
             pitchEnabled={false}
             initialRegion={initialRegion}
             onPanDrag={() => setFollow(false)}

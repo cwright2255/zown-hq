@@ -37,7 +37,10 @@ jest.mock('react-native-maps', () => {
     global.__polylines.push(props);
     return mockReact.createElement(mockRn.View, { testID: `line-${props.strokeWidth}` });
   };
-  const Marker = () => mockReact.createElement(mockRn.View, { testID: 'marker' });
+  const Marker = (props) => {
+    global.__markers.push(props);
+    return mockReact.createElement(mockRn.View, { testID: 'marker' }, props.children);
+  };
   return { __esModule: true, default: MapView, Polyline, Marker, PROVIDER_DEFAULT: 'default' };
 }, { virtual: true });
 jest.mock('@/components/ScreenHeader', () => {
@@ -142,6 +145,7 @@ describe('HikeMonitorScreen', () => {
     global.__router = { replace: jest.fn(), back: jest.fn() };
     global.__params = { id: 'trailapi-7', mapId: '55', pathName: 'Ridge Trail' };
     global.__polylines = [];
+    global.__markers = [];
     global.__mapProps = null;
     global.__watches = [];
     watchOffRoute.mockClear();
@@ -234,6 +238,46 @@ describe('HikeMonitorScreen', () => {
   });
 
   describe('the map', () => {
+    it('is the same black, white and grey map as the run maps, with no shop pins', async () => {
+      await mount();
+      const { MAP_LOOK } = require('@/constants/runMap');
+      // one setting at a time: a failure should not print the whole map and its children
+      Object.keys(MAP_LOOK).forEach((key) => expect(`${key} ${global.__mapProps[key] === MAP_LOOK[key]}`).toBe(`${key} true`));
+      expect(global.__mapProps.mapType).toBe('mutedStandard');
+      expect(global.__mapProps.userInterfaceStyle).toBe('dark');
+      expect(global.__mapProps.showsPointsOfInterest).toBe(false);
+    });
+
+    it('draws the path walked as a white line with a glow under it, on top of the path that was picked', async () => {
+      await mount();
+      act(() => { store().ingest(walk(60)); });
+      await tick(60);
+      const { ROUTE_COLOR, ROUTE_GLOW, PATH_COLOR } = require('@/constants/runMap');
+      const route = store().tracker.route;
+      const onWalk = global.__polylines.filter((p) => p.coordinates === route);
+      const glow = onWalk.find((p) => p.strokeColor === ROUTE_GLOW);
+      const line = onWalk.find((p) => p.strokeColor === ROUTE_COLOR);
+      expect(glow).toBeTruthy();
+      expect(line).toBeTruthy();
+      expect(glow.strokeWidth).toBeGreaterThan(line.strokeWidth);
+      expect(glow.zIndex).toBeLessThan(line.zIndex);
+      const planned = global.__polylines.filter((p) => p.lineDashPattern).pop();
+      expect(planned.strokeColor).toBe(PATH_COLOR);
+      expect(planned.zIndex).toBeLessThan(glow.zIndex);
+    });
+
+    it('marks where the picked path starts and ends, and where the hiker is, in black and white', async () => {
+      const utils = await mount();
+      const planned = global.__polylines.filter((p) => p.lineDashPattern).pop().coordinates;
+      expect(utils.getByTestId('hike-map-start')).toBeTruthy();
+      expect(utils.getByTestId('hike-map-finish')).toBeTruthy();
+      expect(utils.getByTestId('hike-map-here')).toBeTruthy();
+      const at = (id) => global.__markers.filter((m) => m.children && m.children.props.testID === id).pop();
+      expect(at('hike-map-start').coordinate).toBe(planned[0]);
+      expect(at('hike-map-finish').coordinate).toBe(planned[planned.length - 1]);
+      expect(global.__markers.every((m) => m.pinColor === undefined)).toBe(true);
+    });
+
     it('draws the path walked so far, and the path that was picked, dashed', async () => {
       await mount();
       act(() => { store().ingest(walk(60)); });
@@ -1148,7 +1192,7 @@ describe('HikeMonitorScreen', () => {
       expect(global.__polylines.filter((p) => p.lineDashPattern)).toHaveLength(0);
     });
 
-    it('follows a path tapped on the map: it is watched, drawn dashed in blue, and left out of the faint ones', async () => {
+    it('follows a path tapped on the map: it is watched, drawn dashed in white, and left out of the faint ones', async () => {
       const utils = await mount();
       const tapped = global.__polylines.filter((p) => p.tappable && p.coordinates === P1).pop();
       const since = global.__polylines.length;
@@ -1157,7 +1201,7 @@ describe('HikeMonitorScreen', () => {
       expect(watchOffRoute.mock.calls[0][0].route).toBe(P1);
       const planned = global.__polylines.filter((p) => p.lineDashPattern).pop();
       expect(planned.coordinates).toBe(P1);
-      expect(planned.strokeColor).toBe('#3B82F6');
+      expect(planned.strokeColor).toBe(require('@/constants/runMap').PATH_COLOR);
       expect(planned.strokeWidth).toBe(5);
       expect(othersOnMap(since)).toEqual([P2]);
       expect(on(utils, 'osm-way-1')).toBe(true);

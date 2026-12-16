@@ -3385,3 +3385,39 @@ Close and open the app twice.
 - **A mat or a limb that touches the edge of a picture is carried on sideways too**, as a dark band running out to the edge of the box. If one looks wrong, tell me which exercise.
 - **The big picture at the top of a workout's page changes too**, because it goes through the same component. If you want it left zoomed in, say so and I will make it the one place that is.
 - **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.
+
+## Every map in black, white and grey, the same as the run maps (16 December 2026)
+
+What it is: the app draws a map in four places: the live run, a saved run or hike (and the small route on a shared run), the Trail Route on a trail's page, and the live hike. The first two were already the muted dark map with a white route. The Trail Route used a coloured terrain map with a green line and red and green pins, and the live hike used the standard map with a blue dashed line, a green line and a green pin. Now all four share one setting, `MAP_LOOK` in `constants/runMap.js`, so they look the same and a change there changes all of them.
+
+- **Trail Route (a trail's page):** the muted dark map, the chosen path as a white line with a soft glow (like a run's route), the other paths as faint grey-white lines you can tap, a ring where the path starts and a white flag dot where it ends.
+- **Live hike:** the muted dark map; the path you picked as a white dashed line, the paths you walked as a white line with a glow on top, the other paths faint, the same ring and flag dot at the ends of the picked path, and you as a white dot with a halo (no green pin).
+- **Android:** the same greys as a Google Maps style (`MAP_STYLE`). iPhone ignores it and uses Apple's muted dark map.
+- **What is not changed:** the Trail picture (the no-signal drawing that is already black, white and grey), the Map and Trail buttons, the path buttons under the live map, what is tapped or followed, and which path is warned about.
+- **A test keeps it that way:** `__tests__/mapLook.test.js` fails if a screen draws a map without `MAP_LOOK`, if a map brings back a coloured pin, or if a colour in the Android style or the route is not a grey.
+
+**Publishing it**
+
+From `expo/` (the update only; no function is changed and nothing needs deploying):
+
+```
+eas update --branch main --environment production --message "Black, white and grey maps everywhere"
+```
+
+Close and open the app twice.
+
+**Checking it on the phone**
+
+- [ ] Open a trail and scroll to Trail Route: dark grey map, white route with a glow, a ring at the start and a flag dot at the end. No green line, no red or green pins.
+- [ ] Tap one of the faint lines on that map: it becomes the chosen path (white, glowing) and the one that was chosen goes faint.
+- [ ] Start a hike on a path and look at the live map: the picked path is a white dashed line, the ring and flag dot are at its two ends, and you are a white dot with a halo.
+- [ ] Walk or pretend to walk (or look at the recording after): the path walked is a solid white line with a glow over the dashed one.
+- [ ] A saved run, a saved hike and a run in the feed look the same as before: dark map, white route.
+- [ ] On an Android phone, if you have one to try: the map is grey, with no green parks and no shop icons.
+
+**Things this does not do**
+
+- **It has not been looked at on a phone.** The tests check which settings each map gets and which colours it draws. How Apple's muted dark map renders on your phone is the check above. Apple decides how grey its muted map is, so a park or water may still show a faint tint there; the run maps are the same, so if they look right to you these will too.
+- **The Android style is unchecked on a real Android phone.** It is a standard Google Maps style, but I could not run it here.
+- **The Trail picture (no signal) is unchanged.** It is still the dark drawing with no map behind it. It already uses black, white and grey, but it has no labels on its dots and lines; that is a separate change if you want it.
+- **Going back.** `git revert` the commit and `eas update`. Nothing is stored and no function is touched.

@@ -25,6 +25,8 @@ import ScreenHeader from '@/components/ScreenHeader';
 import PrimaryButton from '@/components/PrimaryButton';
 import { colors, typography, spacing, radius } from '@/constants/theme';
 import TrailSketchMap from '@/components/TrailSketchMap';
+import { StartMarker, FinishMarker } from '@/components/RunMapMarkers';
+import { MAP_LOOK, ROUTE_COLOR, ROUTE_GLOW, ROUTE_WIDTH, ROUTE_GLOW_WIDTH, OTHER_PATH_COLOR } from '@/constants/runMap';
 import { useHikingStore } from '@/store/hikingStore';
 import { useOfflineTrailStore } from '@/store/offlineTrailStore';
 import { useUserStore } from '@/store/userStore';
@@ -433,7 +435,7 @@ export default function TrailPreviewScreen() {
                     key={selectedKey}
                     style={styles.routeMap}
                     provider={PROVIDER_DEFAULT}
-                    mapType="terrain"
+                    {...MAP_LOOK}
                     initialRegion={routeRegion(route.coordinates, { padding: 1.5 }) || undefined}
                     scrollEnabled={false}
                     zoomEnabled={false}
@@ -444,15 +446,20 @@ export default function TrailPreviewScreen() {
                       <Polyline
                         key={line.id}
                         coordinates={line.coordinates}
-                        strokeColor={colors.textSecondary}
+                        strokeColor={OTHER_PATH_COLOR}
                         strokeWidth={3}
                         tappable
                         onPress={() => setChosenMapId(line.id)}
                       />
                     ))}
-                    <Polyline coordinates={route.coordinates} strokeColor={colors.green} strokeWidth={5} />
-                    <Marker coordinate={route.coordinates[0]} pinColor="green" />
-                    <Marker coordinate={route.coordinates[route.coordinates.length - 1]} pinColor="red" />
+                    <Polyline coordinates={route.coordinates} strokeColor={ROUTE_GLOW} strokeWidth={ROUTE_GLOW_WIDTH} lineCap="round" lineJoin="round" zIndex={1} />
+                    <Polyline coordinates={route.coordinates} strokeColor={ROUTE_COLOR} strokeWidth={ROUTE_WIDTH} lineCap="round" lineJoin="round" zIndex={2} />
+                    <Marker coordinate={route.coordinates[0]} anchor={{ x: 0.5, y: 0.5 }} zIndex={3} tracksViewChanges={false}>
+                      <StartMarker testID="trail-route-start" />
+                    </Marker>
+                    <Marker coordinate={route.coordinates[route.coordinates.length - 1]} anchor={{ x: 0.5, y: 0.5 }} zIndex={4} tracksViewChanges={false}>
+                      <FinishMarker testID="trail-route-finish" />
+                    </Marker>
                   </MapView>
                 )}
               </View>
